@@ -9,6 +9,7 @@ import {
   LayoutTemplate,
   LogOut,
   Menu,
+  Plug,
   Plus,
   Rocket,
   Settings,
@@ -90,6 +91,13 @@ export function DashboardLayout({
       icon: FolderGit2,
       target: { name: 'github' },
       active: route.name === 'github',
+    },
+    {
+      id: 'integrations',
+      label: 'Integrations',
+      icon: Plug,
+      target: { name: 'integrations' },
+      active: route.name === 'integrations',
     },
     {
       id: 'deployments',

@@ -8,6 +8,7 @@ export type AppRoute =
   | { name: 'templates' }
   | { name: 'database' }
   | { name: 'github' }
+  | { name: 'integrations' }
   | { name: 'deployments' }
   | { name: 'settings' };
 

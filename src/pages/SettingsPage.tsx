@@ -19,6 +19,7 @@ interface SettingsPageProps {
   onUpdateUser: (patch: Partial<UserProfile>) => void;
   onSelectModel: (modelId: AIModelId) => void;
   onResetWorkspace: () => void;
+  onOpenIntegrations: () => void;
 }
 
 export function SettingsPage({
@@ -29,6 +30,7 @@ export function SettingsPage({
   onUpdateUser,
   onSelectModel,
   onResetWorkspace,
+  onOpenIntegrations,
 }: SettingsPageProps) {
   const [name, setName] = useState(user.name);
   const [role, setRole] = useState(user.role);
@@ -178,9 +180,18 @@ export function SettingsPage({
 
       {/* Server Provider Status */}
       <div className="p-6 rounded-xl bg-[#111114] border border-zinc-800/80 space-y-4">
-        <h2 className="font-display text-base font-semibold text-zinc-100">
-          AI Provider & Runtime Readiness
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-display text-base font-semibold text-zinc-100">
+            AI Provider &amp; Runtime Readiness
+          </h2>
+          <button
+            type="button"
+            onClick={onOpenIntegrations}
+            className="px-3 py-1.5 text-xs font-medium text-violet-200 rounded-lg bg-violet-500/15 border border-violet-500/40 hover:bg-violet-500/25 transition-colors"
+          >
+            Configure Supabase &amp; GitHub
+          </button>
+        </div>
         <p className="text-xs text-zinc-400 leading-relaxed">
           Provider credentials are evaluated strictly on the server via environment secrets. No API
           keys are transmitted to or stored in the browser.

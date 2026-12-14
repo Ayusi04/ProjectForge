@@ -368,6 +368,10 @@ export function GitHubPage({
 
   const handleLinkProject = () => {
     if (!selectedRepo || !projectToLink) return;
+    if (!authStatus.connected) {
+      setConnectModalOpen(true);
+      return;
+    }
     const { owner, name } = getOwnerAndRepo(selectedRepo);
     onLinkProjectToRepo(projectToLink.id, {
       fullName: selectedRepo.fullName,

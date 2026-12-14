@@ -9,6 +9,7 @@ import { DashboardOverviewPage } from './pages/DashboardOverviewPage';
 import { DatabasePage } from './pages/DatabasePage';
 import { DeploymentsPage } from './pages/DeploymentsPage';
 import { GitHubPage } from './pages/GitHubPage';
+import { IntegrationsPage } from './pages/IntegrationsPage';
 import { LandingPage } from './pages/LandingPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -124,6 +125,7 @@ export default function App() {
     templates: 'Templates',
     database: 'Database',
     github: 'GitHub',
+    integrations: 'Integrations',
     deployments: 'Deployments',
     settings: 'Settings',
   };
@@ -194,6 +196,13 @@ export default function App() {
           />
         )}
 
+        {route.name === 'integrations' && (
+          <IntegrationsPage
+            onNavigate={navigate}
+            onSetGithubConnected={store.setGithubConnected}
+          />
+        )}
+
         {route.name === 'deployments' && (
           <DeploymentsPage
             projects={store.projects}
@@ -216,6 +225,7 @@ export default function App() {
             onUpdateUser={store.updateUser}
             onSelectModel={store.setSelectedModel}
             onResetWorkspace={store.resetDemoWorkspace}
+            onOpenIntegrations={() => navigate({ name: 'integrations' })}
           />
         )}
       </DashboardLayout>

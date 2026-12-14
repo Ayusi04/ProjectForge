@@ -797,6 +797,31 @@ async function startServer() {
     });
   });
 
+  app.get('/api/integrations/status', async (req, res) => {
+    const supabaseStatus = await supabaseProviderAdapter.getStatus();
+    const clientIdConfigured = Boolean(process.env['GITHUB_CLIENT_ID']?.trim());
+    const clientSecretConfigured = Boolean(process.env['GITHUB_CLIENT_SECRET']?.trim());
+    const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+    const session = getSessionEntry(sid);
+
+    res.json({
+      supabase: {
+        ...supabaseStatus,
+        providers: getRegisteredDatabaseProviders(supabaseStatus.connected),
+      },
+      github: {
+        configured: clientIdConfigured && clientSecretConfigured,
+        clientIdConfigured,
+        clientSecretConfigured,
+        connected: Boolean(session),
+        user: session?.user ?? null,
+        callbackUrl: getRedirectUri('/auth/callback'),
+      },
+      aiProviders: getProviderCatalogWithStatus(),
+      cloudProviders: getCloudProvidersStatus(),
+    });
+  });
+
   app.get('/api/github/auth/url', (_req, res) => {
     const clientId = process.env['GITHUB_CLIENT_ID']?.trim();
     const clientSecret = process.env['GITHUB_CLIENT_SECRET']?.trim();

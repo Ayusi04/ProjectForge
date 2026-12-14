@@ -11,6 +11,7 @@ function parseHashToRoute(hash: string): AppRoute {
   if (cleaned === '/templates') return { name: 'templates' };
   if (cleaned === '/database') return { name: 'database' };
   if (cleaned === '/github') return { name: 'github' };
+  if (cleaned === '/integrations') return { name: 'integrations' };
   if (cleaned === '/deployments') return { name: 'deployments' };
   if (cleaned === '/settings') return { name: 'settings' };
   if (cleaned.startsWith('/builder/')) {
@@ -40,6 +41,8 @@ function routeToHash(route: AppRoute): string {
       return '#/database';
     case 'github':
       return '#/github';
+    case 'integrations':
+      return '#/integrations';
     case 'deployments':
       return '#/deployments';
     case 'settings':
