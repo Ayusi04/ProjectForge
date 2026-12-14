@@ -703,26 +703,7 @@ export function BuilderWorkspacePage({
               />
             </div>
 
-            {/* Center Preview Panel */}
-            {showPreview && (
-              <div
-                className={`${
-                  mobileTab === 'preview' ? 'flex' : 'hidden'
-                } lg:flex lg:col-span-4 flex-col min-h-0`}
-              >
-                <CenterPreviewPanel
-                  project={project}
-                  previewRevision={previewRevision}
-                  cloudSession={cloudSession}
-                  cloudStatus={cloudStatus}
-                  cloudConfigured={cloudConfigured}
-                  isFullscreen={false}
-                  onToggleFullscreen={() => setIsFullscreenPreview(true)}
-                />
-              </div>
-            )}
-
-            {/* Right Code Panel */}
+            {/* Center Code Editor Panel */}
             <div
               className={`${mobileTab === 'code' ? 'flex' : 'hidden'} lg:flex ${
                 showPreview ? 'lg:col-span-5' : 'lg:col-span-9'
@@ -745,6 +726,25 @@ export function BuilderWorkspacePage({
                 onDeleteFile={(path) => onDeleteFile(project.id, path)}
               />
             </div>
+
+            {/* Right Live Preview Panel */}
+            {showPreview && (
+              <div
+                className={`${
+                  mobileTab === 'preview' ? 'flex' : 'hidden'
+                } lg:flex lg:col-span-4 flex-col min-h-0 border-l border-zinc-800/80`}
+              >
+                <CenterPreviewPanel
+                  project={project}
+                  previewRevision={previewRevision}
+                  cloudSession={cloudSession}
+                  cloudStatus={cloudStatus}
+                  cloudConfigured={cloudConfigured}
+                  isFullscreen={false}
+                  onToggleFullscreen={() => setIsFullscreenPreview(true)}
+                />
+              </div>
+            )}
           </div>
 
           {terminalOpen && (

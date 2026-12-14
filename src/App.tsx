@@ -104,6 +104,32 @@ export default function App() {
     navigate({ name: 'builder', projectId: created.id });
   };
 
+  const handleCreateWithPrompt = async (
+    promptText: string,
+    framework: ProjectFramework = 'React + Vite'
+  ) => {
+    setTemplateNotice(null);
+    const check = await checkProjectCreationAllowed(store.projects.length);
+    if (!check.ok) {
+      setTemplateNotice(check.error || 'Project quota exceeded for your current plan.');
+      return;
+    }
+    const words = promptText.trim().split(/\s+/).slice(0, 4).join(' ');
+    const name = words.length > 0 ? words : 'New AI Project';
+    const created = store.createProject({
+      name,
+      description: promptText,
+      framework,
+    });
+    store.appendProjectMessage(created.id, {
+      id: `msg_u_${Date.now()}`,
+      role: 'user',
+      content: promptText,
+      timestamp: 'Just now',
+    });
+    navigate({ name: 'builder', projectId: created.id });
+  };
+
   const handleUseTemplate = async (template: {
     name: string;
     description: string;
@@ -236,6 +262,8 @@ export default function App() {
             onOpenProject={handleOpenProject}
             onCreateProject={() => setCreateModalOpen(true)}
             onViewAllProjects={() => navigate({ name: 'projects' })}
+            onCreateWithPrompt={handleCreateWithPrompt}
+            onNavigate={navigate}
           />
         )}
 
