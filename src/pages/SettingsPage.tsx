@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { CheckCircle2, RotateCcw } from 'lucide-react';
-import type { AIModelId, AIModelOption, UserProfile } from '../types';
+import type { AIModelId, AIModelOption, CloudProviderInfo, UserProfile } from '../types';
 
 interface SettingsPageProps {
   user: UserProfile;
   models: AIModelOption[];
+  cloudProviders: CloudProviderInfo[];
   selectedModel: AIModelId;
   onUpdateUser: (patch: Partial<UserProfile>) => void;
   onSelectModel: (modelId: AIModelId) => void;
@@ -14,6 +15,7 @@ interface SettingsPageProps {
 export function SettingsPage({
   user,
   models,
+  cloudProviders,
   selectedModel,
   onUpdateUser,
   onSelectModel,
@@ -138,6 +140,19 @@ export function SettingsPage({
               </div>
             );
           })}
+          {cloudProviders.map((cp) => (
+            <div key={cp.id} className="py-3 flex items-center justify-between gap-4">
+              <div>
+                <span className="text-zinc-200 font-medium">{cp.name}</span>
+                <p className="text-[11px] text-zinc-500 mt-0.5">{cp.description}</p>
+              </div>
+              <span className={cp.configured ? 'text-emerald-400 shrink-0' : 'text-amber-400 shrink-0'}>
+                {cp.configured
+                  ? `Connected (${cp.envVarName})`
+                  : `Server secret ${cp.envVarName} not configured`}
+              </span>
+            </div>
+          ))}
           <div className="py-3 flex items-center justify-between">
             <span className="text-zinc-200 font-medium">React Preview Sandbox</span>
             <span className="text-emerald-400">Active (Isolated iframe bundler)</span>

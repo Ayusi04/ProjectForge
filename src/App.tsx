@@ -14,6 +14,8 @@ import { ProjectsPage } from './pages/ProjectsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TemplatesPage } from './pages/TemplatesPage';
 
+import type { ProjectFramework } from './types';
+
 export default function App() {
   const { route, navigate } = useNavigation();
   const store = useProjectStore();
@@ -32,7 +34,7 @@ export default function App() {
   const handleCreateProject = (input: {
     name: string;
     description: string;
-    framework: 'React + Vite' | 'Next.js App' | 'Full-Stack API' | 'Analytics UI';
+    framework: ProjectFramework;
   }) => {
     const created = store.createProject(input);
     navigate({ name: 'builder', projectId: created.id });
@@ -41,7 +43,7 @@ export default function App() {
   const handleUseTemplate = (template: {
     name: string;
     description: string;
-    framework: 'React + Vite' | 'Next.js App' | 'Full-Stack API' | 'Analytics UI';
+    framework: ProjectFramework;
     previewVariant: 'ledger' | 'commerce' | 'telemetry';
   }) => {
     const created = store.createProject({
@@ -89,6 +91,7 @@ export default function App() {
         project={activeProject}
         projects={store.projects}
         models={store.aiModels}
+        cloudProviders={store.cloudProviders}
         selectedModel={store.selectedModel}
         onSelectModel={store.setSelectedModel}
         onSelectProject={store.setActiveProject}
@@ -195,6 +198,7 @@ export default function App() {
           <SettingsPage
             user={store.user}
             models={store.aiModels}
+            cloudProviders={store.cloudProviders}
             selectedModel={store.selectedModel}
             onUpdateUser={store.updateUser}
             onSelectModel={store.setSelectedModel}

@@ -13,6 +13,7 @@ import {
   INITIAL_STORAGE_BUCKETS,
 } from '../data/mockData';
 import { fetchAIProviders } from '../services/aiService';
+import { fetchCloudProviders } from '../services/cloudExecutionService';
 import {
   applyFileOperations,
   createFileObject,
@@ -27,6 +28,7 @@ import type {
   AIModelOption,
   AuthProviderConfig,
   ChatMessage,
+  CloudProviderInfo,
   DatabaseTable,
   DatabaseUserRecord,
   DeploymentRecord,
@@ -138,11 +140,30 @@ function getInitialState(): PersistedWorkspaceState {
 export function useProjectStore() {
   const [state, setState] = useState<PersistedWorkspaceState>(getInitialState);
   const [aiModels, setAiModels] = useState<AIModelOption[]>(AI_MODELS);
+  const [cloudProviders, setCloudProviders] = useState<CloudProviderInfo[]>([
+    {
+      id: 'e2b',
+      name: 'E2B Cloud Sandbox',
+      description: 'Isolated microVM containers with Node.js, Vite, and preview port forwarding',
+      envVarName: 'E2B_API_KEY',
+      configured: false,
+    },
+    {
+      id: 'daytona',
+      name: 'Daytona Workspace',
+      description: 'Managed cloud development containers via Daytona API',
+      envVarName: 'DAYTONA_API_KEY',
+      configured: false,
+    },
+  ]);
 
   useEffect(() => {
     let active = true;
     fetchAIProviders().then((models) => {
       if (active) setAiModels(models);
+    });
+    fetchCloudProviders().then((providers) => {
+      if (active && providers.length > 0) setCloudProviders(providers);
     });
     return () => {
       active = false;
@@ -612,6 +633,7 @@ export function useProjectStore() {
   return {
     ...state,
     aiModels,
+    cloudProviders,
     signIn,
     signOut,
     updateUser,

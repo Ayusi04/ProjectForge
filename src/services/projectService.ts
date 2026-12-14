@@ -16,9 +16,26 @@ export function buildNewProject(input: {
       .replace(/^-|-$/g, '') || 'untitled-project';
   const id = `proj_${Date.now()}`;
 
-  const appFile = createFileObject(
-    'src/App.tsx',
-    `export default function App() {
+  const isNodeOnly = input.framework === 'Node.js';
+
+  const entryFile = isNodeOnly
+    ? createFileObject(
+        'src/index.js',
+        `import http from 'node:http';
+
+const PORT = Number(process.env.PORT || 3000);
+const server = http.createServer((req, res) => {
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ service: ${JSON.stringify(cleanName)}, status: 'ok', path: req.url }));
+});
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log('${cleanName} listening on port ' + PORT);
+});`
+      )
+    : createFileObject(
+        'src/App.tsx',
+        `export default function App() {
   return (
     <main className="min-h-screen bg-zinc-950 text-zinc-100 p-8">
       <div className="max-w-4xl mx-auto space-y-4">
@@ -30,7 +47,7 @@ export function buildNewProject(input: {
     </main>
   );
 }`
-  );
+      );
 
   const cssFile = createFileObject(
     'src/styles/globals.css',
@@ -44,19 +61,24 @@ export function buildNewProject(input: {
         name: slug,
         version: '0.1.0',
         private: true,
-        scripts: { dev: 'vite --port 3000', build: 'vite build' },
-        dependencies: {
-          react: '^19.0.1',
-          'react-dom': '^19.0.1',
-          'lucide-react': '^0.546.0',
-        },
+        type: 'module',
+        scripts: isNodeOnly
+          ? { dev: 'node src/index.js', start: 'node src/index.js' }
+          : { dev: 'vite --port 3000', build: 'vite build' },
+        dependencies: isNodeOnly
+          ? {}
+          : {
+              react: '^19.0.1',
+              'react-dom': '^19.0.1',
+              'lucide-react': '^0.546.0',
+            },
       },
       null,
       2
     )
   );
 
-  const initialFiles = [appFile, cssFile, pkgFile];
+  const initialFiles = isNodeOnly ? [entryFile, pkgFile] : [entryFile, cssFile, pkgFile];
 
   return {
     id,

@@ -10,7 +10,9 @@ interface CreateProjectModalProps {
 
 const FRAMEWORKS: ProjectFramework[] = [
   'React + Vite',
+  'Vite',
   'Next.js App',
+  'Node.js',
   'Full-Stack API',
   'Analytics UI',
 ];

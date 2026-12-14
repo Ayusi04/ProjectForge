@@ -109,8 +109,43 @@ export interface ProjectVersion {
   filesSnapshot: ProjectFile[];
 }
 
-export type ProjectFramework = 'React + Vite' | 'Next.js App' | 'Full-Stack API' | 'Analytics UI';
+export type ProjectFramework =
+  | 'React + Vite'
+  | 'Vite'
+  | 'Next.js App'
+  | 'Node.js'
+  | 'Full-Stack API'
+  | 'Analytics UI';
 export type ProjectStatus = 'Draft' | 'Building' | 'Ready' | 'Deployed';
+
+export type CloudProviderId = 'e2b' | 'daytona';
+
+export type CloudWorkspaceStatus =
+  | 'stopped'
+  | 'starting'
+  | 'installing'
+  | 'running'
+  | 'error';
+
+export interface CloudProviderInfo {
+  id: CloudProviderId;
+  name: string;
+  description: string;
+  envVarName: string;
+  configured: boolean;
+}
+
+export interface CloudWorkspaceSession {
+  workspaceId: string;
+  projectId: string;
+  providerId: CloudProviderId;
+  sandboxId: string;
+  status: CloudWorkspaceStatus;
+  previewUrl: string | null;
+  framework: string;
+  startedAt: string;
+  error?: string;
+}
 
 export interface Project {
   id: string;
