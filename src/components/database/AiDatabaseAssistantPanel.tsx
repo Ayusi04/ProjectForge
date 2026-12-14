@@ -191,7 +191,7 @@ export function AiDatabaseAssistantPanel({
               onClick={onOpenConnectModal}
               className="text-xs text-blue-300 hover:text-blue-200 underline underline-offset-2"
             >
-              Draft Mode · Connect Supabase to execute live
+              Supabase SQL: Not Configured · Setup Instructions
             </button>
           )}
         </div>

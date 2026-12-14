@@ -223,7 +223,7 @@ export function AuthManagementPanel({
             <p className="text-[11px] text-zinc-500">
               {supabaseConnected
                 ? 'Live users from Supabase Auth Admin'
-                : 'Preview directory · Connect Supabase to create, reset passwords, or delete live Auth users'}
+                : 'Supabase Auth: Not Configured · Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Settings > Secrets to manage live users'}
             </p>
           </div>
 
@@ -254,7 +254,7 @@ export function AuthManagementPanel({
                 onClick={onOpenConnectModal}
                 className="px-3 py-1.5 text-xs font-medium text-zinc-200 rounded-lg border border-zinc-700 hover:bg-zinc-900"
               >
-                Connect Supabase Auth
+                Setup Instructions
               </button>
             )}
           </div>

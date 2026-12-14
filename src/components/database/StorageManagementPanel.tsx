@@ -166,8 +166,11 @@ export function StorageManagementPanel({
           <div className="flex items-center gap-2 text-zinc-300">
             <HardDrive className="w-4 h-4 text-blue-400 shrink-0" aria-hidden="true" />
             <span>
-              Supabase Storage is not connected. Showing bucket blueprints only; connect Supabase to
-              upload, browse, or delete live files.
+              <strong className="text-zinc-100 font-medium">Supabase Storage: Not Configured.</strong>{' '}
+              Add <span className="font-mono text-zinc-200">SUPABASE_URL</span> and{' '}
+              <span className="font-mono text-zinc-200">SUPABASE_SERVICE_ROLE_KEY</span> in{' '}
+              <span className="font-medium">Settings &gt; Secrets</span> to upload, browse, or
+              delete live files.
             </span>
           </div>
           <button
@@ -175,7 +178,7 @@ export function StorageManagementPanel({
             onClick={onOpenConnectModal}
             className="px-3 py-1.5 text-xs font-medium text-zinc-200 rounded-lg border border-zinc-700 hover:bg-zinc-900 shrink-0"
           >
-            Connect Supabase
+            Setup Instructions
           </button>
         </div>
       )}

@@ -279,6 +279,12 @@ export function VisualTableEditor({
 
   const openInsertRowModal = () => {
     if (!selectedTable) return;
+    if (!sqlConnected) {
+      setOpError(
+        'Supabase is not configured. Add SUPABASE_DB_URL in Settings > Secrets to insert live records.'
+      );
+      return;
+    }
     const initial: Record<string, string> = {};
     for (const col of selectedTable.columns) {
       initial[col.name] = '';
@@ -290,6 +296,12 @@ export function VisualTableEditor({
 
   const openEditRowModal = (idx: number, row: Record<string, string | number | boolean | null>) => {
     if (!selectedTable) return;
+    if (!sqlConnected) {
+      setOpError(
+        'Supabase is not configured. Add SUPABASE_DB_URL in Settings > Secrets to edit live records.'
+      );
+      return;
+    }
     const initial: Record<string, string> = {};
     for (const col of selectedTable.columns) {
       const val = row[col.name];
@@ -397,7 +409,7 @@ export function VisualTableEditor({
               onClick={onOpenConnectModal}
               className="px-2.5 py-1 text-[11px] font-medium rounded border border-rose-400/40 text-rose-100 hover:bg-rose-500/20 shrink-0"
             >
-              Connect Supabase
+              Setup Instructions
             </button>
           )}
         </div>
@@ -694,15 +706,16 @@ export function VisualTableEditor({
                   {!sqlConnected && (
                     <div className="px-5 py-2.5 border-b border-zinc-800/80 bg-[#0D0D10] flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
                       <span>
-                        Showing local schema preview rows. Connect Supabase to insert, update, or
-                        delete live records.
+                        <strong className="text-zinc-200 font-medium">Supabase: Not Configured.</strong>{' '}
+                        Showing sample preview rows; live record mutations require{' '}
+                        <span className="font-mono text-zinc-300">SUPABASE_DB_URL</span>.
                       </span>
                       <button
                         type="button"
                         onClick={onOpenConnectModal}
                         className="text-violet-400 hover:text-violet-300 font-medium"
                       >
-                        Connect Supabase
+                        Setup Instructions
                       </button>
                     </div>
                   )}

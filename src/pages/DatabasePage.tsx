@@ -78,7 +78,7 @@ const INITIAL_STATUS: SupabaseConnectionStatus = {
   dbUrlConfigured: false,
   projectRef: null,
   databaseSizeBytes: null,
-  databaseSizeLabel: 'Not connected',
+  databaseSizeLabel: 'Not Configured',
   latencyMs: null,
 };
 
@@ -299,14 +299,14 @@ export function DatabasePage({
             className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
               connStatus.connected
                 ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
-                : 'bg-blue-500/10 border-blue-500/25 text-blue-200 hover:bg-blue-500/20'
+                : 'bg-zinc-900 border-zinc-700 text-zinc-200 hover:border-zinc-600'
             }`}
           >
             <Plug className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>
               {connStatus.connected
-                ? `Supabase Connected${connStatus.projectRef ? ` · ${connStatus.projectRef}` : ''}`
-                : 'Connect Supabase'}
+                ? `Supabase: Connected${connStatus.projectRef ? ` · ${connStatus.projectRef}` : ''}`
+                : 'Supabase: Not Configured'}
             </span>
           </button>
         </div>
@@ -341,12 +341,12 @@ export function DatabasePage({
             <div className="p-5">
               <div className="text-xs text-zinc-400">Connection Status</div>
               <div className="font-display text-xl font-semibold text-zinc-50 mt-2">
-                {connStatus.connected ? 'Connected' : 'Not Connected'}
+                {connStatus.connected ? 'Connected' : 'Not Configured'}
               </div>
               <div className="text-xs text-zinc-500 mt-1">
                 {connStatus.sqlConnected
                   ? `Supabase Postgres · ${connStatus.latencyMs ?? 0} ms`
-                  : 'Draft mode · Optional Supabase setup'}
+                  : 'Optional during development · Configure later'}
               </div>
             </div>
 

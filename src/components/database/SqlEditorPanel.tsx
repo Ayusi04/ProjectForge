@@ -118,16 +118,17 @@ export function SqlEditorPanel({
         {!sqlConnected && (
           <div className="px-4 py-3 rounded-xl bg-[#111114] border border-zinc-800/80 flex flex-wrap items-center justify-between gap-3 text-xs">
             <span className="text-zinc-300">
-              Supabase PostgreSQL (<span className="font-mono text-zinc-200">SUPABASE_DB_URL</span>)
-              is not connected. Write and format SQL freely; live execution requires a connected
-              database.
+              <strong className="text-zinc-100 font-medium">Supabase SQL: Not Configured.</strong>{' '}
+              Draft and format SQL queries anytime. To run live queries, add{' '}
+              <span className="font-mono text-zinc-200">SUPABASE_DB_URL</span> in{' '}
+              <span className="font-medium">Settings &gt; Secrets</span>.
             </span>
             <button
               type="button"
               onClick={onOpenConnectModal}
               className="px-3 py-1.5 text-xs font-medium text-zinc-200 rounded-lg border border-zinc-700 hover:bg-zinc-900 shrink-0"
             >
-              Connect Supabase
+              Setup Instructions
             </button>
           </div>
         )}
@@ -305,7 +306,7 @@ export function SqlEditorPanel({
                     {item.status === 'executed'
                       ? 'Executed'
                       : item.status === 'not_connected'
-                        ? 'Not connected'
+                        ? 'Not Configured'
                         : 'Error'}
                   </span>
                   <span className="font-mono text-zinc-500">{item.executedAt}</span>

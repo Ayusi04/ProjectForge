@@ -262,7 +262,7 @@ export function SettingsPage({
             <span className={supabaseStatus?.connected ? 'text-emerald-400 shrink-0' : 'text-zinc-400 shrink-0'}>
               {supabaseStatus?.connected
                 ? `Connected${supabaseStatus.projectRef ? ` (${supabaseStatus.projectRef})` : ''}`
-                : 'Optional · Configure in Database Studio'}
+                : 'Not Configured · Configure later in Settings > Secrets'}
             </span>
           </div>
           <div className="py-3 flex items-center justify-between">

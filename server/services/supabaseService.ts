@@ -122,7 +122,7 @@ export async function getSupabaseConnectionStatus(probeRemote = false): Promise<
       dbUrlConfigured: flags.dbUrlConfigured,
       projectRef: flags.projectRef,
       databaseSizeBytes: null,
-      databaseSizeLabel: 'Not connected',
+      databaseSizeLabel: 'Not Configured',
       latencyMs: null,
     };
   }
