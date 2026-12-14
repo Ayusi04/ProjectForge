@@ -168,12 +168,20 @@ export interface Project {
   previewVariant: 'ledger' | 'commerce' | 'telemetry' | 'custom';
 }
 
+export type DatabaseProviderId = 'supabase' | 'postgresql' | 'neon';
+
+export type DatabaseScopeType = 'platform' | 'project';
+
 export interface DatabaseColumn {
   name: string;
   type: string;
   nullable: boolean;
   isPrimary?: boolean;
+  unique?: boolean;
   defaultValue?: string;
+  referencesTable?: string;
+  referencesColumn?: string;
+  onDelete?: 'CASCADE' | 'SET NULL' | 'RESTRICT';
 }
 
 export interface DatabaseTable {
@@ -187,12 +195,83 @@ export interface DatabaseTable {
   rows: Record<string, string | number | boolean | null>[];
 }
 
+export interface DatabaseMigration {
+  id: string;
+  name: string;
+  description: string;
+  sql: string;
+  status: 'draft' | 'applied' | 'rejected';
+  isDestructive: boolean;
+  destructiveStatements: string[];
+  createdAt: string;
+  appliedAt?: string;
+  generatedBy: 'ai' | 'visual' | 'sql';
+}
+
+export interface SqlQueryHistoryItem {
+  id: string;
+  sql: string;
+  executedAt: string;
+  durationMs: number;
+  status: 'executed' | 'not_connected' | 'error';
+  rowCount?: number;
+  note: string;
+}
+
+export interface DatabaseActivityEvent {
+  id: string;
+  actor: string;
+  action: string;
+  target: string;
+  status: 'Live' | 'Draft' | 'Blocked';
+  timestamp: string;
+}
+
+export interface ProjectDatabaseInstance {
+  id: string;
+  scope: DatabaseScopeType;
+  projectId?: string;
+  name: string;
+  schemaName: string;
+  provider: DatabaseProviderId;
+  region: string;
+  createdAt: string;
+  tables: DatabaseTable[];
+  migrations: DatabaseMigration[];
+  queryHistory: SqlQueryHistoryItem[];
+  activityLog: DatabaseActivityEvent[];
+}
+
+export interface SupabaseConnectionStatus {
+  provider: DatabaseProviderId;
+  connected: boolean;
+  sqlConnected: boolean;
+  urlConfigured: boolean;
+  anonKeyConfigured: boolean;
+  serviceRoleConfigured: boolean;
+  dbUrlConfigured: boolean;
+  projectRef: string | null;
+  databaseSizeBytes: number | null;
+  databaseSizeLabel: string;
+  latencyMs: number | null;
+  error?: string;
+}
+
 export interface AuthProviderConfig {
   id: string;
   name: string;
   enabled: boolean;
   usersCount: number;
   note: string;
+  clientId?: string;
+  redirectUri?: string;
+}
+
+export interface PasswordPolicyConfig {
+  minLength: number;
+  requireUppercase: boolean;
+  requireNumber: boolean;
+  requireSymbol: boolean;
 }
 
 export interface DatabaseUserRecord {
@@ -211,6 +290,25 @@ export interface StorageBucket {
   objectCount: number;
   sizeLabel: string;
   allowedMime: string;
+  maxFileSizeMb?: number;
+}
+
+export interface StorageFileItem {
+  name: string;
+  id?: string;
+  sizeBytes: number;
+  mimeType: string;
+  updatedAt: string;
+  publicUrl?: string | null;
+}
+
+export interface ApiUsageStat {
+  endpoint: string;
+  method: string;
+  requests: number;
+  errors: number;
+  avgLatencyMs: number;
+  lastCalledAt: string;
 }
 
 export interface GitHubBranch {

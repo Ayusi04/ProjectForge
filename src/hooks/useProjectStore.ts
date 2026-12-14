@@ -29,19 +29,85 @@ import type {
   AuthProviderConfig,
   ChatMessage,
   CloudProviderInfo,
+  DatabaseProviderId,
   DatabaseTable,
   DatabaseUserRecord,
   DeploymentRecord,
   DomainRecord,
   EnvVariable,
   GitHubRepo,
+  PasswordPolicyConfig,
   Project,
+  ProjectDatabaseInstance,
   ProjectFramework,
   StorageBucket,
   UserProfile,
 } from '../types';
 
 const STORAGE_KEY = 'projectforge_workspace_v2';
+
+const DEFAULT_PASSWORD_POLICY: PasswordPolicyConfig = {
+  minLength: 8,
+  requireUppercase: true,
+  requireNumber: true,
+  requireSymbol: false,
+};
+
+function buildInitialDatabases(projects: Project[]): ProjectDatabaseInstance[] {
+  const platformDb: ProjectDatabaseInstance = {
+    id: 'platform_core',
+    scope: 'platform',
+    name: 'ProjectForge Platform Infrastructure',
+    schemaName: 'public',
+    provider: 'supabase',
+    region: 'ap-northeast-1',
+    createdAt: '2026-10-12',
+    tables: INITIAL_DB_TABLES,
+    migrations: [],
+    queryHistory: [],
+    activityLog: [
+      {
+        id: 'act_01',
+        actor: 'System',
+        action: 'schema.ready',
+        target: 'public.projects, public.deployments, audit.workspace_events',
+        status: 'Draft',
+        timestamp: 'Initial workspace',
+      },
+    ],
+  };
+
+  const firstProj = projects[0];
+  const projectDbs: ProjectDatabaseInstance[] = firstProj
+    ? [
+        {
+          id: `projdb_${firstProj.id}`,
+          scope: 'project',
+          projectId: firstProj.id,
+          name: `${firstProj.name} Database`,
+          schemaName: `proj_${firstProj.slug.replace(/[^a-z0-9]/gi, '_').slice(0, 20)}`,
+          provider: 'supabase',
+          region: 'ap-northeast-1',
+          createdAt: '2026-12-10',
+          tables: [],
+          migrations: [],
+          queryHistory: [],
+          activityLog: [
+            {
+              id: 'act_p1',
+              actor: 'Daniel Vance',
+              action: 'database.initialized',
+              target: firstProj.name,
+              status: 'Draft',
+              timestamp: 'Workspace baseline',
+            },
+          ],
+        },
+      ]
+    : [];
+
+  return [platformDb, ...projectDbs];
+}
 
 interface PersistedWorkspaceState {
   isAuthenticated: boolean;
@@ -55,7 +121,10 @@ interface PersistedWorkspaceState {
   envVars: EnvVariable[];
   domains: DomainRecord[];
   dbTables: DatabaseTable[];
+  projectDatabases: ProjectDatabaseInstance[];
+  activeDatabaseId: string;
   authProviders: AuthProviderConfig[];
+  passwordPolicy: PasswordPolicyConfig;
   dbUsers: DatabaseUserRecord[];
   storageBuckets: StorageBucket[];
 }
@@ -96,11 +165,13 @@ function getInitialState(): PersistedWorkspaceState {
           const validModel = AI_MODELS.some((m) => m.id === parsed.selectedModel)
             ? (parsed.selectedModel as AIModelId)
             : 'gemini-4-hydrogen';
+          const hydrated = hydrateProjects(parsed.projects);
+          const defaultDbs = buildInitialDatabases(hydrated);
           return {
             isAuthenticated: parsed.isAuthenticated ?? false,
             user: parsed.user ?? DEFAULT_USER,
-            projects: hydrateProjects(parsed.projects),
-            activeProjectId: parsed.activeProjectId ?? parsed.projects[0].id,
+            projects: hydrated,
+            activeProjectId: parsed.activeProjectId ?? hydrated[0].id,
             selectedModel: validModel,
             githubConnected: parsed.githubConnected ?? false,
             githubRepos: parsed.githubRepos ?? INITIAL_GITHUB_REPOS,
@@ -108,7 +179,13 @@ function getInitialState(): PersistedWorkspaceState {
             envVars: parsed.envVars ?? INITIAL_ENV_VARS,
             domains: parsed.domains ?? INITIAL_DOMAINS,
             dbTables: parsed.dbTables ?? INITIAL_DB_TABLES,
+            projectDatabases:
+              Array.isArray(parsed.projectDatabases) && parsed.projectDatabases.length > 0
+                ? parsed.projectDatabases
+                : defaultDbs,
+            activeDatabaseId: parsed.activeDatabaseId ?? defaultDbs[0].id,
             authProviders: parsed.authProviders ?? INITIAL_AUTH_PROVIDERS,
+            passwordPolicy: parsed.passwordPolicy ?? DEFAULT_PASSWORD_POLICY,
             dbUsers: parsed.dbUsers ?? INITIAL_DB_USERS,
             storageBuckets: parsed.storageBuckets ?? INITIAL_STORAGE_BUCKETS,
           };
@@ -119,11 +196,13 @@ function getInitialState(): PersistedWorkspaceState {
     }
   }
 
+  const initialProjects = hydrateProjects(INITIAL_PROJECTS);
+  const initialDbs = buildInitialDatabases(initialProjects);
   return {
     isAuthenticated: false,
     user: DEFAULT_USER,
-    projects: hydrateProjects(INITIAL_PROJECTS),
-    activeProjectId: INITIAL_PROJECTS[0].id,
+    projects: initialProjects,
+    activeProjectId: initialProjects[0].id,
     selectedModel: 'gemini-4-hydrogen',
     githubConnected: false,
     githubRepos: INITIAL_GITHUB_REPOS,
@@ -131,7 +210,10 @@ function getInitialState(): PersistedWorkspaceState {
     envVars: INITIAL_ENV_VARS,
     domains: INITIAL_DOMAINS,
     dbTables: INITIAL_DB_TABLES,
+    projectDatabases: initialDbs,
+    activeDatabaseId: initialDbs[0].id,
     authProviders: INITIAL_AUTH_PROVIDERS,
+    passwordPolicy: DEFAULT_PASSWORD_POLICY,
     dbUsers: INITIAL_DB_USERS,
     storageBuckets: INITIAL_STORAGE_BUCKETS,
   };
@@ -615,6 +697,86 @@ export function useProjectStore() {
     }));
   }, []);
 
+  const updateAuthProviderConfig = useCallback(
+    (providerId: string, patch: Partial<AuthProviderConfig>) => {
+      setState((prev) => ({
+        ...prev,
+        authProviders: prev.authProviders.map((p) =>
+          p.id === providerId ? { ...p, ...patch } : p
+        ),
+      }));
+    },
+    []
+  );
+
+  const updatePasswordPolicy = useCallback((patch: Partial<PasswordPolicyConfig>) => {
+    setState((prev) => ({
+      ...prev,
+      passwordPolicy: { ...prev.passwordPolicy, ...patch },
+    }));
+  }, []);
+
+  const setActiveDatabaseId = useCallback((databaseId: string) => {
+    setState((prev) => ({ ...prev, activeDatabaseId: databaseId }));
+  }, []);
+
+  const createProjectDatabase = useCallback(
+    (input: {
+      projectId: string;
+      name: string;
+      schemaName: string;
+      provider: DatabaseProviderId;
+      region: string;
+    }) => {
+      const safeSchema = input.schemaName
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, '_')
+        .replace(/^[^a-z_]+/, 'proj_');
+      const newDb: ProjectDatabaseInstance = {
+        id: `projdb_${input.projectId}_${Date.now()}`,
+        scope: 'project',
+        projectId: input.projectId,
+        name: input.name.trim(),
+        schemaName: safeSchema || `proj_${Date.now()}`,
+        provider: input.provider,
+        region: input.region,
+        createdAt: new Date().toISOString().slice(0, 10),
+        tables: [],
+        migrations: [],
+        queryHistory: [],
+        activityLog: [
+          {
+            id: `act_${Date.now()}`,
+            actor: 'Workspace Owner',
+            action: 'database.created',
+            target: input.name.trim(),
+            status: 'Draft',
+            timestamp: formatTimestampNow(),
+          },
+        ],
+      };
+      setState((prev) => ({
+        ...prev,
+        projectDatabases: [...prev.projectDatabases, newDb],
+        activeDatabaseId: newDb.id,
+      }));
+      return newDb;
+    },
+    []
+  );
+
+  const updateDatabaseInstance = useCallback(
+    (databaseId: string, updater: (db: ProjectDatabaseInstance) => ProjectDatabaseInstance) => {
+      setState((prev) => ({
+        ...prev,
+        projectDatabases: prev.projectDatabases.map((db) =>
+          db.id === databaseId ? updater(db) : db
+        ),
+      }));
+    },
+    []
+  );
+
   const insertDbRow = useCallback((tableId: string, row: Record<string, string | number | boolean | null>) => {
     setState((prev) => ({
       ...prev,
@@ -628,11 +790,13 @@ export function useProjectStore() {
 
   const resetDemoWorkspace = useCallback(() => {
     window.localStorage.removeItem(STORAGE_KEY);
+    const resetProjects = hydrateProjects(INITIAL_PROJECTS);
+    const resetDbs = buildInitialDatabases(resetProjects);
     setState({
       isAuthenticated: true,
       user: DEFAULT_USER,
-      projects: hydrateProjects(INITIAL_PROJECTS),
-      activeProjectId: INITIAL_PROJECTS[0].id,
+      projects: resetProjects,
+      activeProjectId: resetProjects[0].id,
       selectedModel: 'gemini-4-hydrogen',
       githubConnected: false,
       githubRepos: INITIAL_GITHUB_REPOS,
@@ -640,7 +804,10 @@ export function useProjectStore() {
       envVars: INITIAL_ENV_VARS,
       domains: INITIAL_DOMAINS,
       dbTables: INITIAL_DB_TABLES,
+      projectDatabases: resetDbs,
+      activeDatabaseId: resetDbs[0].id,
       authProviders: INITIAL_AUTH_PROVIDERS,
+      passwordPolicy: DEFAULT_PASSWORD_POLICY,
       dbUsers: INITIAL_DB_USERS,
       storageBuckets: INITIAL_STORAGE_BUCKETS,
     });
@@ -678,6 +845,11 @@ export function useProjectStore() {
     deleteEnvVar,
     addDomain,
     toggleAuthProvider,
+    updateAuthProviderConfig,
+    updatePasswordPolicy,
+    setActiveDatabaseId,
+    createProjectDatabase,
+    updateDatabaseInstance,
     insertDbRow,
     resetDemoWorkspace,
   };

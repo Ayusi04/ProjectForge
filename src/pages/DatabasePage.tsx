@@ -1,130 +1,314 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
-  Check,
-  Copy,
+  Activity,
   Database,
   HardDrive,
-  Info,
   KeyRound,
-  Play,
+  Layers,
+  Plug,
   Plus,
   ShieldCheck,
+  Sparkles,
   Table2,
   Terminal,
 } from 'lucide-react';
-import { runSqlPreviewQuery, type SqlPreviewResult } from '../services/databaseService';
+import { AiDatabaseAssistantPanel } from '../components/database/AiDatabaseAssistantPanel';
+import { ApiManagementPanel } from '../components/database/ApiManagementPanel';
+import { AuthManagementPanel } from '../components/database/AuthManagementPanel';
+import { ConnectSupabaseModal } from '../components/database/ConnectSupabaseModal';
+import { CreateDatabaseModal } from '../components/database/CreateDatabaseModal';
+import { SqlEditorPanel } from '../components/database/SqlEditorPanel';
+import { StorageManagementPanel } from '../components/database/StorageManagementPanel';
+import { VisualTableEditor } from '../components/database/VisualTableEditor';
+import { fetchLiveTables } from '../services/databaseService';
+import {
+  fetchDatabaseStatus,
+  testSupabaseConnection,
+  type DatabaseProviderOption,
+} from '../services/supabaseService';
 import type {
   AuthProviderConfig,
+  DatabaseActivityEvent,
+  DatabaseMigration,
+  DatabaseProviderId,
   DatabaseTable,
   DatabaseUserRecord,
+  PasswordPolicyConfig,
+  Project,
+  ProjectDatabaseInstance,
+  SqlQueryHistoryItem,
   StorageBucket,
+  SupabaseConnectionStatus,
 } from '../types';
-import { StatusBadge } from '../components/ui/StatusBadge';
 
 interface DatabasePageProps {
-  tables: DatabaseTable[];
+  projects: Project[];
+  projectDatabases: ProjectDatabaseInstance[];
+  activeDatabaseId: string;
   authProviders: AuthProviderConfig[];
+  passwordPolicy: PasswordPolicyConfig;
   dbUsers: DatabaseUserRecord[];
   storageBuckets: StorageBucket[];
+  onSelectDatabase: (databaseId: string) => void;
+  onCreateDatabase: (input: {
+    projectId: string;
+    name: string;
+    schemaName: string;
+    provider: DatabaseProviderId;
+    region: string;
+  }) => void;
+  onUpdateDatabase: (
+    databaseId: string,
+    updater: (db: ProjectDatabaseInstance) => ProjectDatabaseInstance
+  ) => void;
   onToggleProvider: (providerId: string) => void;
-  onInsertRow: (tableId: string, row: Record<string, string | number | boolean | null>) => void;
+  onUpdateProviderConfig: (providerId: string, patch: Partial<AuthProviderConfig>) => void;
+  onUpdatePasswordPolicy: (patch: Partial<PasswordPolicyConfig>) => void;
 }
 
-type DbTab = 'overview' | 'tables' | 'sql' | 'auth' | 'storage' | 'api';
+type DbTab = 'overview' | 'tables' | 'sql' | 'ai' | 'auth' | 'storage' | 'api';
+
+const INITIAL_STATUS: SupabaseConnectionStatus = {
+  provider: 'supabase',
+  connected: false,
+  sqlConnected: false,
+  urlConfigured: false,
+  anonKeyConfigured: false,
+  serviceRoleConfigured: false,
+  dbUrlConfigured: false,
+  projectRef: null,
+  databaseSizeBytes: null,
+  databaseSizeLabel: 'Not connected',
+  latencyMs: null,
+};
 
 export function DatabasePage({
-  tables,
+  projects,
+  projectDatabases,
+  activeDatabaseId,
   authProviders,
+  passwordPolicy,
   dbUsers,
   storageBuckets,
+  onSelectDatabase,
+  onCreateDatabase,
+  onUpdateDatabase,
   onToggleProvider,
-  onInsertRow,
+  onUpdateProviderConfig,
+  onUpdatePasswordPolicy,
 }: DatabasePageProps) {
   const [activeTab, setActiveTab] = useState<DbTab>('overview');
-  const [selectedTableId, setSelectedTableId] = useState<string>(tables[0]?.id ?? '');
-  const [sqlText, setSqlText] = useState<string>(
-    'SELECT id, name, framework, status, created_at FROM projects;'
-  );
-  const [sqlResult, setSqlResult] = useState<SqlPreviewResult | null>(null);
-  const [isRunningSql, setIsRunningSql] = useState(false);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [connStatus, setConnStatus] = useState<SupabaseConnectionStatus>(INITIAL_STATUS);
+  const [providers, setProviders] = useState<DatabaseProviderOption[]>([]);
+  const [connectModalOpen, setConnectModalOpen] = useState(false);
+  const [createDbModalOpen, setCreateDbModalOpen] = useState(false);
+  const [liveTables, setLiveTables] = useState<DatabaseTable[] | null>(null);
 
-  const selectedTable = tables.find((t) => t.id === selectedTableId) ?? tables[0];
+  const activeDb =
+    projectDatabases.find((d) => d.id === activeDatabaseId) ?? projectDatabases[0];
+  const platformDbs = projectDatabases.filter((d) => d.scope === 'platform');
+  const userProjectDbs = projectDatabases.filter((d) => d.scope === 'project');
 
-  const handleRunSql = async () => {
-    setIsRunningSql(true);
-    try {
-      const result = await runSqlPreviewQuery(sqlText, tables);
-      setSqlResult(result);
-    } finally {
-      setIsRunningSql(false);
+  const refreshLiveTables = useCallback(async () => {
+    if (!connStatus.sqlConnected || !activeDb) {
+      setLiveTables(null);
+      return;
     }
+    const res = await fetchLiveTables(activeDb.schemaName);
+    if (res.ok && res.data) {
+      setLiveTables(res.data.tables);
+    }
+  }, [connStatus.sqlConnected, activeDb]);
+
+  const loadStatus = useCallback(async () => {
+    const res = await fetchDatabaseStatus();
+    setConnStatus(res.status);
+    setProviders(res.providers);
+  }, []);
+
+  const handleVerifyConnection = useCallback(async () => {
+    const res = await testSupabaseConnection();
+    setConnStatus(res.status);
+    setProviders(res.providers);
+  }, []);
+
+  useEffect(() => {
+    void loadStatus();
+  }, [loadStatus]);
+
+  useEffect(() => {
+    void refreshLiveTables();
+  }, [refreshLiveTables]);
+
+  if (!activeDb) return null;
+
+  const effectiveTables = connStatus.sqlConnected && liveTables !== null ? liveTables : activeDb.tables;
+  const totalRows = effectiveTables.reduce((sum, t) => sum + t.rowCount, 0);
+
+  const appendActivity = (
+    db: ProjectDatabaseInstance,
+    action: string,
+    target: string,
+    status: DatabaseActivityEvent['status']
+  ): DatabaseActivityEvent[] => [
+    {
+      id: `act_${Date.now()}`,
+      actor: 'Workspace Owner',
+      action,
+      target,
+      status,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    },
+    ...db.activityLog,
+  ];
+
+  const handleUpdateTables = (
+    updater: (prev: DatabaseTable[]) => DatabaseTable[],
+    activityAction: string,
+    target: string
+  ) => {
+    onUpdateDatabase(activeDb.id, (db) => ({
+      ...db,
+      tables: updater(db.tables),
+      activityLog: appendActivity(db, activityAction, target, connStatus.sqlConnected ? 'Live' : 'Draft'),
+    }));
   };
 
-  const handleAddSampleRow = () => {
-    if (!selectedTable) return;
-    if (selectedTable.name === 'projects') {
-      onInsertRow(selectedTable.id, {
-        id: `${Math.random().toString(16).slice(2, 10)}-4f1a`,
-        owner_id: 'usr_01',
-        name: `Preview App ${selectedTable.rows.length + 1}`,
-        framework: 'React + Vite',
-        status: 'Draft',
-        created_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
-      });
-    } else if (selectedTable.name === 'deployments') {
-      onInsertRow(selectedTable.id, {
-        id: `dep_${Math.floor(1000 + Math.random() * 9000)}`,
-        project_id: '8a19c20e-4f1a',
-        commit_sha: Math.random().toString(16).slice(2, 9),
-        environment: 'Preview',
-        duration_ms: 12450,
-        deployed_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
-      });
-    } else {
-      onInsertRow(selectedTable.id, {
-        id: 1050 + selectedTable.rows.length,
-        actor_email: 'daniel@northstarlabs.dev',
-        event_type: 'row.preview_insert',
-        target_resource: `${selectedTable.schema}.${selectedTable.name}`,
-        occurred_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
-      });
-    }
+  const handleRecordQuery = (item: SqlQueryHistoryItem) => {
+    onUpdateDatabase(activeDb.id, (db) => ({
+      ...db,
+      queryHistory: [item, ...db.queryHistory].slice(0, 40),
+      activityLog: appendActivity(
+        db,
+        'sql.execute',
+        item.sql.slice(0, 48),
+        item.status === 'executed' ? 'Live' : item.status === 'not_connected' ? 'Blocked' : 'Draft'
+      ),
+    }));
   };
 
-  const copySnippet = (id: string, text: string) => {
-    navigator.clipboard?.writeText(text);
-    setCopiedKey(id);
-    window.setTimeout(() => setCopiedKey(null), 1600);
+  const handleStageMigration = (
+    migration: DatabaseMigration,
+    generatedTables: DatabaseTable[]
+  ) => {
+    onUpdateDatabase(activeDb.id, (db) => {
+      const existingNames = new Set(db.tables.map((t) => `${t.schema}.${t.name}`));
+      const newTables = generatedTables.filter((t) => !existingNames.has(`${t.schema}.${t.name}`));
+      return {
+        ...db,
+        tables: [...db.tables, ...newTables],
+        migrations: [migration, ...db.migrations],
+        activityLog: appendActivity(
+          db,
+          migration.status === 'applied' ? 'migration.applied' : 'migration.staged',
+          migration.name,
+          migration.status === 'applied' ? 'Live' : 'Draft'
+        ),
+      };
+    });
+  };
+
+  const handleMarkMigrationApplied = (migrationId: string) => {
+    onUpdateDatabase(activeDb.id, (db) => ({
+      ...db,
+      migrations: db.migrations.map((m) =>
+        m.id === migrationId
+          ? {
+              ...m,
+              status: 'applied',
+              appliedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            }
+          : m
+      ),
+      activityLog: appendActivity(db, 'migration.applied', migrationId, 'Live'),
+    }));
+  };
+
+  const handleRejectMigration = (migrationId: string) => {
+    onUpdateDatabase(activeDb.id, (db) => ({
+      ...db,
+      migrations: db.migrations.map((m) =>
+        m.id === migrationId ? { ...m, status: 'rejected' } : m
+      ),
+    }));
   };
 
   const tabs: { id: DbTab; label: string; icon: typeof Database }[] = [
     { id: 'overview', label: 'Overview', icon: Database },
     { id: 'tables', label: 'Tables', icon: Table2 },
     { id: 'sql', label: 'SQL Editor', icon: Terminal },
+    { id: 'ai', label: 'AI Assistant', icon: Sparkles },
     { id: 'auth', label: 'Authentication', icon: KeyRound },
     { id: 'storage', label: 'Storage', icon: HardDrive },
     { id: 'api', label: 'API Overview', icon: ShieldCheck },
   ];
 
-  const totalRows = tables.reduce((sum, t) => sum + t.rowCount, 0);
-
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+      {/* Header & Scope Controls */}
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50">
             Database Studio
           </h1>
           <p className="text-sm text-zinc-400 mt-1">
-            Inspect relational tables, preview SQL queries, configure authentication, and browse
-            storage buckets.
+            Manage schemas, visual tables, SQL queries, AI migrations, authentication, storage, and
+            REST APIs.
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-xs text-blue-200">
-          <Info className="w-3.5 h-3.5 text-blue-400 shrink-0" aria-hidden="true" />
-          <span>Local schema preview · Connect cloud Postgres/Firebase to provision live</span>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Platform vs Project Database Scope Switcher */}
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#111114] border border-zinc-800/80">
+            <Layers className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
+            <select
+              aria-label="Database scope"
+              value={activeDb.id}
+              onChange={(e) => onSelectDatabase(e.target.value)}
+              className="bg-transparent text-xs font-medium text-zinc-100 focus:outline-none cursor-pointer"
+            >
+              <optgroup label="Platform Infrastructure" className="bg-[#111114] text-zinc-300">
+                {platformDbs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    Platform · {d.name} ({d.schemaName})
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="User Project Databases" className="bg-[#111114] text-zinc-300">
+                {userProjectDbs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    Project · {d.name} ({d.schemaName})
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setCreateDbModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#111114] border border-zinc-800 hover:border-zinc-700 text-xs font-medium text-zinc-200 transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>New Project DB</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setConnectModalOpen(true)}
+            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+              connStatus.connected
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
+                : 'bg-blue-500/10 border-blue-500/25 text-blue-200 hover:bg-blue-500/20'
+            }`}
+          >
+            <Plug className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              {connStatus.connected
+                ? `Supabase Connected${connStatus.projectRef ? ` · ${connStatus.projectRef}` : ''}`
+                : 'Connect Supabase'}
+            </span>
+          </button>
         </div>
       </div>
 
@@ -155,397 +339,238 @@ export function DatabasePage({
         <div className="space-y-6">
           <div className="grid grid-cols-2 lg:grid-cols-4 rounded-xl bg-[#111114] border border-zinc-800/80 divide-y lg:divide-y-0 lg:divide-x divide-zinc-800/80">
             <div className="p-5">
-              <div className="text-xs text-zinc-400">Schema Tables</div>
-              <div className="font-display text-2xl font-semibold text-zinc-50 mt-2 tabular-nums">
-                {tables.length}
+              <div className="text-xs text-zinc-400">Connection Status</div>
+              <div className="font-display text-xl font-semibold text-zinc-50 mt-2">
+                {connStatus.connected ? 'Connected' : 'Not Connected'}
               </div>
-              <div className="text-xs text-zinc-500 mt-1">public & audit schemas</div>
+              <div className="text-xs text-zinc-500 mt-1">
+                {connStatus.sqlConnected
+                  ? `Supabase Postgres · ${connStatus.latencyMs ?? 0} ms`
+                  : 'Draft mode · Optional Supabase setup'}
+              </div>
             </div>
+
             <div className="p-5">
-              <div className="text-xs text-zinc-400">Estimated Rows</div>
+              <div className="text-xs text-zinc-400">Database Size</div>
               <div className="font-display text-2xl font-semibold text-zinc-50 mt-2 tabular-nums">
-                {totalRows}
+                {connStatus.sqlConnected ? connStatus.databaseSizeLabel : 'Draft'}
               </div>
-              <div className="text-xs text-zinc-500 mt-1">Indexed preview records</div>
+              <div className="text-xs text-zinc-500 mt-1">
+                {activeDb.scope === 'platform' ? 'Platform Infrastructure' : `Schema: ${activeDb.schemaName}`}
+              </div>
             </div>
+
             <div className="p-5">
-              <div className="text-xs text-zinc-400">Auth Providers</div>
+              <div className="text-xs text-zinc-400">Table Count</div>
               <div className="font-display text-2xl font-semibold text-zinc-50 mt-2 tabular-nums">
-                {authProviders.filter((p) => p.enabled).length} / {authProviders.length}
+                {effectiveTables.length}
               </div>
-              <div className="text-xs text-zinc-500 mt-1">Active configurations</div>
+              <div className="text-xs text-zinc-500 mt-1">{totalRows} total rows</div>
             </div>
+
             <div className="p-5">
-              <div className="text-xs text-zinc-400">Storage Buckets</div>
+              <div className="text-xs text-zinc-400">Auth &amp; Storage</div>
               <div className="font-display text-2xl font-semibold text-zinc-50 mt-2 tabular-nums">
-                {storageBuckets.length}
+                {authProviders.filter((p) => p.enabled).length} / {storageBuckets.length}
               </div>
-              <div className="text-xs text-zinc-500 mt-1">156.8 MB allocated</div>
+              <div className="text-xs text-zinc-500 mt-1">Active providers / buckets</div>
             </div>
           </div>
 
-          <div className="rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden">
-            <div className="px-5 py-4 border-b border-zinc-800/80 flex items-center justify-between">
-              <h2 className="font-display text-sm font-semibold text-zinc-100">
-                Schema Summary
-              </h2>
-              <button
-                type="button"
-                onClick={() => setActiveTab('tables')}
-                className="text-xs font-medium text-violet-400 hover:text-violet-300"
-              >
-                Open Table Browser
-              </button>
-            </div>
-            <div className="divide-y divide-zinc-800/70">
-              {tables.map((t) => (
-                <div
-                  key={t.id}
-                  className="px-5 py-3.5 flex items-center justify-between gap-4 text-xs"
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Schema Summary */}
+            <div className="lg:col-span-7 rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden">
+              <div className="px-5 py-4 border-b border-zinc-800/80 flex items-center justify-between">
+                <div>
+                  <h2 className="font-display text-sm font-semibold text-zinc-100">
+                    {activeDb.name} · Tables
+                  </h2>
+                  <p className="text-[11px] text-zinc-500 mt-0.5">
+                    {activeDb.scope === 'platform'
+                      ? 'Core ProjectForge platform metadata tables'
+                      : `Isolated schema "${activeDb.schemaName}" for user project`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('tables')}
+                  className="text-xs font-medium text-violet-400 hover:text-violet-300"
                 >
-                  <div>
-                    <span className="font-mono text-zinc-200">
-                      {t.schema}.{t.name}
-                    </span>
-                    <span className="text-zinc-500 ml-3">
-                      {t.columns.length} columns · {t.rlsEnabled ? 'RLS enabled' : 'RLS off'}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-4 text-zinc-400 font-mono tabular-nums">
-                    <span>{t.rowCount} rows</span>
-                    <span>{t.sizeLabel}</span>
+                  Visual Table Editor
+                </button>
+              </div>
+              {effectiveTables.length === 0 ? (
+                <div className="p-6 text-xs text-zinc-500 space-y-3">
+                  <p>No tables defined in this project database yet.</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('tables')}
+                      className="px-3 py-1.5 rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-200 hover:border-zinc-700"
+                    >
+                      Create Table Visually
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('ai')}
+                      className="px-3 py-1.5 rounded-lg bg-violet-600/20 border border-violet-500/40 text-violet-200"
+                    >
+                      Generate Schema with AI
+                    </button>
                   </div>
                 </div>
-              ))}
+              ) : (
+                <div className="divide-y divide-zinc-800/70">
+                  {effectiveTables.map((t) => (
+                    <div
+                      key={t.id}
+                      className="px-5 py-3.5 flex items-center justify-between gap-4 text-xs"
+                    >
+                      <div>
+                        <span className="font-mono text-zinc-200">
+                          {t.schema}.{t.name}
+                        </span>
+                        <span className="text-zinc-500 ml-3">
+                          {t.columns.length} columns · {t.rlsEnabled ? 'RLS enabled' : 'RLS off'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-4 text-zinc-400 font-mono tabular-nums">
+                        <span>{t.rowCount} rows</span>
+                        <span>{t.sizeLabel}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Recent Database Activity */}
+            <div className="lg:col-span-5 rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden">
+              <div className="px-5 py-4 border-b border-zinc-800/80 flex items-center gap-2">
+                <Activity className="w-4 h-4 text-violet-400" aria-hidden="true" />
+                <h2 className="font-display text-sm font-semibold text-zinc-100">
+                  Recent Database Activity
+                </h2>
+              </div>
+              <div className="divide-y divide-zinc-800/70">
+                {activeDb.activityLog.slice(0, 7).map((act) => (
+                  <div key={act.id} className="px-5 py-3 flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-mono text-zinc-200 truncate">{act.action}</div>
+                      <div className="text-[11px] text-zinc-500 truncate">{act.target}</div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div
+                        className={`text-[11px] font-medium ${
+                          act.status === 'Live'
+                            ? 'text-emerald-400'
+                            : act.status === 'Blocked'
+                              ? 'text-rose-400'
+                              : 'text-zinc-400'
+                        }`}
+                      >
+                        {act.status}
+                      </div>
+                      <div className="text-[11px] text-zinc-500 font-mono">{act.timestamp}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* TABLES */}
-      {activeTab === 'tables' && selectedTable && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-3 rounded-xl bg-[#111114] border border-zinc-800/80 p-3 space-y-1 self-start">
-            <div className="px-2.5 py-2 text-xs font-medium text-zinc-400">Tables</div>
-            {tables.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setSelectedTableId(t.id)}
-                className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 text-xs rounded-lg transition-colors ${
-                  selectedTable.id === t.id
-                    ? 'bg-zinc-800 text-zinc-100'
-                    : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60'
-                }`}
-              >
-                <span className="font-mono truncate">
-                  {t.schema}.{t.name}
-                </span>
-                <span className="text-[11px] text-zinc-500 tabular-nums">{t.rowCount}</span>
-              </button>
-            ))}
-          </div>
-
-          <div className="lg:col-span-9 space-y-5 min-w-0">
-            <div className="rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <span className="font-mono text-sm font-medium text-zinc-100">
-                    {selectedTable.schema}.{selectedTable.name}
-                  </span>
-                  <span className="text-xs text-zinc-500 ml-3">
-                    {selectedTable.rlsEnabled ? 'Row-Level Security Enabled' : 'Public Access'}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleAddSampleRow}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-200 bg-[#09090B] border border-zinc-800 hover:border-zinc-700 rounded-lg"
-                >
-                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Insert Preview Row</span>
-                </button>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[#0E0E11] text-zinc-400 border-b border-zinc-800/80">
-                    <tr>
-                      {selectedTable.columns.map((col) => (
-                        <th key={col.name} className="px-4 py-3 font-mono font-medium whitespace-nowrap">
-                          {col.name}{' '}
-                          <span className="text-zinc-600 font-normal">({col.type})</span>
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-zinc-800/70">
-                    {selectedTable.rows.map((row, idx) => (
-                      <tr key={idx} className="hover:bg-zinc-900/40">
-                        {selectedTable.columns.map((col) => (
-                          <td
-                            key={col.name}
-                            className="px-4 py-3 font-mono text-zinc-300 whitespace-nowrap tabular-nums"
-                          >
-                            {String(row[col.name] ?? 'null')}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* VISUAL TABLE EDITOR */}
+      {activeTab === 'tables' && (
+        <VisualTableEditor
+          schemaName={activeDb.schemaName}
+          tables={effectiveTables}
+          sqlConnected={connStatus.sqlConnected}
+          onUpdateTables={handleUpdateTables}
+          onRefreshLiveTables={refreshLiveTables}
+          onOpenConnectModal={() => setConnectModalOpen(true)}
+        />
       )}
 
       {/* SQL EDITOR */}
       {activeTab === 'sql' && (
-        <div className="space-y-5">
-          <div className="rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden">
-            <div className="px-5 py-3 border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-medium text-zinc-300">SQL Query Preview</span>
-                <button
-                  type="button"
-                  onClick={() => setSqlText('SELECT * FROM projects;')}
-                  className="text-[11px] font-mono text-zinc-400 hover:text-zinc-200 px-2 py-0.5 rounded bg-[#09090B] border border-zinc-800"
-                >
-                  projects
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSqlText('SELECT * FROM deployments;')}
-                  className="text-[11px] font-mono text-zinc-400 hover:text-zinc-200 px-2 py-0.5 rounded bg-[#09090B] border border-zinc-800"
-                >
-                  deployments
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSqlText('SELECT * FROM workspace_events;')}
-                  className="text-[11px] font-mono text-zinc-400 hover:text-zinc-200 px-2 py-0.5 rounded bg-[#09090B] border border-zinc-800"
-                >
-                  workspace_events
-                </button>
-              </div>
+        <SqlEditorPanel
+          schemaName={activeDb.schemaName}
+          tables={effectiveTables}
+          sqlConnected={connStatus.sqlConnected}
+          history={activeDb.queryHistory}
+          onRecordQuery={handleRecordQuery}
+          onOpenConnectModal={() => setConnectModalOpen(true)}
+          onRefreshLiveTables={refreshLiveTables}
+        />
+      )}
 
-              <button
-                type="button"
-                disabled={isRunningSql}
-                onClick={handleRunSql}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 disabled:opacity-50"
-              >
-                <Play className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{isRunningSql ? 'Running...' : 'Run Preview Query'}</span>
-              </button>
-            </div>
-
-            <textarea
-              rows={6}
-              value={sqlText}
-              onChange={(e) => setSqlText(e.target.value)}
-              spellCheck={false}
-              aria-label="SQL query editor"
-              className="w-full p-4 bg-[#09090B] font-mono text-xs leading-6 text-zinc-200 focus:outline-none resize-y"
-            />
-          </div>
-
-          {sqlResult && (
-            <div className="rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden">
-              <div className="px-5 py-3 border-b border-zinc-800/80 flex items-center justify-between gap-3 text-xs">
-                <span className={sqlResult.isError ? 'text-rose-400' : 'text-zinc-300'}>
-                  {sqlResult.executionNote}
-                </span>
-                <span className="font-mono text-zinc-500 tabular-nums shrink-0">
-                  {sqlResult.durationMs} ms
-                </span>
-              </div>
-
-              {sqlResult.columns.length > 0 && (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-[#0E0E11] text-zinc-400 border-b border-zinc-800/80">
-                      <tr>
-                        {sqlResult.columns.map((col) => (
-                          <th key={col} className="px-4 py-2.5 font-mono font-medium">
-                            {col}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-zinc-800/70">
-                      {sqlResult.rows.map((row, idx) => (
-                        <tr key={idx}>
-                          {sqlResult.columns.map((col) => (
-                            <td key={col} className="px-4 py-2.5 font-mono text-zinc-300">
-                              {String(row[col] ?? 'null')}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+      {/* AI DATABASE ASSISTANT */}
+      {activeTab === 'ai' && (
+        <AiDatabaseAssistantPanel
+          scopeName={activeDb.name}
+          schemaName={activeDb.schemaName}
+          existingTables={effectiveTables}
+          migrations={activeDb.migrations}
+          sqlConnected={connStatus.sqlConnected}
+          onStageDraftMigration={handleStageMigration}
+          onMarkMigrationApplied={handleMarkMigrationApplied}
+          onRejectMigration={handleRejectMigration}
+          onRefreshLiveTables={refreshLiveTables}
+          onOpenConnectModal={() => setConnectModalOpen(true)}
+        />
       )}
 
       {/* AUTHENTICATION */}
       {activeTab === 'auth' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {authProviders.map((provider) => (
-              <div
-                key={provider.id}
-                className="p-5 rounded-xl bg-[#111114] border border-zinc-800/80 flex items-center justify-between gap-4"
-              >
-                <div>
-                  <h3 className="text-sm font-medium text-zinc-100">{provider.name}</h3>
-                  <p className="text-xs text-zinc-400 mt-1">{provider.note}</p>
-                  <p className="text-xs text-zinc-500 mt-1 tabular-nums">
-                    {provider.usersCount} sample identities
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => onToggleProvider(provider.id)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
-                    provider.enabled
-                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                      : 'bg-[#09090B] border-zinc-800 text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  {provider.enabled ? 'Enabled' : 'Disabled'}
-                </button>
-              </div>
-            ))}
-          </div>
-
-          <div className="rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-zinc-800/80 text-sm font-medium text-zinc-100">
-              Directory Users
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#0E0E11] text-zinc-400 border-b border-zinc-800/80">
-                  <tr>
-                    <th className="px-5 py-3 font-medium">User ID</th>
-                    <th className="px-5 py-3 font-medium">Email</th>
-                    <th className="px-5 py-3 font-medium">Provider</th>
-                    <th className="px-5 py-3 font-medium">Last Sign-In</th>
-                    <th className="px-5 py-3 font-medium">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800/70">
-                  {dbUsers.map((u) => (
-                    <tr key={u.id}>
-                      <td className="px-5 py-3 font-mono text-zinc-400">{u.id}</td>
-                      <td className="px-5 py-3 text-zinc-200">{u.email}</td>
-                      <td className="px-5 py-3 text-zinc-400">{u.provider}</td>
-                      <td className="px-5 py-3 text-zinc-400">{u.lastSignIn}</td>
-                      <td className="px-5 py-3">
-                        <StatusBadge status={u.status} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+        <AuthManagementPanel
+          supabaseConnected={connStatus.connected}
+          providers={authProviders}
+          passwordPolicy={passwordPolicy}
+          fallbackUsers={dbUsers}
+          activityLog={activeDb.activityLog}
+          onToggleProvider={onToggleProvider}
+          onUpdateProviderConfig={onUpdateProviderConfig}
+          onUpdatePasswordPolicy={onUpdatePasswordPolicy}
+          onOpenConnectModal={() => setConnectModalOpen(true)}
+        />
       )}
 
       {/* STORAGE */}
       {activeTab === 'storage' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          {storageBuckets.map((bucket) => (
-            <div
-              key={bucket.id}
-              className="p-5 rounded-xl bg-[#111114] border border-zinc-800/80 space-y-4"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="font-mono text-sm font-medium text-zinc-100">{bucket.name}</h3>
-                <span className="text-xs text-zinc-400">{bucket.visibility}</span>
-              </div>
-              <div className="space-y-1.5 text-xs text-zinc-400">
-                <div className="flex justify-between">
-                  <span>Objects</span>
-                  <span className="font-mono text-zinc-200 tabular-nums">{bucket.objectCount}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Size</span>
-                  <span className="font-mono text-zinc-200 tabular-nums">{bucket.sizeLabel}</span>
-                </div>
-                <div className="pt-2 border-t border-zinc-800/80 text-[11px] text-zinc-500">
-                  Allowed: {bucket.allowedMime}
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+        <StorageManagementPanel
+          supabaseConnected={connStatus.connected}
+          fallbackBuckets={storageBuckets}
+          onOpenConnectModal={() => setConnectModalOpen(true)}
+        />
       )}
 
       {/* API OVERVIEW */}
       {activeTab === 'api' && (
-        <div className="rounded-xl bg-[#111114] border border-zinc-800/80 p-6 space-y-5">
-          <div>
-            <h2 className="font-display text-base font-semibold text-zinc-100">
-              Auto-Generated REST & SDK Endpoints
-            </h2>
-            <p className="text-xs text-zinc-400 mt-1">
-              Preview endpoint specifications derived from your local schema definitions.
-            </p>
-          </div>
-
-          <div className="space-y-3">
-            {[
-              {
-                id: 'rest',
-                title: 'Fetch Projects (REST)',
-                code: `curl -X GET "https://api.projectforge.internal/rest/v1/projects?select=*" \\\n  -H "Authorization: Bearer <PROJECT_ANON_KEY>"`,
-              },
-              {
-                id: 'sdk',
-                title: 'Query via TypeScript Client',
-                code: `const { data, error } = await db\n  .from('projects')\n  .select('id, name, status')\n  .order('created_at', { ascending: false });`,
-              },
-            ].map((item) => (
-              <div
-                key={item.id}
-                className="rounded-lg bg-[#09090B] border border-zinc-800/80 overflow-hidden"
-              >
-                <div className="px-4 py-2.5 border-b border-zinc-800/80 flex items-center justify-between">
-                  <span className="text-xs font-medium text-zinc-300">{item.title}</span>
-                  <button
-                    type="button"
-                    onClick={() => copySnippet(item.id, item.code)}
-                    className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-zinc-200"
-                  >
-                    {copiedKey === item.id ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Copy</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-                <pre className="p-4 text-xs font-mono text-zinc-300 overflow-x-auto">
-                  <code>{item.code}</code>
-                </pre>
-              </div>
-            ))}
-          </div>
-        </div>
+        <ApiManagementPanel
+          scopeName={activeDb.name}
+          schemaName={activeDb.schemaName}
+          tables={effectiveTables}
+          projectRef={connStatus.projectRef}
+        />
       )}
+
+      <ConnectSupabaseModal
+        open={connectModalOpen}
+        onClose={() => setConnectModalOpen(false)}
+        status={connStatus}
+        providers={providers}
+        activeScopeLabel={activeDb.name}
+        onVerifyConnection={handleVerifyConnection}
+      />
+
+      <CreateDatabaseModal
+        open={createDbModalOpen}
+        projects={projects}
+        onClose={() => setCreateDbModalOpen(false)}
+        onCreateDatabase={onCreateDatabase}
+      />
     </div>
   );
 }

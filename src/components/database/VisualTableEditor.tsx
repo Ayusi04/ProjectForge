@@ -1,0 +1,1112 @@
+import { useState, type FormEvent } from 'react';
+import {
+  AlertTriangle,
+  Code2,
+  Edit3,
+  KeyRound,
+  Link2,
+  Plus,
+  RefreshCw,
+  Shield,
+  Table2,
+  Trash2,
+} from 'lucide-react';
+import {
+  addLiveTableColumn,
+  createLiveTable,
+  deleteLiveRow,
+  dropLiveTable,
+  insertLiveRow,
+  previewTableDdl,
+  renameLiveTable,
+  updateLiveRow,
+} from '../../services/databaseService';
+import type { DatabaseColumn, DatabaseTable } from '../../types';
+import { Modal } from '../ui/Modal';
+
+interface VisualTableEditorProps {
+  schemaName: string;
+  tables: DatabaseTable[];
+  sqlConnected: boolean;
+  onUpdateTables: (updater: (prev: DatabaseTable[]) => DatabaseTable[], activityAction: string, target: string) => void;
+  onRefreshLiveTables: () => Promise<void>;
+  onOpenConnectModal: () => void;
+}
+
+const COLUMN_TYPES = [
+  'uuid',
+  'text',
+  'varchar(255)',
+  'integer',
+  'bigint',
+  'numeric',
+  'boolean',
+  'timestamptz',
+  'jsonb',
+];
+
+export function VisualTableEditor({
+  schemaName,
+  tables,
+  sqlConnected,
+  onUpdateTables,
+  onRefreshLiveTables,
+  onOpenConnectModal,
+}: VisualTableEditorProps) {
+  const [selectedTableId, setSelectedTableId] = useState<string>(tables[0]?.id ?? '');
+  const [viewMode, setViewMode] = useState<'records' | 'schema'>('schema');
+  const [ddlPreview, setDdlPreview] = useState<string | null>(null);
+  const [opError, setOpError] = useState<string | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
+
+  // Create Table Modal
+  const [createTableOpen, setCreateTableOpen] = useState(false);
+  const [newTableName, setNewTableName] = useState('');
+  const [newTableRls, setNewTableRls] = useState(true);
+  const [newTableCols, setNewTableCols] = useState<DatabaseColumn[]>([
+    { name: 'id', type: 'uuid', nullable: false, isPrimary: true, defaultValue: 'gen_random_uuid()' },
+    { name: 'created_at', type: 'timestamptz', nullable: false, defaultValue: 'now()' },
+  ]);
+
+  // Rename & Delete Table State
+  const [renamingTable, setRenamingTable] = useState(false);
+  const [renameValue, setRenameValue] = useState('');
+  const [confirmDropTable, setConfirmDropTable] = useState(false);
+
+  // Add / Edit Column Modal
+  const [colModalOpen, setColModalOpen] = useState(false);
+  const [editingColIndex, setEditingColIndex] = useState<number | null>(null);
+  const [colDraft, setColDraft] = useState<DatabaseColumn>({
+    name: '',
+    type: 'text',
+    nullable: true,
+    isPrimary: false,
+    unique: false,
+    defaultValue: '',
+  });
+
+  // Insert / Edit Row Modal
+  const [rowModalOpen, setRowModalOpen] = useState(false);
+  const [editingRowIdx, setEditingRowIdx] = useState<number | null>(null);
+  const [rowValues, setRowValues] = useState<Record<string, string>>({});
+  const [confirmDeleteRowIdx, setConfirmDeleteRowIdx] = useState<number | null>(null);
+
+  const selectedTable = tables.find((t) => t.id === selectedTableId) ?? tables[0];
+
+  const handleInspectDdl = async () => {
+    if (!selectedTable) return;
+    setOpError(null);
+    const res = await previewTableDdl({
+      schema: selectedTable.schema,
+      tableName: selectedTable.name,
+      columns: selectedTable.columns,
+      rlsEnabled: selectedTable.rlsEnabled,
+    });
+    if (res.ok && res.data?.ddl) {
+      setDdlPreview((prev) => (prev ? null : res.data!.ddl));
+    } else {
+      setOpError(res.error || 'Could not generate DDL preview.');
+    }
+  };
+
+  const handleCreateTable = async (e: FormEvent) => {
+    e.preventDefault();
+    const cleanName = newTableName.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
+    if (!cleanName || newTableCols.length === 0) return;
+
+    setOpError(null);
+    setIsBusy(true);
+    try {
+      if (sqlConnected) {
+        const res = await createLiveTable({
+          schema: schemaName,
+          tableName: cleanName,
+          columns: newTableCols,
+          rlsEnabled: newTableRls,
+        });
+        if (!res.ok) {
+          setOpError(res.error || 'Failed to create table in Supabase.');
+          return;
+        }
+        await onRefreshLiveTables();
+      } else {
+        const created: DatabaseTable = {
+          id: `tbl_${Date.now()}`,
+          name: cleanName,
+          schema: schemaName,
+          rowCount: 0,
+          sizeLabel: 'Draft (0 KB)',
+          rlsEnabled: newTableRls,
+          columns: newTableCols,
+          rows: [],
+        };
+        onUpdateTables((prev) => [...prev, created], 'table.draft_created', `${schemaName}.${cleanName}`);
+        setSelectedTableId(created.id);
+      }
+
+      setCreateTableOpen(false);
+      setNewTableName('');
+      setNewTableCols([
+        { name: 'id', type: 'uuid', nullable: false, isPrimary: true, defaultValue: 'gen_random_uuid()' },
+        { name: 'created_at', type: 'timestamptz', nullable: false, defaultValue: 'now()' },
+      ]);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleRenameTable = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedTable || !renameValue.trim()) return;
+    const cleanNew = renameValue.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
+    if (!cleanNew || cleanNew === selectedTable.name) {
+      setRenamingTable(false);
+      return;
+    }
+
+    setOpError(null);
+    setIsBusy(true);
+    try {
+      if (sqlConnected) {
+        const res = await renameLiveTable(selectedTable.schema, selectedTable.name, cleanNew);
+        if (!res.ok) {
+          setOpError(res.error || 'Failed to rename table.');
+          return;
+        }
+        await onRefreshLiveTables();
+      } else {
+        onUpdateTables(
+          (prev) =>
+            prev.map((t) => (t.id === selectedTable.id ? { ...t, name: cleanNew } : t)),
+          'table.draft_renamed',
+          `${selectedTable.schema}.${cleanNew}`
+        );
+      }
+      setRenamingTable(false);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleDropTable = async () => {
+    if (!selectedTable) return;
+    setOpError(null);
+    setIsBusy(true);
+    try {
+      if (sqlConnected) {
+        const res = await dropLiveTable(selectedTable.schema, selectedTable.name, true);
+        if (!res.ok) {
+          setOpError(res.error || 'Failed to drop table.');
+          return;
+        }
+        await onRefreshLiveTables();
+      } else {
+        onUpdateTables(
+          (prev) => prev.filter((t) => t.id !== selectedTable.id),
+          'table.draft_deleted',
+          `${selectedTable.schema}.${selectedTable.name}`
+        );
+      }
+      setConfirmDropTable(false);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const openAddColumnModal = () => {
+    setEditingColIndex(null);
+    setColDraft({
+      name: '',
+      type: 'text',
+      nullable: true,
+      isPrimary: false,
+      unique: false,
+      defaultValue: '',
+      referencesTable: '',
+      referencesColumn: '',
+      onDelete: 'CASCADE',
+    });
+    setColModalOpen(true);
+  };
+
+  const openEditColumnModal = (idx: number, col: DatabaseColumn) => {
+    setEditingColIndex(idx);
+    setColDraft({ ...col });
+    setColModalOpen(true);
+  };
+
+  const handleSaveColumn = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedTable || !colDraft.name.trim()) return;
+    const cleanCol: DatabaseColumn = {
+      ...colDraft,
+      name: colDraft.name.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_'),
+      defaultValue: colDraft.defaultValue?.trim() || undefined,
+      referencesTable: colDraft.referencesTable?.trim() || undefined,
+      referencesColumn: colDraft.referencesColumn?.trim() || undefined,
+    };
+
+    setOpError(null);
+    setIsBusy(true);
+    try {
+      if (editingColIndex === null && sqlConnected) {
+        const res = await addLiveTableColumn(selectedTable.schema, selectedTable.name, cleanCol);
+        if (!res.ok) {
+          setOpError(res.error || 'Failed to add column on Supabase.');
+          return;
+        }
+        await onRefreshLiveTables();
+      } else {
+        onUpdateTables(
+          (prev) =>
+            prev.map((t) => {
+              if (t.id !== selectedTable.id) return t;
+              const nextCols =
+                editingColIndex === null
+                  ? [...t.columns, cleanCol]
+                  : t.columns.map((c, i) => (i === editingColIndex ? cleanCol : c));
+              return { ...t, columns: nextCols };
+            }),
+          editingColIndex === null ? 'column.added' : 'column.updated',
+          `${selectedTable.name}.${cleanCol.name}`
+        );
+      }
+      setColModalOpen(false);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const openInsertRowModal = () => {
+    if (!selectedTable) return;
+    const initial: Record<string, string> = {};
+    for (const col of selectedTable.columns) {
+      initial[col.name] = '';
+    }
+    setEditingRowIdx(null);
+    setRowValues(initial);
+    setRowModalOpen(true);
+  };
+
+  const openEditRowModal = (idx: number, row: Record<string, string | number | boolean | null>) => {
+    if (!selectedTable) return;
+    const initial: Record<string, string> = {};
+    for (const col of selectedTable.columns) {
+      const val = row[col.name];
+      initial[col.name] = val === null || val === undefined ? '' : String(val);
+    }
+    setEditingRowIdx(idx);
+    setRowValues(initial);
+    setRowModalOpen(true);
+  };
+
+  const handleSaveRow = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedTable) return;
+    if (!sqlConnected) {
+      setOpError('Connect Supabase (SUPABASE_DB_URL) to insert or update live table records.');
+      setRowModalOpen(false);
+      return;
+    }
+
+    const payload: Record<string, string | number | boolean | null> = {};
+    for (const col of selectedTable.columns) {
+      const raw = rowValues[col.name] ?? '';
+      if (raw.trim() === '') continue;
+      if (col.type.includes('int') || col.type === 'numeric') {
+        payload[col.name] = Number(raw);
+      } else if (col.type === 'boolean') {
+        payload[col.name] = raw.toLowerCase() === 'true';
+      } else {
+        payload[col.name] = raw;
+      }
+    }
+
+    setIsBusy(true);
+    setOpError(null);
+    try {
+      const pkCol = selectedTable.columns.find((c) => c.isPrimary)?.name || selectedTable.columns[0]?.name || 'id';
+      if (editingRowIdx === null) {
+        const res = await insertLiveRow(selectedTable.schema, selectedTable.name, payload);
+        if (!res.ok) {
+          setOpError(res.error || 'Failed to insert row.');
+          return;
+        }
+      } else {
+        const pkVal = selectedTable.rows[editingRowIdx]?.[pkCol];
+        if (pkVal === null || pkVal === undefined) {
+          setOpError(`Primary key "${pkCol}" missing on row.`);
+          return;
+        }
+        const res = await updateLiveRow(
+          selectedTable.schema,
+          selectedTable.name,
+          pkCol,
+          String(pkVal),
+          payload
+        );
+        if (!res.ok) {
+          setOpError(res.error || 'Failed to update row.');
+          return;
+        }
+      }
+      await onRefreshLiveTables();
+      setRowModalOpen(false);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleDeleteRow = async (idx: number) => {
+    if (!selectedTable) return;
+    if (!sqlConnected) {
+      setOpError('Connect Supabase (SUPABASE_DB_URL) to delete live records.');
+      setConfirmDeleteRowIdx(null);
+      return;
+    }
+    const pkCol = selectedTable.columns.find((c) => c.isPrimary)?.name || selectedTable.columns[0]?.name || 'id';
+    const pkVal = selectedTable.rows[idx]?.[pkCol];
+    if (pkVal === null || pkVal === undefined) return;
+
+    setIsBusy(true);
+    setOpError(null);
+    try {
+      const res = await deleteLiveRow(selectedTable.schema, selectedTable.name, pkCol, String(pkVal), true);
+      if (!res.ok) {
+        setOpError(res.error || 'Failed to delete row.');
+        return;
+      }
+      await onRefreshLiveTables();
+      setConfirmDeleteRowIdx(null);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {opError && (
+        <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-center justify-between gap-3">
+          <span className="inline-flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" aria-hidden="true" />
+            <span>{opError}</span>
+          </span>
+          {!sqlConnected && (
+            <button
+              type="button"
+              onClick={onOpenConnectModal}
+              className="px-2.5 py-1 text-[11px] font-medium rounded border border-rose-400/40 text-rose-100 hover:bg-rose-500/20 shrink-0"
+            >
+              Connect Supabase
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Table List */}
+        <div className="lg:col-span-3 rounded-xl bg-[#111114] border border-zinc-800/80 p-3 space-y-2 self-start">
+          <div className="px-2 py-1 flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-zinc-400">Tables ({tables.length})</span>
+            <div className="flex items-center gap-1">
+              {sqlConnected && (
+                <button
+                  type="button"
+                  onClick={onRefreshLiveTables}
+                  title="Refresh live tables"
+                  aria-label="Refresh live tables"
+                  className="p-1 text-zinc-400 hover:text-zinc-100 rounded"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setCreateTableOpen(true)}
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-zinc-200 bg-[#09090B] border border-zinc-800 hover:border-zinc-700 rounded"
+              >
+                <Plus className="w-3 h-3" aria-hidden="true" />
+                <span>New</span>
+              </button>
+            </div>
+          </div>
+
+          {tables.length === 0 ? (
+            <div className="p-3 text-xs text-zinc-500">
+              No tables in this schema yet. Click New Table or use the AI Assistant.
+            </div>
+          ) : (
+            <div className="space-y-1">
+              {tables.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedTableId(t.id);
+                    setDdlPreview(null);
+                    setRenamingTable(false);
+                    setConfirmDropTable(false);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 text-xs rounded-lg transition-colors ${
+                    selectedTable?.id === t.id
+                      ? 'bg-zinc-800 text-zinc-100'
+                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60'
+                  }`}
+                >
+                  <span className="font-mono truncate">
+                    {t.schema}.{t.name}
+                  </span>
+                  <span className="text-[11px] text-zinc-500 tabular-nums">{t.columns.length}c</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Main Editor */}
+        <div className="lg:col-span-9 min-w-0 space-y-4">
+          {!selectedTable ? (
+            <div className="p-10 rounded-xl bg-[#111114] border border-zinc-800/80 text-center space-y-3">
+              <Table2 className="w-7 h-7 text-zinc-600 mx-auto" aria-hidden="true" />
+              <p className="text-sm font-medium text-zinc-200">Select or create a table</p>
+              <p className="text-xs text-zinc-500 max-w-md mx-auto">
+                Design columns, primary keys, foreign keys, unique constraints, and RLS policies
+                visually, or generate tables via natural language in the AI Assistant.
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden">
+              {/* Table Toolbar */}
+              <div className="px-5 py-3.5 border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3 min-w-0">
+                  {renamingTable ? (
+                    <form onSubmit={handleRenameTable} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={renameValue}
+                        onChange={(e) => setRenameValue(e.target.value)}
+                        className="px-2.5 py-1 text-xs font-mono rounded bg-[#09090B] border border-violet-500 text-zinc-100"
+                      />
+                      <button
+                        type="submit"
+                        disabled={isBusy}
+                        className="px-2.5 py-1 text-xs bg-violet-600 text-white rounded"
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRenamingTable(false)}
+                        className="px-2 py-1 text-xs text-zinc-400"
+                      >
+                        Cancel
+                      </button>
+                    </form>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-sm font-medium text-zinc-100">
+                        {selectedTable.schema}.{selectedTable.name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRenameValue(selectedTable.name);
+                          setRenamingTable(true);
+                        }}
+                        aria-label="Rename table"
+                        title="Rename table"
+                        className="p-1 text-zinc-500 hover:text-zinc-200 rounded"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400">
+                    <Shield className="w-3 h-3 text-emerald-400" aria-hidden="true" />
+                    <span>{selectedTable.rlsEnabled ? 'RLS Enabled' : 'RLS Off'}</span>
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center p-0.5 rounded-md bg-[#09090B] border border-zinc-800">
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('schema')}
+                      className={`px-2.5 py-1 text-xs rounded ${
+                        viewMode === 'schema'
+                          ? 'bg-zinc-800 text-zinc-100'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      Columns ({selectedTable.columns.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('records')}
+                      className={`px-2.5 py-1 text-xs rounded ${
+                        viewMode === 'records'
+                          ? 'bg-zinc-800 text-zinc-100'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      Records ({selectedTable.rows.length})
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleInspectDdl}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-zinc-300 bg-[#09090B] border border-zinc-800 hover:border-zinc-700 rounded-md"
+                  >
+                    <Code2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>DDL</span>
+                  </button>
+
+                  {viewMode === 'schema' ? (
+                    <button
+                      type="button"
+                      onClick={openAddColumnModal}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white rounded-md bg-gradient-to-r from-violet-600 to-blue-600"
+                    >
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Add Column</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={openInsertRowModal}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white rounded-md bg-gradient-to-r from-violet-600 to-blue-600"
+                    >
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Insert Record</span>
+                    </button>
+                  )}
+
+                  {confirmDropTable ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={handleDropTable}
+                        className="px-2.5 py-1.5 text-xs font-medium bg-rose-600 text-white rounded-md"
+                      >
+                        Confirm Delete
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDropTable(false)}
+                        className="px-2 py-1.5 text-xs text-zinc-400"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDropTable(true)}
+                      aria-label="Delete table"
+                      title="Delete table"
+                      className="p-1.5 text-zinc-500 hover:text-rose-400 rounded-md border border-zinc-800"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {ddlPreview && (
+                <div className="p-4 border-b border-zinc-800/80 bg-[#09090B]">
+                  <div className="text-[11px] font-medium text-zinc-400 mb-2">
+                    Generated PostgreSQL DDL
+                  </div>
+                  <pre className="text-xs font-mono text-zinc-300 overflow-x-auto">
+                    <code>{ddlPreview}</code>
+                  </pre>
+                </div>
+              )}
+
+              {/* COLUMNS & CONSTRAINTS VIEW */}
+              {viewMode === 'schema' ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#0E0E11] text-zinc-400 border-b border-zinc-800/80">
+                      <tr>
+                        <th className="px-4 py-3 font-medium">Column</th>
+                        <th className="px-4 py-3 font-medium">Type</th>
+                        <th className="px-4 py-3 font-medium">Constraints</th>
+                        <th className="px-4 py-3 font-medium">Default</th>
+                        <th className="px-4 py-3 font-medium">Foreign Key</th>
+                        <th className="px-4 py-3 font-medium text-right">Edit</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-800/70">
+                      {selectedTable.columns.map((col, idx) => (
+                        <tr key={col.name} className="hover:bg-zinc-900/40">
+                          <td className="px-4 py-3 font-mono text-zinc-100 font-medium">
+                            {col.name}
+                          </td>
+                          <td className="px-4 py-3 font-mono text-blue-300">{col.type}</td>
+                          <td className="px-4 py-3 text-zinc-300 space-x-2">
+                            {col.isPrimary && (
+                              <span className="inline-flex items-center gap-1 text-[11px] text-amber-300 font-mono">
+                                <KeyRound className="w-3 h-3" aria-hidden="true" />
+                                PK
+                              </span>
+                            )}
+                            {col.unique && (
+                              <span className="text-[11px] text-violet-300 font-mono">UNIQUE</span>
+                            )}
+                            <span className="text-[11px] text-zinc-500">
+                              {col.nullable ? 'NULLABLE' : 'NOT NULL'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 font-mono text-zinc-400">
+                            {col.defaultValue || '—'}
+                          </td>
+                          <td className="px-4 py-3 font-mono text-zinc-400">
+                            {col.referencesTable ? (
+                              <span className="inline-flex items-center gap-1 text-emerald-300">
+                                <Link2 className="w-3 h-3" aria-hidden="true" />
+                                {col.referencesTable}.{col.referencesColumn || 'id'}
+                              </span>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => openEditColumnModal(idx, col)}
+                              className="text-xs text-zinc-400 hover:text-zinc-100 px-2 py-1 rounded border border-zinc-800"
+                            >
+                              Edit
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                /* RECORDS VIEW */
+                <div>
+                  {!sqlConnected && (
+                    <div className="px-5 py-2.5 border-b border-zinc-800/80 bg-[#0D0D10] flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+                      <span>
+                        Showing local schema preview rows. Connect Supabase to insert, update, or
+                        delete live records.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={onOpenConnectModal}
+                        className="text-violet-400 hover:text-violet-300 font-medium"
+                      >
+                        Connect Supabase
+                      </button>
+                    </div>
+                  )}
+
+                  {selectedTable.rows.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-zinc-500">
+                      No records in this table yet.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-[#0E0E11] text-zinc-400 border-b border-zinc-800/80">
+                          <tr>
+                            {selectedTable.columns.map((col) => (
+                              <th
+                                key={col.name}
+                                className="px-4 py-3 font-mono font-medium whitespace-nowrap"
+                              >
+                                {col.name}
+                              </th>
+                            ))}
+                            <th className="px-4 py-3 text-right font-medium">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-zinc-800/70">
+                          {selectedTable.rows.map((row, idx) => (
+                            <tr key={idx} className="hover:bg-zinc-900/40">
+                              {selectedTable.columns.map((col) => (
+                                <td
+                                  key={col.name}
+                                  className="px-4 py-3 font-mono text-zinc-300 whitespace-nowrap max-w-[220px] truncate"
+                                >
+                                  {row[col.name] === null || row[col.name] === undefined
+                                    ? 'null'
+                                    : String(row[col.name])}
+                                </td>
+                              ))}
+                              <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditRowModal(idx, row)}
+                                  className="text-xs text-zinc-400 hover:text-zinc-100"
+                                >
+                                  Edit
+                                </button>
+                                {confirmDeleteRowIdx === idx ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteRow(idx)}
+                                    className="text-xs text-rose-400 font-medium"
+                                  >
+                                    Confirm
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteRowIdx(idx)}
+                                    className="text-xs text-zinc-500 hover:text-rose-400"
+                                  >
+                                    Delete
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Create Table Modal */}
+      <Modal
+        open={createTableOpen}
+        onClose={() => setCreateTableOpen(false)}
+        title="Create Database Table"
+        subtitle={
+          sqlConnected
+            ? `Creates a live table inside schema "${schemaName}" on Supabase.`
+            : `Adds a table to your "${schemaName}" draft schema (connect Supabase to execute live).`
+        }
+        maxWidthClass="max-w-xl"
+      >
+        <form onSubmit={handleCreateTable} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="new-tbl-name" className="block text-xs font-medium text-zinc-300 mb-1.5">
+                Table Name
+              </label>
+              <input
+                id="new-tbl-name"
+                type="text"
+                required
+                value={newTableName}
+                onChange={(e) => setNewTableName(e.target.value)}
+                placeholder="e.g., orders"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100"
+              />
+            </div>
+
+            <div className="flex items-end pb-2">
+              <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newTableRls}
+                  onChange={(e) => setNewTableRls(e.target.checked)}
+                  className="accent-violet-500"
+                />
+                <span>Enable Row Level Security (RLS)</span>
+              </label>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-zinc-300">Initial Columns</span>
+              <button
+                type="button"
+                onClick={() =>
+                  setNewTableCols((prev) => [
+                    ...prev,
+                    { name: `col_${prev.length + 1}`, type: 'text', nullable: true },
+                  ])
+                }
+                className="text-violet-400 hover:text-violet-300 font-medium"
+              >
+                + Add Column
+              </button>
+            </div>
+
+            <div className="space-y-2 max-h-56 overflow-y-auto">
+              {newTableCols.map((col, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                  <input
+                    type="text"
+                    value={col.name}
+                    onChange={(e) =>
+                      setNewTableCols((prev) =>
+                        prev.map((c, i) => (i === idx ? { ...c, name: e.target.value } : c))
+                      )
+                    }
+                    placeholder="column_name"
+                    className="col-span-4 px-2.5 py-1.5 text-xs font-mono rounded bg-[#09090B] border border-zinc-800 text-zinc-100"
+                  />
+                  <select
+                    value={col.type}
+                    onChange={(e) =>
+                      setNewTableCols((prev) =>
+                        prev.map((c, i) => (i === idx ? { ...c, type: e.target.value } : c))
+                      )
+                    }
+                    className="col-span-3 px-2 py-1.5 text-xs font-mono rounded bg-[#09090B] border border-zinc-800 text-zinc-200"
+                  >
+                    {COLUMN_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                  <label className="col-span-2 inline-flex items-center gap-1 text-[11px] text-zinc-400">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(col.isPrimary)}
+                      onChange={(e) =>
+                        setNewTableCols((prev) =>
+                          prev.map((c, i) =>
+                            i === idx ? { ...c, isPrimary: e.target.checked } : c
+                          )
+                        )
+                      }
+                    />
+                    PK
+                  </label>
+                  <label className="col-span-2 inline-flex items-center gap-1 text-[11px] text-zinc-400">
+                    <input
+                      type="checkbox"
+                      checked={!col.nullable}
+                      onChange={(e) =>
+                        setNewTableCols((prev) =>
+                          prev.map((c, i) =>
+                            i === idx ? { ...c, nullable: !e.target.checked } : c
+                          )
+                        )
+                      }
+                    />
+                    Req
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setNewTableCols((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    className="col-span-1 text-zinc-500 hover:text-rose-400"
+                    aria-label="Remove column"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setCreateTableOpen(false)}
+              className="px-4 py-2 text-xs text-zinc-300 rounded-lg border border-zinc-800"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isBusy}
+              className="px-4 py-2 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600"
+            >
+              {isBusy ? 'Creating...' : 'Create Table'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Add / Edit Column Modal */}
+      <Modal
+        open={colModalOpen}
+        onClose={() => setColModalOpen(false)}
+        title={editingColIndex === null ? 'Add Column' : 'Edit Column'}
+        subtitle={`Table: ${selectedTable?.schema}.${selectedTable?.name}`}
+      >
+        <form onSubmit={handleSaveColumn} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-300 mb-1.5">Column Name</label>
+              <input
+                type="text"
+                required
+                value={colDraft.name}
+                onChange={(e) => setColDraft((p) => ({ ...p, name: e.target.value }))}
+                placeholder="e.g., total_cents"
+                className="w-full px-3 py-2 text-xs font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-zinc-300 mb-1.5">Data Type</label>
+              <select
+                value={colDraft.type}
+                onChange={(e) => setColDraft((p) => ({ ...p, type: e.target.value }))}
+                className="w-full px-3 py-2 text-xs font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100"
+              >
+                {COLUMN_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-zinc-300 mb-1.5">Default Value</label>
+            <input
+              type="text"
+              value={colDraft.defaultValue ?? ''}
+              onChange={(e) => setColDraft((p) => ({ ...p, defaultValue: e.target.value }))}
+              placeholder="e.g., now(), gen_random_uuid(), 0, 'pending'"
+              className="w-full px-3 py-2 text-xs font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100"
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-4 text-xs text-zinc-300">
+            <label className="inline-flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={Boolean(colDraft.isPrimary)}
+                onChange={(e) => setColDraft((p) => ({ ...p, isPrimary: e.target.checked }))}
+              />
+              Primary Key
+            </label>
+            <label className="inline-flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={Boolean(colDraft.unique)}
+                onChange={(e) => setColDraft((p) => ({ ...p, unique: e.target.checked }))}
+              />
+              Unique
+            </label>
+            <label className="inline-flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={!colDraft.nullable}
+                onChange={(e) => setColDraft((p) => ({ ...p, nullable: !e.target.checked }))}
+              />
+              NOT NULL
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-zinc-800/80">
+            <div>
+              <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                Foreign Key Table (optional)
+              </label>
+              <select
+                value={colDraft.referencesTable ?? ''}
+                onChange={(e) =>
+                  setColDraft((p) => ({
+                    ...p,
+                    referencesTable: e.target.value,
+                    referencesColumn: e.target.value ? p.referencesColumn || 'id' : '',
+                  }))
+                }
+                className="w-full px-3 py-2 text-xs font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100"
+              >
+                <option value="">None</option>
+                {tables
+                  .filter((t) => t.id !== selectedTable?.id)
+                  .map((t) => (
+                    <option key={t.id} value={t.name}>
+                      {t.name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                Referenced Column
+              </label>
+              <input
+                type="text"
+                value={colDraft.referencesColumn ?? ''}
+                onChange={(e) => setColDraft((p) => ({ ...p, referencesColumn: e.target.value }))}
+                placeholder="id"
+                disabled={!colDraft.referencesTable}
+                className="w-full px-3 py-2 text-xs font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 disabled:opacity-40"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setColModalOpen(false)}
+              className="px-4 py-2 text-xs text-zinc-300 rounded-lg border border-zinc-800"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isBusy}
+              className="px-4 py-2 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600"
+            >
+              {isBusy ? 'Saving...' : 'Save Column'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Insert / Edit Row Modal */}
+      <Modal
+        open={rowModalOpen}
+        onClose={() => setRowModalOpen(false)}
+        title={editingRowIdx === null ? 'Insert Record' : 'Update Record'}
+        subtitle={`Table: ${selectedTable?.schema}.${selectedTable?.name}`}
+      >
+        <form onSubmit={handleSaveRow} className="space-y-3">
+          {selectedTable?.columns.map((col) => (
+            <div key={col.name}>
+              <label className="block text-xs font-mono text-zinc-300 mb-1">
+                {col.name} <span className="text-zinc-500">({col.type})</span>
+              </label>
+              <input
+                type="text"
+                value={rowValues[col.name] ?? ''}
+                onChange={(e) =>
+                  setRowValues((prev) => ({ ...prev, [col.name]: e.target.value }))
+                }
+                placeholder={col.defaultValue ? `Default: ${col.defaultValue}` : 'Enter value...'}
+                className="w-full px-3 py-1.5 text-xs font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100"
+              />
+            </div>
+          ))}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setRowModalOpen(false)}
+              className="px-4 py-2 text-xs text-zinc-300 rounded-lg border border-zinc-800"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isBusy}
+              className="px-4 py-2 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600"
+            >
+              {isBusy ? 'Saving...' : editingRowIdx === null ? 'Insert Row' : 'Update Row'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { AlertTriangle, CheckCircle2, RotateCcw } from 'lucide-react';
-import type { AIModelId, AIModelOption, CloudProviderInfo, UserProfile } from '../types';
+import { fetchDatabaseStatus } from '../services/supabaseService';
+import type { AIModelId, AIModelOption, CloudProviderInfo, SupabaseConnectionStatus, UserProfile } from '../types';
 
 interface SettingsPageProps {
   user: UserProfile;
@@ -24,7 +25,18 @@ export function SettingsPage({
   const [name, setName] = useState(user.name);
   const [role, setRole] = useState(user.role);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [supabaseStatus, setSupabaseStatus] = useState<SupabaseConnectionStatus | null>(null);
   const selectedModelOption = models.find((m) => m.id === selectedModel);
+
+  useEffect(() => {
+    let active = true;
+    fetchDatabaseStatus().then((res) => {
+      if (active) setSupabaseStatus(res.status);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleSave = (e: FormEvent) => {
     e.preventDefault();
@@ -237,8 +249,24 @@ export function SettingsPage({
             <span className="text-zinc-200 font-medium">React Preview Sandbox</span>
             <span className="text-emerald-400">Active (Isolated iframe bundler)</span>
           </div>
+          <div className="py-3 flex items-center justify-between gap-4">
+            <div>
+              <span className="text-zinc-200 font-medium">
+                Supabase Database &amp; Auth{' '}
+                <span className="text-[11px] font-normal text-zinc-500">(Optional)</span>
+              </span>
+              <p className="text-[11px] text-zinc-500 mt-0.5">
+                Live Postgres, Visual Table Editor, Auth Admin, and Storage Buckets
+              </p>
+            </div>
+            <span className={supabaseStatus?.connected ? 'text-emerald-400 shrink-0' : 'text-zinc-400 shrink-0'}>
+              {supabaseStatus?.connected
+                ? `Connected${supabaseStatus.projectRef ? ` (${supabaseStatus.projectRef})` : ''}`
+                : 'Optional · Configure in Database Studio'}
+            </span>
+          </div>
           <div className="py-3 flex items-center justify-between">
-            <span className="text-zinc-200 font-medium">Database, GitHub & Deployments</span>
+            <span className="text-zinc-200 font-medium">GitHub &amp; Deployments</span>
             <span className="text-zinc-400">Preview modules · Ready for external integrations</span>
           </div>
         </div>

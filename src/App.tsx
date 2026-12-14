@@ -163,12 +163,19 @@ export default function App() {
 
         {route.name === 'database' && (
           <DatabasePage
-            tables={store.dbTables}
+            projects={store.projects}
+            projectDatabases={store.projectDatabases}
+            activeDatabaseId={store.activeDatabaseId}
             authProviders={store.authProviders}
+            passwordPolicy={store.passwordPolicy}
             dbUsers={store.dbUsers}
             storageBuckets={store.storageBuckets}
+            onSelectDatabase={store.setActiveDatabaseId}
+            onCreateDatabase={store.createProjectDatabase}
+            onUpdateDatabase={store.updateDatabaseInstance}
             onToggleProvider={store.toggleAuthProvider}
-            onInsertRow={store.insertDbRow}
+            onUpdateProviderConfig={store.updateAuthProviderConfig}
+            onUpdatePasswordPolicy={store.updatePasswordPolicy}
           />
         )}
 
