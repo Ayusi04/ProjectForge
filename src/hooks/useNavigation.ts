@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import type { AppRoute } from '../types';
 
 function parseHashToRoute(hash: string): AppRoute {
-  const cleaned = hash.replace(/^#/, '').trim();
+  const raw = hash.replace(/^#/, '').trim();
+  const [cleaned] = raw.split('?');
   if (!cleaned || cleaned === '/') return { name: 'landing' };
   if (cleaned === '/login') return { name: 'login' };
   if (cleaned === '/register') return { name: 'register' };
@@ -13,6 +14,9 @@ function parseHashToRoute(hash: string): AppRoute {
   if (cleaned === '/github') return { name: 'github' };
   if (cleaned === '/integrations') return { name: 'integrations' };
   if (cleaned === '/deployments') return { name: 'deployments' };
+  if (cleaned === '/pricing') return { name: 'pricing' };
+  if (cleaned === '/billing') return { name: 'billing' };
+  if (cleaned === '/admin') return { name: 'admin' };
   if (cleaned === '/settings') return { name: 'settings' };
   if (cleaned.startsWith('/builder/')) {
     const projectId = cleaned.slice('/builder/'.length);
@@ -45,6 +49,12 @@ function routeToHash(route: AppRoute): string {
       return '#/integrations';
     case 'deployments':
       return '#/deployments';
+    case 'pricing':
+      return '#/pricing';
+    case 'billing':
+      return '#/billing';
+    case 'admin':
+      return '#/admin';
     case 'settings':
       return '#/settings';
   }

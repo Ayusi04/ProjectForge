@@ -10,6 +10,9 @@ export type AppRoute =
   | { name: 'github' }
   | { name: 'integrations' }
   | { name: 'deployments' }
+  | { name: 'pricing' }
+  | { name: 'billing' }
+  | { name: 'admin' }
   | { name: 'settings' };
 
 export type AIProviderId = 'gemini' | 'openai' | 'anthropic';
@@ -452,4 +455,225 @@ export interface TemplateItem {
   imageUrl: string;
   previewVariant: 'ledger' | 'commerce' | 'telemetry';
   estimatedSetup: string;
+}
+
+export type PlanTier = 'FREE' | 'STARTER' | 'PRO' | 'ENTERPRISE';
+export type PlanId = 'free' | 'starter' | 'pro' | 'enterprise';
+export type BillingCycle = 'monthly' | 'yearly';
+export type SubscriptionStatus = 'active' | 'past_due' | 'canceled' | 'trialing' | 'pending_payment';
+export type PaymentProviderId = 'stripe' | 'razorpay';
+export type PaymentStatus = 'created' | 'succeeded' | 'failed' | 'refunded';
+export type AdminRoleType = 'user' | 'admin' | 'super_admin';
+
+export interface SubscriptionPlan {
+  id: PlanId;
+  tier: PlanTier;
+  name: string;
+  tagline: string;
+  monthlyPriceCents: number;
+  yearlyPriceCents: number;
+  currency: string;
+  monthlyAiCredits: number;
+  maxProjects: number;
+  allowedAiProviders: string[];
+  allowedAiModels: string[];
+  cloudExecutionMinutes: number;
+  storageLimitMb: number;
+  maxDeploymentsPerMonth: number;
+  githubIntegration: boolean;
+  customDomains: boolean;
+  priorityProcessing: boolean;
+  teamCollaboration: boolean;
+  advancedPermissions: boolean;
+  customInfrastructure: boolean;
+  prioritySupport: boolean;
+  isCustomPricing: boolean;
+  isActive: boolean;
+  updatedAt: string;
+}
+
+export interface UserSubscription {
+  id: string;
+  userId: string;
+  userEmail: string;
+  planId: PlanId;
+  billingCycle: BillingCycle;
+  status: SubscriptionStatus;
+  provider: PaymentProviderId | 'internal';
+  providerSubscriptionId: string | null;
+  currentPeriodStart: string;
+  currentPeriodEnd: string;
+  cancelAtPeriodEnd: boolean;
+  canceledAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PaymentRecord {
+  id: string;
+  userId: string;
+  userEmail: string;
+  subscriptionId: string | null;
+  planId: PlanId;
+  billingCycle: BillingCycle;
+  provider: PaymentProviderId;
+  providerOrderOrSessionId: string;
+  providerPaymentId: string | null;
+  amountCents: number;
+  currency: string;
+  status: PaymentStatus;
+  failureReason: string | null;
+  refundedAmountCents: number;
+  refundedAt: string | null;
+  verifiedAt: string | null;
+  createdAt: string;
+}
+
+export interface InvoiceRecord {
+  id: string;
+  invoiceNumber: string;
+  userId: string;
+  userEmail: string;
+  paymentId: string;
+  planId: PlanId;
+  planName: string;
+  billingCycle: BillingCycle;
+  amountCents: number;
+  currency: string;
+  status: 'paid' | 'void' | 'refunded';
+  periodStart: string;
+  periodEnd: string;
+  issuedAt: string;
+}
+
+export interface UsageRecord {
+  id: string;
+  userId: string;
+  periodKey: string;
+  aiTokens: number;
+  aiGenerations: number;
+  aiProviderUsage: Record<string, { tokens: number; generations: number }>;
+  cloudExecutionMinutes: number;
+  workspaceHours: number;
+  storageMb: number;
+  deploymentsCount: number;
+  projectCount: number;
+  updatedAt: string;
+}
+
+export interface CreditBalance {
+  userId: string;
+  balance: number;
+  monthlyAllowance: number;
+  periodKey: string;
+  updatedAt: string;
+}
+
+export interface CreditTransaction {
+  id: string;
+  userId: string;
+  delta: number;
+  balanceAfter: number;
+  kind: 'plan_grant' | 'ai_usage' | 'cloud_usage' | 'admin_adjustment' | 'refund_clawback';
+  referenceId: string | null;
+  description: string;
+  createdAt: string;
+}
+
+export interface UsageWarning {
+  metric: 'credits' | 'projects' | 'cloud' | 'storage' | 'deployments';
+  level: 'warning' | 'exceeded';
+  message: string;
+  percent: number;
+}
+
+export interface UsagePercentages {
+  credits: number;
+  projects: number;
+  cloud: number;
+  storage: number;
+  deployments: number;
+}
+
+export interface PaymentProviderReadiness {
+  id: PaymentProviderId;
+  name: string;
+  configured: boolean;
+  webhookConfigured: boolean;
+  publicKey: string | null;
+  missingEnvVars: string[];
+  setupInstructions: string[];
+}
+
+export interface ServerSessionUser {
+  userId: string;
+  email: string;
+  displayName: string;
+  role: AdminRoleType;
+  isAdmin: boolean;
+}
+
+export interface BillingOverviewResponse {
+  user: ServerSessionUser;
+  subscription: UserSubscription;
+  plan: SubscriptionPlan;
+  plans: SubscriptionPlan[];
+  credits: CreditBalance;
+  usage: UsageRecord;
+  percentages: UsagePercentages;
+  warnings: UsageWarning[];
+  subscriptionHistory: UserSubscription[];
+  usageHistory: UsageRecord[];
+  payments: PaymentRecord[];
+  invoices: InvoiceRecord[];
+  creditHistory: CreditTransaction[];
+  paymentProviders: PaymentProviderReadiness[];
+}
+
+export interface CheckoutInitiationResult {
+  provider: PaymentProviderId;
+  paymentId: string;
+  amountCents: number;
+  currency: string;
+  checkoutUrl?: string;
+  sessionId?: string;
+  orderId?: string;
+  razorpayKeyId?: string;
+}
+
+export interface AdminUserSummary {
+  userId: string;
+  email: string;
+  displayName: string;
+  role: AdminRoleType;
+  planId: PlanId;
+  planTier: PlanTier;
+  subscriptionStatus: SubscriptionStatus;
+  creditBalance: number;
+  monthlyAllowance: number;
+  aiTokens: number;
+  aiGenerations: number;
+  cloudMinutes: number;
+  storageMb: number;
+  createdAt: string;
+}
+
+export interface AdminOverviewResponse {
+  periodKey: string;
+  totalUsers: number;
+  activeSubscriptions: number;
+  activePaidSubscriptions: number;
+  monthlyRecurringRevenueCents: number;
+  totalCollectedCents: number;
+  subscriptionDistribution: Record<string, number>;
+  consumption: {
+    totalAiTokens: number;
+    totalAiGenerations: number;
+    totalCloudMinutes: number;
+    totalStorageMb: number;
+  };
+  payments: PaymentRecord[];
+  invoices: InvoiceRecord[];
+  plans: SubscriptionPlan[];
+  paymentProviders: PaymentProviderReadiness[];
 }

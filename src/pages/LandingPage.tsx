@@ -19,6 +19,7 @@ interface LandingPageProps {
   onGetStarted: () => void;
   onLogin: () => void;
   onOpenDemoBuilder: () => void;
+  onViewFullPricing?: () => void;
 }
 
 export function LandingPage({
@@ -26,6 +27,7 @@ export function LandingPage({
   onGetStarted,
   onLogin,
   onOpenDemoBuilder,
+  onViewFullPricing,
 }: LandingPageProps) {
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
 
@@ -243,14 +245,26 @@ export function LandingPage({
 
         {/* Pricing */}
         <section id="pricing" className="max-w-7xl mx-auto px-6 py-20 border-t border-zinc-800/80">
-          <div className="max-w-2xl mb-12">
-            <h2 className="font-display text-2xl md:text-3xl font-semibold tracking-tight text-zinc-100">
-              Predictable pricing for solo engineers and teams
-            </h2>
-            <p className="text-sm md:text-base text-zinc-400 mt-3">
-              Start in the local workspace for free and scale when you connect team repositories and
-              hosted infrastructure.
-            </p>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-12">
+            <div className="max-w-2xl">
+              <h2 className="font-display text-2xl md:text-3xl font-semibold tracking-tight text-zinc-100">
+                Predictable pricing for solo engineers and teams
+              </h2>
+              <p className="text-sm md:text-base text-zinc-400 mt-3">
+                Start in the local workspace for free and scale when you connect team repositories and
+                hosted infrastructure.
+              </p>
+            </div>
+            {onViewFullPricing && (
+              <button
+                type="button"
+                onClick={onViewFullPricing}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-zinc-200 rounded-lg bg-[#111114] border border-zinc-800 hover:border-zinc-700 shrink-0"
+              >
+                <span>Compare All 4 Tiers</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

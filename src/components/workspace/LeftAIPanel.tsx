@@ -32,6 +32,7 @@ interface LeftAIPanelProps {
   onRejectChanges: (messageId: string) => void;
   linkedRepoLabel?: string;
   onPushAppliedChanges?: (message: ChatMessage) => void;
+  onOpenPricing?: () => void;
 }
 
 const PROMPT_SUGGESTIONS = [
@@ -56,6 +57,7 @@ export function LeftAIPanel({
   onRejectChanges,
   linkedRepoLabel,
   onPushAppliedChanges,
+  onOpenPricing,
 }: LeftAIPanelProps) {
   const [input, setInput] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
@@ -268,7 +270,12 @@ export function LeftAIPanel({
                     <span>
                       {msg.errorCode === 'PROVIDER_NOT_CONFIGURED' || msg.errorCode === 'MISSING_API_KEY'
                         ? 'Provider Not Configured'
-                        : 'Generation Error'}
+                        : msg.errorCode === 'INSUFFICIENT_CREDITS' ||
+                            msg.errorCode === 'USAGE_LIMIT_EXCEEDED' ||
+                            msg.errorCode === 'PLAN_MODEL_RESTRICTED' ||
+                            msg.errorCode === 'PLAN_PROVIDER_RESTRICTED'
+                          ? 'Plan Quota or Tier Restriction'
+                          : 'Generation Error'}
                     </span>
                   </div>
                   <p>{msg.error}</p>
@@ -289,6 +296,19 @@ export function LeftAIPanel({
                         className="inline-flex items-center px-2 py-1 text-[11px] font-medium rounded bg-zinc-900 border border-zinc-700 text-zinc-200 hover:bg-zinc-800 transition-colors"
                       >
                         Use Gemini (Default)
+                      </button>
+                    )}
+                  {onOpenPricing &&
+                    (msg.errorCode === 'INSUFFICIENT_CREDITS' ||
+                      msg.errorCode === 'USAGE_LIMIT_EXCEEDED' ||
+                      msg.errorCode === 'PLAN_MODEL_RESTRICTED' ||
+                      msg.errorCode === 'PLAN_PROVIDER_RESTRICTED') && (
+                      <button
+                        type="button"
+                        onClick={onOpenPricing}
+                        className="inline-flex items-center px-2.5 py-1 text-[11px] font-medium rounded bg-gradient-to-r from-violet-600 to-blue-600 text-white hover:from-violet-500 hover:to-blue-500 transition-colors"
+                      >
+                        View Plans &amp; Upgrade
                       </button>
                     )}
                 </div>

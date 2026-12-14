@@ -82,6 +82,54 @@ import {
   listStorageBuckets,
   uploadBucketObject,
 } from './server/services/storageService.ts';
+import {
+  adjustCreditsByAdmin,
+  getAdminAnalyticsOverview,
+  listUsersForAdmin,
+  updatePlanLimitsByAdmin,
+  updateUserAdminRole,
+} from './server/services/adminService.ts';
+import {
+  AUTH_SESSION_COOKIE,
+  getAuthenticatedUser,
+  isAdminRole,
+  requireAdminSession,
+  resolveWorkspaceUser,
+  signUserSessionToken,
+} from './server/services/authSession.ts';
+import { getUserBillingOverview } from './server/services/billingService.ts';
+import {
+  ensureUserBillingAccount,
+  syncBillingToPostgresIfConfigured,
+  type AdminRoleType,
+  type BillingCycle,
+  type PaymentProviderId,
+  type PlanId,
+} from './server/services/billingStore.ts';
+import { getInvoiceByIdForUser } from './server/services/invoiceService.ts';
+import {
+  getPaymentProvidersStatus,
+  handleRazorpayWebhook,
+  handleStripeWebhook,
+  initiateCheckout,
+  issueRefundForPayment,
+  verifyClientPaymentReturn,
+} from './server/services/paymentService.ts';
+import {
+  cancelUserSubscription,
+  downgradeToFreePlan,
+  getAllPlans,
+  renewUserSubscription,
+} from './server/services/subscriptionService.ts';
+import {
+  assertAndRecordDeployment,
+  assertCanCreateProject,
+  assertCanUseAi,
+  assertCanUseCloud,
+  recordAiUsage,
+  recordCloudUsage,
+  syncProjectMetrics,
+} from './server/services/usageService.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -90,6 +138,9 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   app.use(cookieParser());
+  void syncBillingToPostgresIfConfigured();
+  app.use('/api/billing/webhooks/stripe', express.raw({ type: 'application/json', limit: '2mb' }));
+  app.use('/api/billing/webhooks/razorpay', express.raw({ type: 'application/json', limit: '2mb' }));
   app.use('/api/database/storage/upload', express.json({ limit: '8mb' }));
   app.use('/api/github/repos', express.json({ limit: '10mb' }));
   app.use(express.json({ limit: '2mb' }));
@@ -132,6 +183,24 @@ async function startServer() {
       return;
     }
 
+    const wsUser = resolveWorkspaceUser(req);
+    const providerId = body.modelId.startsWith('gpt-')
+      ? 'openai'
+      : body.modelId.startsWith('claude-')
+        ? 'anthropic'
+        : 'gemini';
+
+    try {
+      assertCanUseAi(wsUser.userId, body.modelId, providerId);
+    } catch (limitErr) {
+      const e = limitErr as Error & { status?: number; code?: string };
+      res.status(e.status || 402).json({
+        error: e.message,
+        code: e.code || 'USAGE_LIMIT_EXCEEDED',
+      });
+      return;
+    }
+
     const abortController = new AbortController();
     res.on('close', () => {
       if (!res.writableEnded) {
@@ -149,6 +218,8 @@ async function startServer() {
       res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     };
 
+    let outputChars = 0;
+
     try {
       await streamAICodingResponse({
         modelId: body.modelId,
@@ -160,9 +231,19 @@ async function startServer() {
         history: Array.isArray(body.history) ? body.history : [],
         signal: abortController.signal,
         onTextChunk: (delta) => {
+          outputChars += delta.length;
           sendEvent('chunk', { delta });
         },
       });
+      if (outputChars > 0) {
+        recordAiUsage({
+          userId: wsUser.userId,
+          modelId: body.modelId,
+          providerId,
+          inputChars: body.prompt.trim().length,
+          outputChars,
+        });
+      }
       sendEvent('done', { ok: true });
       res.end();
     } catch (err) {
@@ -218,7 +299,9 @@ async function startServer() {
       return;
     }
 
+    const wsUser = resolveWorkspaceUser(req);
     try {
+      assertCanUseCloud(wsUser.userId);
       const workspace = await startCloudWorkspace({
         projectId: body.projectId,
         projectName: body.projectName || 'Workspace',
@@ -226,6 +309,7 @@ async function startServer() {
         providerId: body.providerId === 'daytona' ? 'daytona' : 'e2b',
         files: body.files,
       });
+      recordCloudUsage(wsUser.userId, 1);
       res.json({ workspace });
     } catch (err) {
       const errObj = err as Error & { code?: string; status?: number; provider?: string; envVar?: string };
@@ -274,6 +358,15 @@ async function startServer() {
       return;
     }
 
+    const wsUser = resolveWorkspaceUser(req);
+    try {
+      assertCanUseCloud(wsUser.userId);
+    } catch (limitErr) {
+      const e = limitErr as Error & { status?: number; code?: string };
+      res.status(e.status || 402).json({ error: e.message, code: e.code || 'CLOUD_LIMIT_EXCEEDED' });
+      return;
+    }
+
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
@@ -284,6 +377,7 @@ async function startServer() {
       res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     };
 
+    const startedAt = Date.now();
     try {
       const result = await runCloudCommandStream({
         projectId: req.params.projectId,
@@ -293,6 +387,8 @@ async function startServer() {
           sendEvent('log', { stream, line });
         },
       });
+      const elapsedMinutes = Math.max(0.1, (Date.now() - startedAt) / 60000);
+      recordCloudUsage(wsUser.userId, elapsedMinutes);
       sendEvent('done', { exitCode: result.exitCode });
       res.end();
     } catch (err) {
@@ -819,6 +915,7 @@ async function startServer() {
       },
       aiProviders: getProviderCatalogWithStatus(),
       cloudProviders: getCloudProvidersStatus(),
+      paymentProviders: getPaymentProvidersStatus(),
     });
   });
 
@@ -1140,6 +1237,342 @@ async function startServer() {
     } catch (err) {
       const e = err as Error & { status?: number; code?: string };
       res.status(e.status || 500).json({ error: e.message, code: e.code || 'GITHUB_API_ERROR' });
+    }
+  });
+
+  // --- User Session & RBAC Routes ---
+
+  app.get('/api/auth/session', (req, res) => {
+    const user = getAuthenticatedUser(req);
+    if (!user) {
+      res.json({ authenticated: false, user: null });
+      return;
+    }
+    res.json({
+      authenticated: true,
+      user: {
+        userId: user.userId,
+        email: user.email,
+        displayName: user.displayName,
+        role: user.role,
+        isAdmin: isAdminRole(user),
+      },
+    });
+  });
+
+  app.post('/api/auth/session', (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const body = req.body as { email?: string; name?: string };
+    const email = body?.email?.trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      res.status(400).json({ error: 'Valid email address is required.' });
+      return;
+    }
+    const account = ensureUserBillingAccount(email, body?.name);
+    const token = signUserSessionToken(account.userId, account.email);
+    res.cookie(AUTH_SESSION_COOKIE, token, {
+      ...BASE_COOKIE_OPTIONS,
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+    res.json({
+      authenticated: true,
+      user: {
+        userId: account.userId,
+        email: account.email,
+        displayName: account.displayName,
+        role: account.role,
+        isAdmin: isAdminRole(account),
+      },
+    });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    res.clearCookie(AUTH_SESSION_COOKIE, BASE_COOKIE_OPTIONS);
+    res.json({ ok: true });
+  });
+
+  // --- SaaS Billing, Subscriptions, Usage Metering & Payment Routes ---
+
+  app.get('/api/billing/plans', (_req, res) => {
+    res.json({
+      plans: getAllPlans().filter((p) => p.isActive),
+      paymentProviders: getPaymentProvidersStatus(),
+    });
+  });
+
+  app.get('/api/billing/overview', (req, res) => {
+    const wsUser = resolveWorkspaceUser(req);
+    const overview = getUserBillingOverview(wsUser.userId, wsUser.email);
+    res.json({
+      ...overview,
+      user: {
+        userId: wsUser.userId,
+        email: wsUser.email,
+        displayName: wsUser.displayName,
+        role: wsUser.role,
+        isAdmin: isAdminRole(wsUser),
+      },
+    });
+  });
+
+  app.post('/api/billing/subscription/downgrade-free', (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const wsUser = resolveWorkspaceUser(req);
+    const subscription = downgradeToFreePlan(wsUser.userId, wsUser.email);
+    res.json({ ok: true, subscription });
+  });
+
+  app.post('/api/billing/subscription/cancel', (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const wsUser = resolveWorkspaceUser(req);
+    const body = req.body as { immediate?: boolean };
+    try {
+      const subscription = cancelUserSubscription({
+        userId: wsUser.userId,
+        userEmail: wsUser.email,
+        immediate: Boolean(body?.immediate),
+      });
+      res.json({ ok: true, subscription });
+    } catch (err) {
+      const e = err as Error & { status?: number };
+      res.status(e.status || 400).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/billing/subscription/renew', (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const wsUser = resolveWorkspaceUser(req);
+    try {
+      const subscription = renewUserSubscription(wsUser.userId, wsUser.email);
+      res.json({ ok: true, subscription });
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 400).json({ error: e.message, code: e.code });
+    }
+  });
+
+  app.post('/api/billing/checkout', async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const wsUser = resolveWorkspaceUser(req);
+    const body = req.body as {
+      planId?: PlanId;
+      billingCycle?: BillingCycle;
+      provider?: PaymentProviderId;
+    };
+
+    if (!body?.planId || !body?.provider) {
+      res.status(400).json({ error: 'planId and provider (stripe or razorpay) are required.' });
+      return;
+    }
+
+    try {
+      const checkout = await initiateCheckout({
+        userId: wsUser.userId,
+        userEmail: wsUser.email,
+        planId: body.planId,
+        billingCycle: body.billingCycle === 'yearly' ? 'yearly' : 'monthly',
+        provider: body.provider === 'razorpay' ? 'razorpay' : 'stripe',
+      });
+      res.json({ ok: true, checkout });
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string; provider?: string; missingEnvVars?: string[] };
+      res.status(e.status || 500).json({
+        error: e.message,
+        code: e.code || 'CHECKOUT_ERROR',
+        provider: e.provider,
+        missingEnvVars: e.missingEnvVars,
+      });
+    }
+  });
+
+  app.post('/api/billing/verify-payment', async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const wsUser = resolveWorkspaceUser(req);
+    const body = req.body as {
+      provider?: PaymentProviderId;
+      orderOrSessionId?: string;
+      payload?: Record<string, string>;
+    };
+
+    if (!body?.provider || !body?.orderOrSessionId) {
+      res.status(400).json({ error: 'provider and orderOrSessionId are required for verification.' });
+      return;
+    }
+
+    try {
+      const result = await verifyClientPaymentReturn({
+        userId: wsUser.userId,
+        provider: body.provider === 'razorpay' ? 'razorpay' : 'stripe',
+        orderOrSessionId: body.orderOrSessionId,
+        payload: body.payload ?? {},
+      });
+      res.status(result.verified ? 200 : 402).json(result);
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 500).json({ error: e.message, code: e.code || 'VERIFICATION_ERROR' });
+    }
+  });
+
+  app.get('/api/billing/invoices/:invoiceId', (req, res) => {
+    const wsUser = resolveWorkspaceUser(req);
+    const invoice = getInvoiceByIdForUser(req.params.invoiceId, wsUser.userId, isAdminRole(wsUser));
+    if (!invoice) {
+      res.status(404).json({ error: 'Invoice not found.' });
+      return;
+    }
+    res.json({ invoice });
+  });
+
+  app.post('/api/usage/sync-metrics', (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const wsUser = resolveWorkspaceUser(req);
+    const body = req.body as { projectCount?: number; storageMb?: number };
+    const usage = syncProjectMetrics({
+      userId: wsUser.userId,
+      projectCount: body?.projectCount,
+      storageMb: body?.storageMb,
+    });
+    res.json({ ok: true, usage });
+  });
+
+  app.post('/api/usage/check-project', (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const wsUser = resolveWorkspaceUser(req);
+    const body = req.body as { currentCount?: number };
+    try {
+      assertCanCreateProject(wsUser.userId, Number(body?.currentCount ?? 0));
+      res.json({ ok: true, allowed: true });
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 403).json({ ok: false, error: e.message, code: e.code });
+    }
+  });
+
+  app.post('/api/usage/record-deployment', (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const wsUser = resolveWorkspaceUser(req);
+    try {
+      const usage = assertAndRecordDeployment(wsUser.userId);
+      res.json({ ok: true, usage });
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 403).json({ ok: false, error: e.message, code: e.code });
+    }
+  });
+
+  // Payment Webhooks (raw Buffer signature verification, idempotent processing)
+  app.post('/api/billing/webhooks/stripe', async (req, res) => {
+    try {
+      const rawBody = Buffer.isBuffer(req.body)
+        ? req.body
+        : Buffer.from(JSON.stringify(req.body ?? {}));
+      const sig = req.headers['stripe-signature'] as string | undefined;
+      const result = await handleStripeWebhook(rawBody, sig);
+      res.json(result);
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 400).json({ error: e.message, code: e.code });
+    }
+  });
+
+  app.post('/api/billing/webhooks/razorpay', async (req, res) => {
+    try {
+      const rawBody = Buffer.isBuffer(req.body)
+        ? req.body
+        : Buffer.from(JSON.stringify(req.body ?? {}));
+      const sig = req.headers['x-razorpay-signature'] as string | undefined;
+      const result = await handleRazorpayWebhook(rawBody, sig);
+      res.json(result);
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 400).json({ error: e.message, code: e.code });
+    }
+  });
+
+  // --- Administrator-Only Routes (Strict RBAC) ---
+
+  app.get('/api/admin/overview', (req, res) => {
+    const admin = requireAdminSession(req, res);
+    if (!admin) return;
+    res.json(getAdminAnalyticsOverview());
+  });
+
+  app.get('/api/admin/users', (req, res) => {
+    const admin = requireAdminSession(req, res);
+    if (!admin) return;
+    res.json({ users: listUsersForAdmin() });
+  });
+
+  app.post('/api/admin/users/:userId/role', (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const admin = requireAdminSession(req, res);
+    if (!admin) return;
+    const body = req.body as { role?: AdminRoleType };
+    if (!body?.role || !['user', 'admin', 'super_admin'].includes(body.role)) {
+      res.status(400).json({ error: 'Valid role (user, admin, super_admin) is required.' });
+      return;
+    }
+    try {
+      const updated = updateUserAdminRole({
+        targetUserId: req.params.userId,
+        nextRole: body.role,
+        actorUserId: admin.userId,
+        actorEmail: admin.email,
+      });
+      res.json({ ok: true, user: updated });
+    } catch (err) {
+      const e = err as Error & { status?: number };
+      res.status(e.status || 400).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/admin/users/:userId/credits', (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const admin = requireAdminSession(req, res);
+    if (!admin) return;
+    const body = req.body as { delta?: number; reason?: string };
+    try {
+      const balance = adjustCreditsByAdmin({
+        targetUserId: req.params.userId,
+        delta: Number(body?.delta ?? 0),
+        reason: body?.reason || '',
+        actorEmail: admin.email,
+      });
+      res.json({ ok: true, balance });
+    } catch (err) {
+      const e = err as Error & { status?: number };
+      res.status(e.status || 400).json({ error: e.message });
+    }
+  });
+
+  app.patch('/api/admin/plans/:planId', (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const admin = requireAdminSession(req, res);
+    if (!admin) return;
+    try {
+      const plan = updatePlanLimitsByAdmin(
+        req.params.planId as PlanId,
+        req.body as Record<string, unknown>
+      );
+      res.json({ ok: true, plan });
+    } catch (err) {
+      const e = err as Error & { status?: number };
+      res.status(e.status || 400).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/admin/payments/:paymentId/refund', async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const admin = requireAdminSession(req, res);
+    if (!admin) return;
+    const body = req.body as { reason?: string };
+    try {
+      const payment = await issueRefundForPayment(req.params.paymentId, body?.reason);
+      res.json({ ok: true, payment });
+    } catch (err) {
+      const e = err as Error & { status?: number };
+      res.status(e.status || 400).json({ error: e.message });
     }
   });
 

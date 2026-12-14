@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import {
   ChevronDown,
   Code2,
+  CreditCard,
   Database,
   FolderGit2,
   FolderKanban,
@@ -13,6 +14,8 @@ import {
   Plus,
   Rocket,
   Settings,
+  ShieldCheck,
+  Tags,
   X,
 } from 'lucide-react';
 import type { AppRoute, UserProfile } from '../../types';
@@ -22,6 +25,7 @@ import { FallbackImage } from '../ui/FallbackImage';
 interface DashboardLayoutProps {
   route: AppRoute;
   user: UserProfile;
+  isAdmin?: boolean;
   activeProjectId: string;
   breadcrumb: string;
   onNavigate: (route: AppRoute) => void;
@@ -33,6 +37,7 @@ interface DashboardLayoutProps {
 export function DashboardLayout({
   route,
   user,
+  isAdmin = false,
   activeProjectId,
   breadcrumb,
   onNavigate,
@@ -106,6 +111,31 @@ export function DashboardLayout({
       target: { name: 'deployments' },
       active: route.name === 'deployments',
     },
+    {
+      id: 'pricing',
+      label: 'Pricing',
+      icon: Tags,
+      target: { name: 'pricing' },
+      active: route.name === 'pricing',
+    },
+    {
+      id: 'billing',
+      label: 'Billing',
+      icon: CreditCard,
+      target: { name: 'billing' },
+      active: route.name === 'billing',
+    },
+    ...(isAdmin
+      ? [
+          {
+            id: 'admin',
+            label: 'Admin',
+            icon: ShieldCheck,
+            target: { name: 'admin' } as AppRoute,
+            active: route.name === 'admin',
+          },
+        ]
+      : []),
     {
       id: 'settings',
       label: 'Settings',
@@ -186,6 +216,17 @@ export function DashboardLayout({
               <p className="text-xs font-medium text-zinc-200 truncate">{user.email}</p>
               <p className="text-[11px] text-zinc-500 truncate">{user.role}</p>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                setProfileMenuOpen(false);
+                handleNavClick({ name: 'billing' });
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800/70 transition-colors"
+            >
+              <CreditCard className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+              <span>Billing &amp; Usage</span>
+            </button>
             <button
               type="button"
               onClick={() => {

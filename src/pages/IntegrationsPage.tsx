@@ -640,6 +640,78 @@ export function IntegrationsPage({
         </section>
       )}
 
+      {/* Optional Payment Providers (Stripe & Razorpay) */}
+      {overview?.paymentProviders && (
+        <section
+          aria-label="Optional payment gateway status"
+          className="p-5 rounded-xl bg-[#111114] border border-zinc-800/80 space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-sm font-semibold text-zinc-100">
+                Billing &amp; Payment Gateways (Stripe &amp; Razorpay)
+              </h2>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Optional during development. Add Stripe or Razorpay server secrets to process
+                verified subscription upgrades, webhooks, and refunds.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate({ name: 'pricing' })}
+              className="text-xs text-violet-400 hover:text-violet-300 font-medium"
+            >
+              Pricing &amp; Plans
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            {overview.paymentProviders.map((prov) => (
+              <div
+                key={prov.id}
+                className="p-4 rounded-lg bg-[#09090B] border border-zinc-800/80 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-zinc-100">{prov.name}</span>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-medium border ${
+                      prov.configured
+                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                        : 'bg-zinc-900 text-zinc-400 border-zinc-700'
+                    }`}
+                  >
+                    {prov.configured ? 'Configured' : 'Not Configured'}
+                  </span>
+                </div>
+                <div className="text-[11px] text-zinc-400">
+                  Webhook signature secret:{' '}
+                  <span className="font-mono text-zinc-300">
+                    {prov.webhookConfigured ? 'Set' : 'Missing'}
+                  </span>
+                </div>
+                {prov.missingEnvVars.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {prov.missingEnvVars.map((envVar) => (
+                      <code
+                        key={envVar}
+                        className="px-1.5 py-0.5 rounded bg-[#111114] border border-zinc-800 font-mono text-[10px] text-zinc-400"
+                      >
+                        {envVar}
+                      </code>
+                    ))}
+                  </div>
+                )}
+                <ul className="list-disc list-inside space-y-0.5 text-[11px] text-zinc-500">
+                  {prov.setupInstructions.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {github && (
         <GitHubConnectModal
           open={githubConnectOpen}

@@ -9,6 +9,7 @@ import {
   syncFilesToCloudWorkspace,
 } from '../services/cloudExecutionService';
 import { triggerPreviewDeployment } from '../services/deploymentService';
+import { recordDeploymentUsage } from '../services/billingService';
 import { formatTimestampNow } from '../services/fileService';
 import {
   computeWorkspaceSyncDiff,
@@ -122,6 +123,7 @@ export function BuilderWorkspacePage({
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
   const [deployEnv, setDeployEnv] = useState<'Preview' | 'Production'>('Preview');
   const [isDeploying, setIsDeploying] = useState(false);
+  const [deployError, setDeployError] = useState<string | null>(null);
   const [previewRevision, setPreviewRevision] = useState(0);
 
   // Cloud Execution & Terminal State (optional unless E2B/Daytona is configured)
@@ -417,7 +419,15 @@ export function BuilderWorkspacePage({
 
   const handleTriggerDeploy = async () => {
     setIsDeploying(true);
+    setDeployError(null);
     try {
+      const meter = await recordDeploymentUsage();
+      if (!meter.ok) {
+        setDeployError(
+          meter.error || 'Monthly deployment quota exceeded. Upgrade your plan to deploy.'
+        );
+        return;
+      }
       const manifest = await triggerPreviewDeployment(project, deployEnv);
       onAddDeployment(manifest);
       setDeployModalOpen(false);
@@ -689,6 +699,7 @@ export function BuilderWorkspacePage({
                     : undefined
                 }
                 onPushAppliedChanges={handleAiCommitAndPush}
+                onOpenPricing={() => onNavigate({ name: 'pricing' })}
               />
             </div>
 
@@ -803,6 +814,22 @@ export function BuilderWorkspacePage({
               <span className="font-mono text-zinc-200 tabular-nums">{project.files.length}</span>
             </div>
           </div>
+
+          {deployError && (
+            <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-center justify-between gap-2">
+              <span>{deployError}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeployModalOpen(false);
+                  onNavigate({ name: 'pricing' });
+                }}
+                className="px-2 py-1 rounded bg-[#09090B] border border-rose-400/40 text-rose-200 shrink-0"
+              >
+                Upgrade
+              </button>
+            </div>
+          )}
 
           <div className="flex justify-end gap-3 pt-2">
             <button

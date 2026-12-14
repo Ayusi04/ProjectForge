@@ -5,7 +5,12 @@ import { Modal } from './Modal';
 interface CreateProjectModalProps {
   open: boolean;
   onClose: () => void;
-  onCreate: (input: { name: string; description: string; framework: ProjectFramework }) => void;
+  onCreate: (input: {
+    name: string;
+    description: string;
+    framework: ProjectFramework;
+  }) => Promise<string | void> | string | void;
+  onUpgradePlan?: () => void;
 }
 
 const FRAMEWORKS: ProjectFramework[] = [
@@ -17,19 +22,31 @@ const FRAMEWORKS: ProjectFramework[] = [
   'Analytics UI',
 ];
 
-export function CreateProjectModal({ open, onClose, onCreate }: CreateProjectModalProps) {
+export function CreateProjectModal({
+  open,
+  onClose,
+  onCreate,
+  onUpgradePlan,
+}: CreateProjectModalProps) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [framework, setFramework] = useState<ProjectFramework>('React + Vite');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
       setError('Enter a project name to initialize the workspace.');
       return;
     }
-    onCreate({ name, description, framework });
+    setSubmitting(true);
+    const errMsg = await onCreate({ name, description, framework });
+    setSubmitting(false);
+    if (typeof errMsg === 'string' && errMsg) {
+      setError(errMsg);
+      return;
+    }
     setName('');
     setDescription('');
     setFramework('React + Vite');
@@ -44,7 +61,7 @@ export function CreateProjectModal({ open, onClose, onCreate }: CreateProjectMod
       title="Create New Project"
       subtitle="Initialize a workspace with file explorer, preview runtime, and schema scaffolding."
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
         <div>
           <label htmlFor="project-name" className="block text-xs font-medium text-zinc-300 mb-1.5">
             Project Name
@@ -60,7 +77,23 @@ export function CreateProjectModal({ open, onClose, onCreate }: CreateProjectMod
             placeholder="e.g. Atlas Billing Portal"
             className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-violet-500 focus:ring-1 focus:ring-violet-500"
           />
-          {error && <p className="text-xs text-rose-400 mt-1.5">{error}</p>}
+          {error && (
+            <div className="mt-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-2">
+              <span>{error}</span>
+              {onUpgradePlan && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onUpgradePlan();
+                  }}
+                  className="px-2 py-1 rounded bg-[#09090B] border border-rose-400/40 text-rose-200 hover:text-white shrink-0"
+                >
+                  Upgrade
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         <div>
@@ -105,9 +138,10 @@ export function CreateProjectModal({ open, onClose, onCreate }: CreateProjectMod
           </button>
           <button
             type="submit"
-            className="px-4 py-2 text-sm font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 transition-all whitespace-nowrap shrink-0"
+            disabled={submitting}
+            className="px-4 py-2 text-sm font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 disabled:opacity-50 transition-all whitespace-nowrap shrink-0"
           >
-            Open in AI Builder
+            {submitting ? 'Checking Quota...' : 'Open in AI Builder'}
           </button>
         </div>
       </form>

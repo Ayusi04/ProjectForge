@@ -2,6 +2,7 @@ import type {
   AIModelOption,
   CloudProviderInfo,
   GitHubAuthStatus,
+  PaymentProviderReadiness,
   SupabaseConnectionStatus,
 } from '../types';
 import type { DatabaseProviderOption } from './supabaseService';
@@ -13,6 +14,7 @@ export interface IntegrationsOverviewStatus {
   github: GitHubAuthStatus;
   aiProviders: AIModelOption[];
   cloudProviders: CloudProviderInfo[];
+  paymentProviders?: PaymentProviderReadiness[];
 }
 
 export async function fetchIntegrationsOverview(): Promise<{
