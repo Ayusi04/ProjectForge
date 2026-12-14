@@ -1,0 +1,6 @@
+{
+  "name": "ProjectForge AI",
+  "description": "Your ideas. Your AI. Your development environment. Build complete software applications through natural-language prompts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
