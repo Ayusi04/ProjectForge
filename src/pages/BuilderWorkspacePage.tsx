@@ -10,6 +10,13 @@ import {
 } from '../services/cloudExecutionService';
 import { triggerPreviewDeployment } from '../services/deploymentService';
 import { formatTimestampNow } from '../services/fileService';
+import {
+  computeWorkspaceSyncDiff,
+  fetchGitHubAuthStatus,
+  fetchGitHubRepos,
+  pullRepoBranchSnapshot,
+  pushProjectToGitHub,
+} from '../services/githubService';
 import type {
   AIModelId,
   AIModelOption,
@@ -21,8 +28,15 @@ import type {
   CloudWorkspaceSession,
   CloudWorkspaceStatus,
   DeploymentRecord,
+  GitDiffItem,
+  GitHubAuthStatus,
+  GitHubRepo,
   Project,
+  ProjectGitHubLink,
+  RemoteGitHubFile,
 } from '../types';
+import { GitHubConnectModal } from '../components/github/GitHubConnectModal';
+import { GitSyncReviewModal } from '../components/github/GitSyncReviewModal';
 import { CenterPreviewPanel } from '../components/workspace/CenterPreviewPanel';
 import { CloudRuntimeBar } from '../components/workspace/CloudRuntimeBar';
 import { LeftAIPanel } from '../components/workspace/LeftAIPanel';
@@ -61,6 +75,11 @@ interface BuilderWorkspacePageProps {
   onSaveSnapshot: (projectId: string, label?: string) => void;
   onRestoreVersion: (projectId: string, versionId: string) => void;
   onAddDeployment: (record: DeploymentRecord) => void;
+  onLinkProjectToRepo: (projectId: string, link: ProjectGitHubLink | undefined) => void;
+  onMarkProjectGitSynced: (
+    projectId: string,
+    info: { commitSha: string; branch: string; syncedFileShas: Record<string, string> }
+  ) => void;
 }
 
 export function BuilderWorkspacePage({
@@ -88,6 +107,8 @@ export function BuilderWorkspacePage({
   onSaveSnapshot,
   onRestoreVersion,
   onAddDeployment,
+  onLinkProjectToRepo,
+  onMarkProjectGitSynced,
 }: BuilderWorkspacePageProps) {
   const [selectedFilePath, setSelectedFilePath] = useState<string>(
     project.files[0]?.path ?? ''
@@ -113,10 +134,37 @@ export function BuilderWorkspacePage({
   const [isExecutingCmd, setIsExecutingCmd] = useState(false);
   const [terminalLogs, setTerminalLogs] = useState<TerminalLogEntry[]>([]);
 
+  // GitHub AI Commit & Push Workflow State
+  const [githubAuth, setGithubAuth] = useState<GitHubAuthStatus>({
+    configured: false,
+    clientIdConfigured: false,
+    clientSecretConfigured: false,
+    connected: false,
+    user: null,
+    callbackUrl: `${window.location.origin}/auth/callback`,
+  });
+  const [githubConnectOpen, setGithubConnectOpen] = useState(false);
+  const [quickLinkOpen, setQuickLinkOpen] = useState(false);
+  const [availableRepos, setAvailableRepos] = useState<GitHubRepo[]>([]);
+  const [loadingRepos, setLoadingRepos] = useState(false);
+  const [selectedRepoFullName, setSelectedRepoFullName] = useState('');
+  const [selectedLinkBranch, setSelectedLinkBranch] = useState('main');
+  const [pendingCommitSummary, setPendingCommitSummary] = useState('');
+  const [syncReviewOpen, setSyncReviewOpen] = useState(false);
+  const [syncDiffs, setSyncDiffs] = useState<GitDiffItem[]>([]);
+  const [syncRemoteSha, setSyncRemoteSha] = useState<string | undefined>(undefined);
+  const [syncRemoteFiles, setSyncRemoteFiles] = useState<RemoteGitHubFile[]>([]);
+  const [syncSubmitting, setSyncSubmitting] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [gitNotice, setGitNotice] = useState<string | null>(null);
+
   const abortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     let active = true;
+    fetchGitHubAuthStatus().then((status) => {
+      if (active) setGithubAuth(status);
+    });
     fetchCloudWorkspace(project.id).then((session) => {
       if (!active) return;
       if (session && session.status === 'running') {
@@ -379,6 +427,163 @@ export function BuilderWorkspacePage({
     }
   };
 
+  const preparePushDiffForLink = async (link: ProjectGitHubLink, summary: string) => {
+    setSyncError(null);
+    setPendingCommitSummary(summary);
+    const snap = await pullRepoBranchSnapshot(link.owner, link.repo, link.branch);
+
+    if (!snap.ok || !snap.data) {
+      // Allow initial push if branch/repo does not yet have commits, otherwise surface error
+      setSyncRemoteSha(undefined);
+      setSyncRemoteFiles([]);
+      setSyncDiffs(
+        project.files.map((f) => ({
+          path: f.path,
+          status: 'added',
+          localContent: f.content,
+        }))
+      );
+      if (snap.code !== 'GITHUB_NOT_FOUND' && !snap.error?.toLowerCase().includes('empty')) {
+        setSyncError(snap.error || 'Could not fetch remote branch state for diff comparison.');
+      }
+    } else {
+      setSyncRemoteSha(snap.data.commitSha);
+      setSyncRemoteFiles(snap.data.files);
+      setSyncDiffs(
+        computeWorkspaceSyncDiff({
+          localFiles: project.files,
+          remoteFiles: snap.data.files,
+          lastSyncedShas: link.syncedFileShas,
+        })
+      );
+    }
+    setSyncReviewOpen(true);
+  };
+
+  const openQuickRepoLinker = async (summary: string) => {
+    setPendingCommitSummary(summary);
+    setSyncError(null);
+    setQuickLinkOpen(true);
+    setLoadingRepos(true);
+    const res = await fetchGitHubRepos();
+    setLoadingRepos(false);
+    if (res.ok && res.data) {
+      setAvailableRepos(res.data.repos);
+      if (res.data.repos.length > 0) {
+        const first = res.data.repos[0];
+        setSelectedRepoFullName(first.fullName);
+        setSelectedLinkBranch(first.defaultBranch || 'main');
+      }
+    } else {
+      setSyncError(res.error || 'Failed to load repositories from GitHub.');
+    }
+  };
+
+  const handleAiCommitAndPush = async (msg: ChatMessage) => {
+    const summary = msg.pendingChanges?.summary
+      ? `feat(ai): ${msg.pendingChanges.summary}`
+      : 'feat(ai): apply AI workspace updates';
+    setPendingCommitSummary(summary);
+
+    const status = await fetchGitHubAuthStatus();
+    setGithubAuth(status);
+
+    if (!status.connected) {
+      setGithubConnectOpen(true);
+      return;
+    }
+
+    if (!project.githubLink) {
+      await openQuickRepoLinker(summary);
+      return;
+    }
+
+    await preparePushDiffForLink(project.githubLink, summary);
+  };
+
+  const handleConfirmQuickLink = async () => {
+    const chosen = availableRepos.find((r) => r.fullName === selectedRepoFullName);
+    if (!chosen) return;
+    const [parsedOwner, parsedName] = chosen.fullName.split('/');
+    const link: ProjectGitHubLink = {
+      owner: chosen.owner || parsedOwner || '',
+      repo: chosen.name || parsedName || '',
+      fullName: chosen.fullName,
+      branch: selectedLinkBranch.trim() || chosen.defaultBranch || 'main',
+      syncedFileShas: {},
+    };
+    onLinkProjectToRepo(project.id, link);
+    setQuickLinkOpen(false);
+    await preparePushDiffForLink(link, pendingCommitSummary);
+  };
+
+  const handleConfirmBuilderPush = async ({
+    commitMessage,
+    resolvedDiffs,
+    approvedDestructive,
+  }: {
+    commitMessage: string;
+    resolvedDiffs: GitDiffItem[];
+    approvedDestructive: boolean;
+  }) => {
+    if (!project.githubLink) return;
+    setSyncSubmitting(true);
+    setSyncError(null);
+
+    try {
+      const remoteMap = new Map(syncRemoteFiles.map((f) => [f.path, f.content]));
+      const finalFileMap = new Map<string, string>();
+      for (const f of project.files) {
+        finalFileMap.set(f.path, f.content);
+      }
+
+      const deletedPaths: string[] = [];
+      for (const item of resolvedDiffs) {
+        if (item.status === 'deleted') {
+          deletedPaths.push(item.path);
+          finalFileMap.delete(item.path);
+        } else if (item.status === 'conflict' && item.resolution === 'remote') {
+          const remoteVal = remoteMap.get(item.path);
+          if (remoteVal !== undefined) finalFileMap.set(item.path, remoteVal);
+        }
+      }
+
+      const filesToPush = Array.from(finalFileMap.entries()).map(([filePath, content]) => ({
+        path: filePath,
+        content,
+      }));
+
+      const res = await pushProjectToGitHub({
+        owner: project.githubLink.owner,
+        repo: project.githubLink.repo,
+        branch: project.githubLink.branch,
+        commitMessage,
+        files: filesToPush,
+        deletedPaths,
+        expectedParentSha: syncRemoteSha,
+        approvedDestructive,
+      });
+
+      if (!res.ok || !res.data) {
+        setSyncError(res.error || 'Failed to push commit to GitHub.');
+        return;
+      }
+
+      onMarkProjectGitSynced(project.id, {
+        commitSha: res.data.commitSha,
+        branch: project.githubLink.branch,
+        syncedFileShas: res.data.syncedFileShas,
+      });
+      setSyncReviewOpen(false);
+      setGitNotice(
+        `Pushed commit ${res.data.shortSha} to ${project.githubLink.fullName} (${project.githubLink.branch})`
+      );
+      window.setTimeout(() => setGitNotice(null), 5000);
+    } finally {
+      setSyncSubmitting(false);
+    }
+  };
+
   return (
     <div className="h-screen flex flex-col bg-[#09090B] text-zinc-100 overflow-hidden">
       <WorkspaceTopBar
@@ -478,6 +683,12 @@ export function BuilderWorkspacePage({
                 onClearConversation={() => onClearMessages(project.id)}
                 onApplyChanges={handleApplyChanges}
                 onRejectChanges={(msgId) => onRejectChanges(project.id, msgId)}
+                linkedRepoLabel={
+                  project.githubLink
+                    ? `${project.githubLink.fullName} · ${project.githubLink.branch}`
+                    : undefined
+                }
+                onPushAppliedChanges={handleAiCommitAndPush}
               />
             </div>
 
@@ -612,6 +823,137 @@ export function BuilderWorkspacePage({
           </div>
         </div>
       </Modal>
+
+      {/* GitHub OAuth Connect Modal */}
+      <GitHubConnectModal
+        open={githubConnectOpen}
+        onClose={() => setGithubConnectOpen(false)}
+        authStatus={githubAuth}
+        onAuthChanged={(next) => {
+          setGithubAuth(next);
+          if (next.connected && !project.githubLink && pendingCommitSummary) {
+            void openQuickRepoLinker(pendingCommitSummary);
+          } else if (next.connected && project.githubLink && pendingCommitSummary) {
+            void preparePushDiffForLink(project.githubLink, pendingCommitSummary);
+          }
+        }}
+      />
+
+      {/* Quick Link Repo Modal inside Builder */}
+      <Modal
+        open={quickLinkOpen}
+        onClose={() => setQuickLinkOpen(false)}
+        title="Link GitHub Repository"
+        subtitle={`Choose a repository and branch to link with "${project.name}" before pushing AI changes.`}
+      >
+        <div className="space-y-4">
+          {loadingRepos ? (
+            <div className="py-6 text-center text-xs text-zinc-400">
+              Loading your GitHub repositories...
+            </div>
+          ) : availableRepos.length === 0 ? (
+            <div className="p-4 rounded-lg bg-[#09090B] border border-zinc-800 text-xs text-zinc-400 space-y-2">
+              <p>No repositories loaded yet. Create or import a repository in the GitHub view.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickLinkOpen(false);
+                  onNavigate({ name: 'github' });
+                }}
+                className="px-3 py-1.5 text-xs font-medium text-white rounded-md bg-violet-600 hover:bg-violet-500"
+              >
+                Open GitHub Dashboard
+              </button>
+            </div>
+          ) : (
+            <>
+              <div>
+                <label htmlFor="builder-repo-select" className="block text-xs font-medium text-zinc-300 mb-1.5">
+                  Repository
+                </label>
+                <select
+                  id="builder-repo-select"
+                  value={selectedRepoFullName}
+                  onChange={(e) => {
+                    const nextFull = e.target.value;
+                    setSelectedRepoFullName(nextFull);
+                    const found = availableRepos.find((r) => r.fullName === nextFull);
+                    if (found) setSelectedLinkBranch(found.defaultBranch || 'main');
+                  }}
+                  className="w-full px-3 py-2 text-xs rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 focus:outline-none focus:border-violet-500"
+                >
+                  {availableRepos.map((r) => (
+                    <option key={r.id} value={r.fullName}>
+                      {r.fullName} ({r.visibility})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="builder-branch-input" className="block text-xs font-medium text-zinc-300 mb-1.5">
+                  Target Branch
+                </label>
+                <input
+                  id="builder-branch-input"
+                  type="text"
+                  value={selectedLinkBranch}
+                  onChange={(e) => setSelectedLinkBranch(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 focus:outline-none focus:border-violet-500"
+                />
+              </div>
+            </>
+          )}
+
+          {syncError && (
+            <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200">
+              {syncError}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setQuickLinkOpen(false)}
+              className="px-3.5 py-2 text-xs font-medium text-zinc-300 rounded-lg border border-zinc-800 hover:bg-zinc-900"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!selectedRepoFullName || loadingRepos}
+              onClick={handleConfirmQuickLink}
+              className="px-4 py-2 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 disabled:opacity-40"
+            >
+              Link &amp; Review Diff
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* AI + GitHub Diff Review & Push Modal */}
+      {project.githubLink && (
+        <GitSyncReviewModal
+          open={syncReviewOpen}
+          mode="push"
+          repoFullName={project.githubLink.fullName}
+          branch={project.githubLink.branch}
+          diffs={syncDiffs}
+          defaultCommitMessage={pendingCommitSummary}
+          isSubmitting={syncSubmitting}
+          error={syncError}
+          onClose={() => setSyncReviewOpen(false)}
+          onConfirmPush={handleConfirmBuilderPush}
+        />
+      )}
+
+      {gitNotice && (
+        <div
+          role="status"
+          className="fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-lg bg-[#111114] border border-emerald-500/40 text-xs text-emerald-300 shadow-xl"
+        >
+          {gitNotice}
+        </div>
+      )}
     </div>
   );
 }

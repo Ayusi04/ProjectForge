@@ -150,6 +150,16 @@ export interface CloudWorkspaceSession {
   error?: string;
 }
 
+export interface ProjectGitHubLink {
+  fullName: string;
+  owner: string;
+  repo: string;
+  branch: string;
+  lastSyncedCommitSha?: string;
+  lastSyncedAt?: string;
+  syncedFileShas?: Record<string, string>;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -161,6 +171,7 @@ export interface Project {
   previewUrl: string;
   branch: string;
   repoName: string;
+  githubLink?: ProjectGitHubLink;
   files: ProjectFile[];
   folders: string[];
   messages: ChatMessage[];
@@ -311,8 +322,26 @@ export interface ApiUsageStat {
   lastCalledAt: string;
 }
 
+export interface GitHubUserProfile {
+  login: string;
+  name: string;
+  avatarUrl: string;
+  htmlUrl: string;
+}
+
+export interface GitHubAuthStatus {
+  configured: boolean;
+  clientIdConfigured: boolean;
+  clientSecretConfigured: boolean;
+  connected: boolean;
+  user: GitHubUserProfile | null;
+  callbackUrl: string;
+}
+
 export interface GitHubBranch {
   name: string;
+  sha?: string;
+  protected?: boolean;
   isDefault: boolean;
   ahead: number;
   behind: number;
@@ -321,22 +350,65 @@ export interface GitHubBranch {
 
 export interface GitHubCommit {
   sha: string;
+  shortSha?: string;
   message: string;
   author: string;
   timestamp: string;
   branch: string;
   filesChanged: number;
+  htmlUrl?: string;
 }
 
 export interface GitHubRepo {
   id: string;
+  name?: string;
+  owner?: string;
+  description?: string;
   fullName: string;
   visibility: 'Private' | 'Public';
   defaultBranch: string;
   language: string;
   updatedAt: string;
+  htmlUrl?: string;
   linkedProjectId?: string;
   branches: GitHubBranch[];
+  commits: GitHubCommit[];
+}
+
+export interface GitHubTreeEntry {
+  path: string;
+  type: 'blob' | 'tree';
+  sha: string;
+  size: number;
+}
+
+export interface RemoteGitHubFile {
+  path: string;
+  sha: string;
+  content: string;
+}
+
+export interface GitDiffItem {
+  path: string;
+  status: 'added' | 'modified' | 'deleted' | 'conflict';
+  localContent?: string;
+  remoteContent?: string;
+  remoteSha?: string;
+  resolution?: 'local' | 'remote';
+}
+
+export interface GitHubCompareResult {
+  status: string;
+  aheadBy: number;
+  behindBy: number;
+  totalCommits: number;
+  files: Array<{
+    filename: string;
+    status: string;
+    additions: number;
+    deletions: number;
+    patch?: string;
+  }>;
   commits: GitHubCommit[];
 }
 

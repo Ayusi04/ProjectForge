@@ -1,4 +1,6 @@
 import 'dotenv/config';
+import crypto from 'node:crypto';
+import cookieParser from 'cookie-parser';
 import express from 'express';
 import path from 'path';
 import {
@@ -19,6 +21,19 @@ import {
   type CloudFileInput,
   type CloudProviderId,
 } from './server/cloudProviders.ts';
+import {
+  SESSION_COOKIE_NAME,
+  STATE_COOKIE_NAME,
+  consumeOAuthState,
+  createOAuthState,
+  deleteSessionToken,
+  getRedirectUri,
+  getSessionEntry,
+  getSessionToken,
+  isAllowedRequestOrigin,
+  renderOAuthCallbackHtml,
+  saveSessionToken,
+} from './server/oauthHelpers.ts';
 import { bundleProjectPreview, type PreviewInputFile } from './server/previewBundler.ts';
 import { getRegisteredDatabaseProviders } from './server/providers/databaseProvider.ts';
 import { supabaseProviderAdapter } from './server/providers/supabaseProvider.ts';
@@ -42,6 +57,22 @@ import {
   recordApiUsage,
   type ColumnDefinitionInput,
 } from './server/services/databaseService.ts';
+import {
+  compareRepoRefs,
+  createGitHubRepository,
+  createRepoBranch,
+  deleteRepoBranch,
+  fetchGitHubUser,
+  getRepoFileContent,
+  getRepoTree,
+  importGitHubRepository,
+  listRepoBranches,
+  listRepoCommits,
+  listUserRepositories,
+  pullBranchWorkspaceSnapshot,
+  pushWorkspaceChanges,
+  setDefaultBranch,
+} from './server/services/githubService.ts';
 import { applyLiveMigration, generateAiDatabaseSchema } from './server/services/migrationService.ts';
 import { analyzeSqlSafety, executeLiveSql, formatSqlQuery } from './server/services/sqlService.ts';
 import {
@@ -57,7 +88,10 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
+  app.use(cookieParser());
   app.use('/api/database/storage/upload', express.json({ limit: '8mb' }));
+  app.use('/api/github/repos', express.json({ limit: '10mb' }));
   app.use(express.json({ limit: '2mb' }));
 
   app.use('/api/database', (req, res, next) => {
@@ -704,6 +738,383 @@ async function startServer() {
     } catch (err) {
       const e = err as Error & { status?: number; code?: string };
       res.status(e.status || 500).json({ error: e.message, code: e.code || 'STORAGE_ERROR' });
+    }
+  });
+
+  // --- GitHub OAuth & Repository Integration Routes ---
+
+  const GITHUB_AUTHORIZE_URL = 'https://github.com/login/oauth/authorize';
+  const GITHUB_TOKEN_URL = 'https://github.com/login/oauth/access_token';
+  const GITHUB_SCOPE = 'repo read:user user:email';
+
+  const BASE_COOKIE_OPTIONS = {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'none' as const,
+    path: '/',
+  };
+
+  const STATE_COOKIE_BASE = {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'none' as const,
+    path: '/auth/callback',
+  };
+
+  function requireGitHubToken(req: express.Request, res: express.Response): string | null {
+    const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+    const token = getSessionToken(sid);
+    if (!token) {
+      res.status(401).json({
+        error: 'GitHub account is not connected. Authorize GitHub OAuth to run live repository operations.',
+        code: 'GITHUB_NOT_CONNECTED',
+      });
+      return null;
+    }
+    return token;
+  }
+
+  function requireAllowedOrigin(req: express.Request, res: express.Response): boolean {
+    if (!isAllowedRequestOrigin(req.headers.origin)) {
+      res.status(403).json({ error: 'Forbidden origin' });
+      return false;
+    }
+    return true;
+  }
+
+  app.get('/api/github/auth/status', (req, res) => {
+    const clientIdConfigured = Boolean(process.env['GITHUB_CLIENT_ID']?.trim());
+    const clientSecretConfigured = Boolean(process.env['GITHUB_CLIENT_SECRET']?.trim());
+    const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+    const session = getSessionEntry(sid);
+    res.json({
+      configured: clientIdConfigured && clientSecretConfigured,
+      clientIdConfigured,
+      clientSecretConfigured,
+      connected: Boolean(session),
+      user: session?.user ?? null,
+      callbackUrl: getRedirectUri('/auth/callback'),
+    });
+  });
+
+  app.get('/api/github/auth/url', (_req, res) => {
+    const clientId = process.env['GITHUB_CLIENT_ID']?.trim();
+    const clientSecret = process.env['GITHUB_CLIENT_SECRET']?.trim();
+    if (!clientId || !clientSecret) {
+      res.status(503).json({
+        error:
+          'GitHub OAuth is not configured yet. Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Settings > Secrets.',
+        code: 'GITHUB_OAUTH_NOT_CONFIGURED',
+        callbackUrl: getRedirectUri('/auth/callback'),
+      });
+      return;
+    }
+
+    const { state, nonce } = createOAuthState();
+    res.cookie(STATE_COOKIE_NAME, nonce, {
+      ...STATE_COOKIE_BASE,
+      maxAge: 10 * 60 * 1000,
+    });
+
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: getRedirectUri('/auth/callback'),
+      scope: GITHUB_SCOPE,
+      state,
+    });
+    res.json({ url: `${GITHUB_AUTHORIZE_URL}?${params.toString()}` });
+  });
+
+  app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
+    const error = typeof req.query['error'] === 'string' ? req.query['error'] : undefined;
+    const code = typeof req.query['code'] === 'string' ? req.query['code'] : undefined;
+    const state = typeof req.query['state'] === 'string' ? req.query['state'] : undefined;
+    const stateNonce = req.cookies?.[STATE_COOKIE_NAME] as string | undefined;
+
+    res.clearCookie(STATE_COOKIE_NAME, STATE_COOKIE_BASE);
+
+    if (error || !code || !consumeOAuthState(state, stateNonce)) {
+      res.status(400).type('html').send(renderOAuthCallbackHtml(false, error || 'Invalid OAuth state'));
+      return;
+    }
+
+    try {
+      const tokenResp = await fetch(GITHUB_TOKEN_URL, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          client_id: process.env['GITHUB_CLIENT_ID'] || '',
+          client_secret: process.env['GITHUB_CLIENT_SECRET'] || '',
+          code,
+          redirect_uri: getRedirectUri('/auth/callback'),
+        }),
+      });
+
+      const tokenData = (await tokenResp.json()) as {
+        access_token?: string;
+        error?: string;
+        error_description?: string;
+      };
+      if (!tokenResp.ok || !tokenData.access_token) {
+        throw new Error(tokenData.error_description || tokenData.error || 'Token exchange failed');
+      }
+
+      const ghUser = await fetchGitHubUser(tokenData.access_token);
+      const sessionId = crypto.randomBytes(32).toString('hex');
+      saveSessionToken(sessionId, tokenData.access_token, ghUser);
+
+      res.cookie(SESSION_COOKIE_NAME, sessionId, {
+        ...BASE_COOKIE_OPTIONS,
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+      });
+      res.type('html').send(renderOAuthCallbackHtml(true));
+    } catch (err) {
+      console.error('GitHub OAuth callback error:', err);
+      res
+        .status(500)
+        .type('html')
+        .send(
+          renderOAuthCallbackHtml(
+            false,
+            err instanceof Error ? err.message : 'GitHub token exchange failed'
+          )
+        );
+    }
+  });
+
+  app.post('/api/github/auth/logout', (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+    deleteSessionToken(sid);
+    res.clearCookie(SESSION_COOKIE_NAME, BASE_COOKIE_OPTIONS);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/github/repos', async (req, res) => {
+    const token = requireGitHubToken(req, res);
+    if (!token) return;
+    try {
+      const repos = await listUserRepositories(token);
+      res.json({ repos });
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 500).json({ error: e.message, code: e.code || 'GITHUB_API_ERROR' });
+    }
+  });
+
+  app.post('/api/github/repos', async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const token = requireGitHubToken(req, res);
+    if (!token) return;
+    const body = req.body as { name?: string; description?: string; isPrivate?: boolean };
+    try {
+      const repo = await createGitHubRepository(token, {
+        name: body?.name || '',
+        description: body?.description,
+        isPrivate: Boolean(body?.isPrivate),
+        autoInit: true,
+      });
+      res.json({ ok: true, repo });
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 500).json({ error: e.message, code: e.code || 'GITHUB_API_ERROR' });
+    }
+  });
+
+  app.post('/api/github/repos/import', async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const token = requireGitHubToken(req, res);
+    if (!token) return;
+    const body = req.body as { fullName?: string };
+    try {
+      const repo = await importGitHubRepository(token, body?.fullName || '');
+      res.json({ ok: true, repo });
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 500).json({ error: e.message, code: e.code || 'GITHUB_API_ERROR' });
+    }
+  });
+
+  app.get('/api/github/repos/:owner/:repo/branches', async (req, res) => {
+    const token = requireGitHubToken(req, res);
+    if (!token) return;
+    try {
+      const branches = await listRepoBranches(token, req.params.owner, req.params.repo);
+      res.json({ branches });
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 500).json({ error: e.message, code: e.code || 'GITHUB_API_ERROR' });
+    }
+  });
+
+  app.post('/api/github/repos/:owner/:repo/branches', async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const token = requireGitHubToken(req, res);
+    if (!token) return;
+    const body = req.body as { branchName?: string; fromBranch?: string };
+    try {
+      const branch = await createRepoBranch(
+        token,
+        req.params.owner,
+        req.params.repo,
+        body?.branchName || '',
+        body?.fromBranch || 'main'
+      );
+      res.json({ ok: true, branch });
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 500).json({ error: e.message, code: e.code || 'GITHUB_API_ERROR' });
+    }
+  });
+
+  app.delete('/api/github/repos/:owner/:repo/branches/:branch', async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const token = requireGitHubToken(req, res);
+    if (!token) return;
+    const approved = req.query['approved'] === 'true' || Boolean((req.body as { approved?: boolean })?.approved);
+    try {
+      const result = await deleteRepoBranch(
+        token,
+        req.params.owner,
+        req.params.repo,
+        req.params.branch,
+        approved
+      );
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 500).json({ error: e.message, code: e.code || 'GITHUB_API_ERROR' });
+    }
+  });
+
+  app.patch('/api/github/repos/:owner/:repo/default-branch', async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const token = requireGitHubToken(req, res);
+    if (!token) return;
+    const body = req.body as { branch?: string };
+    try {
+      const repo = await setDefaultBranch(
+        token,
+        req.params.owner,
+        req.params.repo,
+        body?.branch || ''
+      );
+      res.json({ ok: true, repo });
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 500).json({ error: e.message, code: e.code || 'GITHUB_API_ERROR' });
+    }
+  });
+
+  app.get('/api/github/repos/:owner/:repo/commits', async (req, res) => {
+    const token = requireGitHubToken(req, res);
+    if (!token) return;
+    const branch = typeof req.query['branch'] === 'string' ? req.query['branch'] : 'main';
+    try {
+      const commits = await listRepoCommits(token, req.params.owner, req.params.repo, branch);
+      res.json({ commits });
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 500).json({ error: e.message, code: e.code || 'GITHUB_API_ERROR' });
+    }
+  });
+
+  app.get('/api/github/repos/:owner/:repo/tree', async (req, res) => {
+    const token = requireGitHubToken(req, res);
+    if (!token) return;
+    const branch = typeof req.query['branch'] === 'string' ? req.query['branch'] : 'main';
+    try {
+      const tree = await getRepoTree(token, req.params.owner, req.params.repo, branch);
+      res.json(tree);
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 500).json({ error: e.message, code: e.code || 'GITHUB_API_ERROR' });
+    }
+  });
+
+  app.get('/api/github/repos/:owner/:repo/file', async (req, res) => {
+    const token = requireGitHubToken(req, res);
+    if (!token) return;
+    const filePath = typeof req.query['path'] === 'string' ? req.query['path'] : '';
+    const ref = typeof req.query['ref'] === 'string' ? req.query['ref'] : 'main';
+    try {
+      const file = await getRepoFileContent(token, req.params.owner, req.params.repo, filePath, ref);
+      res.json(file);
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 500).json({ error: e.message, code: e.code || 'GITHUB_API_ERROR' });
+    }
+  });
+
+  app.get('/api/github/repos/:owner/:repo/compare', async (req, res) => {
+    const token = requireGitHubToken(req, res);
+    if (!token) return;
+    const base = typeof req.query['base'] === 'string' ? req.query['base'] : 'main';
+    const head = typeof req.query['head'] === 'string' ? req.query['head'] : 'main';
+    try {
+      const comparison = await compareRepoRefs(
+        token,
+        req.params.owner,
+        req.params.repo,
+        base,
+        head
+      );
+      res.json(comparison);
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 500).json({ error: e.message, code: e.code || 'GITHUB_API_ERROR' });
+    }
+  });
+
+  app.post('/api/github/repos/:owner/:repo/pull', async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const token = requireGitHubToken(req, res);
+    if (!token) return;
+    const body = req.body as { branch?: string };
+    try {
+      const snapshot = await pullBranchWorkspaceSnapshot(
+        token,
+        req.params.owner,
+        req.params.repo,
+        body?.branch || 'main'
+      );
+      res.json({ ok: true, ...snapshot });
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 500).json({ error: e.message, code: e.code || 'GITHUB_API_ERROR' });
+    }
+  });
+
+  app.post('/api/github/repos/:owner/:repo/push', async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    const token = requireGitHubToken(req, res);
+    if (!token) return;
+    const body = req.body as {
+      branch?: string;
+      commitMessage?: string;
+      files?: Array<{ path: string; content: string }>;
+      deletedPaths?: string[];
+      expectedParentSha?: string;
+      approvedDestructive?: boolean;
+    };
+    try {
+      const result = await pushWorkspaceChanges(token, {
+        owner: req.params.owner,
+        repo: req.params.repo,
+        branch: body?.branch || 'main',
+        commitMessage: body?.commitMessage || '',
+        files: Array.isArray(body?.files) ? body.files : [],
+        deletedPaths: Array.isArray(body?.deletedPaths) ? body.deletedPaths : [],
+        expectedParentSha: body?.expectedParentSha,
+        approvedDestructive: Boolean(body?.approvedDestructive),
+      });
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 500).json({ error: e.message, code: e.code || 'GITHUB_API_ERROR' });
     }
   });
 

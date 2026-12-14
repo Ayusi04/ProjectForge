@@ -1,7 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { AlertTriangle, CheckCircle2, RotateCcw } from 'lucide-react';
+import { fetchGitHubAuthStatus } from '../services/githubService';
 import { fetchDatabaseStatus } from '../services/supabaseService';
-import type { AIModelId, AIModelOption, CloudProviderInfo, SupabaseConnectionStatus, UserProfile } from '../types';
+import type {
+  AIModelId,
+  AIModelOption,
+  CloudProviderInfo,
+  GitHubAuthStatus,
+  SupabaseConnectionStatus,
+  UserProfile,
+} from '../types';
 
 interface SettingsPageProps {
   user: UserProfile;
@@ -26,12 +34,16 @@ export function SettingsPage({
   const [role, setRole] = useState(user.role);
   const [savedNotice, setSavedNotice] = useState(false);
   const [supabaseStatus, setSupabaseStatus] = useState<SupabaseConnectionStatus | null>(null);
+  const [githubStatus, setGithubStatus] = useState<GitHubAuthStatus | null>(null);
   const selectedModelOption = models.find((m) => m.id === selectedModel);
 
   useEffect(() => {
     let active = true;
     fetchDatabaseStatus().then((res) => {
       if (active) setSupabaseStatus(res.status);
+    });
+    fetchGitHubAuthStatus().then((res) => {
+      if (active) setGithubStatus(res);
     });
     return () => {
       active = false;
@@ -265,9 +277,35 @@ export function SettingsPage({
                 : 'Not Configured · Configure later in Settings > Secrets'}
             </span>
           </div>
+          <div className="py-3 flex items-center justify-between gap-4">
+            <div>
+              <span className="text-zinc-200 font-medium">
+                GitHub OAuth &amp; Repository Sync{' '}
+                <span className="text-[11px] font-normal text-zinc-500">(Optional)</span>
+              </span>
+              <p className="text-[11px] text-zinc-500 mt-0.5">
+                OAuth authentication, repository import, branch compare, push/pull, and AI commit workflow
+              </p>
+            </div>
+            <span
+              className={
+                githubStatus?.connected
+                  ? 'text-emerald-400 shrink-0'
+                  : githubStatus?.configured
+                    ? 'text-zinc-300 shrink-0'
+                    : 'text-zinc-400 shrink-0'
+              }
+            >
+              {githubStatus?.connected && githubStatus.user
+                ? `Connected (@${githubStatus.user.login})`
+                : githubStatus?.configured
+                  ? 'Configured · Not connected'
+                  : 'Not Configured · Set GITHUB_CLIENT_ID & GITHUB_CLIENT_SECRET'}
+            </span>
+          </div>
           <div className="py-3 flex items-center justify-between">
-            <span className="text-zinc-200 font-medium">GitHub &amp; Deployments</span>
-            <span className="text-zinc-400">Preview modules · Ready for external integrations</span>
+            <span className="text-zinc-200 font-medium">Deployments</span>
+            <span className="text-zinc-400">Preview staging manifests · Ready for hosting integration</span>
           </div>
         </div>
       </div>

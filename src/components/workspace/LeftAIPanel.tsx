@@ -4,6 +4,7 @@ import {
   Check,
   Copy,
   FileCode,
+  GitBranch,
   Info,
   Loader2,
   Paperclip,
@@ -29,6 +30,8 @@ interface LeftAIPanelProps {
   onClearConversation: () => void;
   onApplyChanges: (messageId: string) => void;
   onRejectChanges: (messageId: string) => void;
+  linkedRepoLabel?: string;
+  onPushAppliedChanges?: (message: ChatMessage) => void;
 }
 
 const PROMPT_SUGGESTIONS = [
@@ -51,6 +54,8 @@ export function LeftAIPanel({
   onClearConversation,
   onApplyChanges,
   onRejectChanges,
+  linkedRepoLabel,
+  onPushAppliedChanges,
 }: LeftAIPanelProps) {
   const [input, setInput] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
@@ -398,6 +403,22 @@ export function LeftAIPanel({
                         className="py-1.5 px-3 text-xs font-medium text-zinc-300 rounded-md border border-zinc-800 hover:bg-zinc-900 transition-colors"
                       >
                         Reject
+                      </button>
+                    </div>
+                  )}
+
+                  {msg.pendingChanges.status === 'applied' && onPushAppliedChanges && (
+                    <div className="pt-1 border-t border-zinc-800/80 flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-zinc-500 font-mono truncate">
+                        {linkedRepoLabel || 'GitHub not linked'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onPushAppliedChanges(msg)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-zinc-100 rounded-md bg-[#111114] border border-zinc-700 hover:border-violet-500/60 hover:bg-zinc-900 transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <GitBranch className="w-3 h-3 text-violet-400" aria-hidden="true" />
+                        <span>Commit &amp; Push</span>
                       </button>
                     </div>
                   )}

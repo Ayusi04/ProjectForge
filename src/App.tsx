@@ -112,6 +112,8 @@ export default function App() {
         onSaveSnapshot={store.saveVersionSnapshot}
         onRestoreVersion={store.restoreProjectVersion}
         onAddDeployment={store.addDeployment}
+        onLinkProjectToRepo={store.linkProjectToRepo}
+        onMarkProjectGitSynced={store.markProjectGitSynced}
       />
     );
   }
@@ -183,8 +185,12 @@ export default function App() {
           <GitHubPage
             connected={store.githubConnected}
             repos={store.githubRepos}
+            projects={store.projects}
             onSetConnected={store.setGithubConnected}
             onUpdateRepo={store.updateRepo}
+            onLinkProjectToRepo={store.linkProjectToRepo}
+            onMarkProjectGitSynced={store.markProjectGitSynced}
+            onApplyPulledFiles={store.applyPulledFilesToProject}
           />
         )}
 

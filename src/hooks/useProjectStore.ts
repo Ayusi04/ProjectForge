@@ -40,6 +40,7 @@ import type {
   Project,
   ProjectDatabaseInstance,
   ProjectFramework,
+  ProjectGitHubLink,
   StorageBucket,
   UserProfile,
 } from '../types';
@@ -648,6 +649,118 @@ export function useProjectStore() {
     }));
   }, []);
 
+  const linkProjectToRepo = useCallback((projectId: string, link: ProjectGitHubLink | undefined) => {
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) =>
+        p.id === projectId
+          ? {
+              ...p,
+              repoName: link ? link.fullName : p.repoName,
+              branch: link ? link.branch : p.branch,
+              githubLink: link,
+              updatedAt: 'Just now',
+            }
+          : p
+      ),
+    }));
+  }, []);
+
+  const markProjectGitSynced = useCallback(
+    (
+      projectId: string,
+      info: { commitSha: string; branch: string; syncedFileShas: Record<string, string> }
+    ) => {
+      setState((prev) => ({
+        ...prev,
+        projects: prev.projects.map((p) => {
+          if (p.id !== projectId || !p.githubLink) return p;
+          const savedFiles = p.files.map((f) => ({
+            ...f,
+            modified: false,
+            savedContent: f.content,
+          }));
+          return {
+            ...p,
+            branch: info.branch,
+            updatedAt: 'Just now',
+            files: savedFiles,
+            githubLink: {
+              ...p.githubLink,
+              branch: info.branch,
+              lastSyncedCommitSha: info.commitSha,
+              lastSyncedAt: formatTimestampNow(),
+              syncedFileShas: info.syncedFileShas,
+            },
+          };
+        }),
+      }));
+    },
+    []
+  );
+
+  const applyPulledFilesToProject = useCallback(
+    (
+      projectId: string,
+      resolvedFiles: Array<{ path: string; content: string }>,
+      meta: {
+        commitSha: string;
+        branch: string;
+        syncedFileShas: Record<string, string>;
+        summary?: string;
+      }
+    ) => {
+      setState((prev) => ({
+        ...prev,
+        projects: prev.projects.map((p) => {
+          if (p.id !== projectId) return p;
+          const nextFiles = resolvedFiles.map((rf) => {
+            const clean = normalizeFilePath(rf.path);
+            const existing = p.files.find((f) => f.path === clean);
+            if (existing) {
+              return {
+                ...existing,
+                content: rf.content,
+                savedContent: rf.content,
+                modified: false,
+                updatedAt: formatTimestampNow(),
+              };
+            }
+            return createFileObject(clean, rf.content, false);
+          });
+          const folderSet = new Set(p.folders);
+          for (const f of nextFiles) {
+            if (f.folder !== 'root') folderSet.add(f.folder);
+          }
+          const snapshot = createVersionSnapshot({
+            label: `v1.${p.versions.length} Git Pull (${meta.commitSha.slice(0, 7)})`,
+            summary: meta.summary || `Pulled ${nextFiles.length} file(s) from ${meta.branch}`,
+            files: nextFiles,
+            modifiedFiles: nextFiles.map((f) => f.path),
+          });
+          return {
+            ...p,
+            branch: meta.branch,
+            updatedAt: 'Just now',
+            files: nextFiles,
+            folders: Array.from(folderSet),
+            versions: [snapshot, ...p.versions],
+            githubLink: p.githubLink
+              ? {
+                  ...p.githubLink,
+                  branch: meta.branch,
+                  lastSyncedCommitSha: meta.commitSha,
+                  lastSyncedAt: formatTimestampNow(),
+                  syncedFileShas: meta.syncedFileShas,
+                }
+              : p.githubLink,
+          };
+        }),
+      }));
+    },
+    []
+  );
+
   const addDeployment = useCallback((record: DeploymentRecord) => {
     setState((prev) => ({
       ...prev,
@@ -840,6 +953,9 @@ export function useProjectStore() {
     restoreProjectVersion,
     setGithubConnected,
     updateRepo,
+    linkProjectToRepo,
+    markProjectGitSynced,
+    applyPulledFilesToProject,
     addDeployment,
     addEnvVar,
     deleteEnvVar,
