@@ -144,23 +144,39 @@ export function useProjectStore() {
     {
       id: 'e2b',
       name: 'E2B Cloud Sandbox',
-      description: 'Isolated microVM containers with Node.js, Vite, and preview port forwarding',
+      description: 'Optional integration · Isolated microVM containers with Node.js & Vite',
       envVarName: 'E2B_API_KEY',
       configured: false,
+      optional: true,
     },
     {
       id: 'daytona',
       name: 'Daytona Workspace',
-      description: 'Managed cloud development containers via Daytona API',
+      description: 'Optional integration · Managed cloud development containers via Daytona API',
       envVarName: 'DAYTONA_API_KEY',
       configured: false,
+      optional: true,
     },
   ]);
 
   useEffect(() => {
     let active = true;
     fetchAIProviders().then((models) => {
-      if (active) setAiModels(models);
+      if (!active) return;
+      setAiModels(models);
+      setState((prev) => {
+        const current = models.find((m) => m.id === prev.selectedModel);
+        if (current && current.optional && !current.configured) {
+          const fallback =
+            models.find((m) => m.isDefault && m.configured) ??
+            models.find((m) => m.provider === 'gemini') ??
+            models[0];
+          if (fallback) {
+            return { ...prev, selectedModel: fallback.id };
+          }
+        }
+        return prev;
+      });
     });
     fetchCloudProviders().then((providers) => {
       if (active && providers.length > 0) setCloudProviders(providers);

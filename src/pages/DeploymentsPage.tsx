@@ -251,7 +251,7 @@ export function DeploymentsPage({
                 type="text"
                 value={newEnvKey}
                 onChange={(e) => setNewEnvKey(e.target.value)}
-                placeholder="OPENAI_API_KEY"
+                placeholder="DATABASE_URL"
                 className="w-full px-3 py-2 text-xs font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
               />
             </div>

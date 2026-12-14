@@ -16,6 +16,7 @@ export interface CloudProviderInfo {
   description: string;
   envVarName: string;
   configured: boolean;
+  optional: boolean;
 }
 
 export interface CloudFileInput {
@@ -55,16 +56,18 @@ export function getCloudProvidersStatus(): CloudProviderInfo[] {
     {
       id: 'e2b',
       name: 'E2B Cloud Sandbox',
-      description: 'Isolated microVM containers with Node.js, Vite, and preview port forwarding',
+      description: 'Optional integration · Isolated microVM containers with Node.js & Vite',
       envVarName: 'E2B_API_KEY',
       configured: Boolean(process.env.E2B_API_KEY?.trim()),
+      optional: true,
     },
     {
       id: 'daytona',
       name: 'Daytona Workspace',
-      description: 'Managed cloud development containers via Daytona API',
+      description: 'Optional integration · Managed cloud development containers via Daytona API',
       envVarName: 'DAYTONA_API_KEY',
       configured: Boolean(process.env.DAYTONA_API_KEY?.trim()),
+      optional: true,
     },
   ];
 }
@@ -78,10 +81,10 @@ function createMissingCredentialsError(providerId: CloudProviderId) {
   const label = providerId === 'e2b' ? 'E2B Cloud Sandbox' : 'Daytona Workspace';
   return Object.assign(
     new Error(
-      `${label} credentials (${envVar}) are not configured on the server. Add ${envVar} in server secrets to launch isolated cloud containers.`
+      `${label} is an optional integration and is not configured yet. Add ${envVar} later to launch cloud containers; the React Sandbox and AI Builder continue to work independently.`
     ),
     {
-      code: 'MISSING_CLOUD_CREDENTIALS',
+      code: 'CLOUD_PROVIDER_NOT_CONFIGURED',
       status: 503,
       provider: providerId,
       envVar,

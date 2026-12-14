@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { CheckCircle2, RotateCcw } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, RotateCcw } from 'lucide-react';
 import type { AIModelId, AIModelOption, CloudProviderInfo, UserProfile } from '../types';
 
 interface SettingsPageProps {
@@ -24,6 +24,7 @@ export function SettingsPage({
   const [name, setName] = useState(user.name);
   const [role, setRole] = useState(user.role);
   const [savedNotice, setSavedNotice] = useState(false);
+  const selectedModelOption = models.find((m) => m.id === selectedModel);
 
   const handleSave = (e: FormEvent) => {
     e.preventDefault();
@@ -90,10 +91,46 @@ export function SettingsPage({
           >
             {models.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.name} ({m.providerLabel}) — {m.configured ? 'Configured' : `Missing ${m.envVarName}`}
+                {m.name} ({m.providerLabel}) —{' '}
+                {m.configured
+                  ? m.isDefault
+                    ? 'Default Provider · Ready'
+                    : 'Configured'
+                  : m.optional
+                    ? `Optional · Configure ${m.envVarName} later`
+                    : `Requires ${m.envVarName}`}
               </option>
             ))}
           </select>
+
+          {selectedModelOption && !selectedModelOption.configured && (
+            <div className="mt-2.5 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <p className="font-medium">
+                    {selectedModelOption.providerLabel} is not configured
+                  </p>
+                  <p className="text-[11px] text-amber-200/80 mt-0.5">
+                    {selectedModelOption.optional
+                      ? `${selectedModelOption.providerLabel} is an optional integration. Configure ${selectedModelOption.envVarName} on the server later, or keep Gemini selected as your default provider.`
+                      : `Set ${selectedModelOption.envVarName} in Settings > Secrets on the server.`}
+                  </p>
+                </div>
+              </div>
+              {selectedModelOption.provider !== 'gemini' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSelectModel(models.find((m) => m.isDefault)?.id ?? 'gemini-4-hydrogen')
+                  }
+                  className="px-2.5 py-1 text-[11px] font-medium rounded bg-amber-400/15 border border-amber-400/30 text-amber-100 hover:bg-amber-400/25 whitespace-nowrap shrink-0"
+                >
+                  Use Gemini Default
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex items-center justify-between pt-2">
@@ -129,27 +166,70 @@ export function SettingsPage({
           {(['Google Gemini', 'OpenAI', 'Anthropic'] as const).map((label) => {
             const sample = models.find((m) => m.providerLabel === label);
             const active = sample?.configured ?? false;
+            const isOptional = sample?.optional ?? label !== 'Google Gemini';
             return (
-              <div key={label} className="py-3 flex items-center justify-between">
-                <span className="text-zinc-200 font-medium">{label}</span>
-                <span className={active ? 'text-emerald-400' : 'text-amber-400'}>
+              <div key={label} className="py-3 flex items-center justify-between gap-4">
+                <div>
+                  <span className="text-zinc-200 font-medium">
+                    {label}{' '}
+                    <span className="text-[11px] font-normal text-zinc-500">
+                      {label === 'Google Gemini' ? '(Default)' : '(Optional)'}
+                    </span>
+                  </span>
+                </div>
+                <span
+                  className={
+                    active
+                      ? 'text-emerald-400'
+                      : isOptional
+                        ? 'text-zinc-400'
+                        : 'text-amber-400'
+                  }
+                >
                   {active
                     ? `Connected (${sample?.envVarName})`
-                    : `Server secret ${sample?.envVarName ?? ''} not configured`}
+                    : isOptional
+                      ? `Optional integration · Not configured (${sample?.envVarName ?? ''})`
+                      : `Server secret ${sample?.envVarName ?? ''} not configured`}
                 </span>
               </div>
             );
           })}
+          <div className="py-3 flex items-center justify-between gap-4">
+            <div>
+              <span className="text-zinc-200 font-medium">
+                Cloud Execution{' '}
+                <span className="text-[11px] font-normal text-zinc-500">(Optional)</span>
+              </span>
+              <p className="text-[11px] text-zinc-500 mt-0.5">
+                Remote sandbox execution for full-stack containers; core IDE runs independently
+              </p>
+            </div>
+            <span
+              className={
+                cloudProviders.some((cp) => cp.configured)
+                  ? 'text-emerald-400 shrink-0'
+                  : 'text-zinc-400 shrink-0'
+              }
+            >
+              {cloudProviders.some((cp) => cp.configured)
+                ? 'Configured'
+                : 'Not configured · Configure later'}
+            </span>
+          </div>
           {cloudProviders.map((cp) => (
             <div key={cp.id} className="py-3 flex items-center justify-between gap-4">
               <div>
-                <span className="text-zinc-200 font-medium">{cp.name}</span>
+                <span className="text-zinc-200 font-medium">
+                  {cp.name}{' '}
+                  <span className="text-[11px] font-normal text-zinc-500">(Optional)</span>
+                </span>
                 <p className="text-[11px] text-zinc-500 mt-0.5">{cp.description}</p>
               </div>
-              <span className={cp.configured ? 'text-emerald-400 shrink-0' : 'text-amber-400 shrink-0'}>
+              <span className={cp.configured ? 'text-emerald-400 shrink-0' : 'text-zinc-400 shrink-0'}>
                 {cp.configured
                   ? `Connected (${cp.envVarName})`
-                  : `Server secret ${cp.envVarName} not configured`}
+                  : `Optional · Configure later (${cp.envVarName})`}
               </span>
             </div>
           ))}

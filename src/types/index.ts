@@ -31,6 +31,8 @@ export interface AIModelOption {
   contextWindow: string;
   envVarName: string;
   configured: boolean;
+  optional?: boolean;
+  isDefault?: boolean;
 }
 
 export interface UserProfile {
@@ -133,6 +135,7 @@ export interface CloudProviderInfo {
   description: string;
   envVarName: string;
   configured: boolean;
+  optional?: boolean;
 }
 
 export interface CloudWorkspaceSession {

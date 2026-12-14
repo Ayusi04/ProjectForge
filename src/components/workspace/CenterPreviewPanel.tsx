@@ -19,6 +19,7 @@ interface CenterPreviewPanelProps {
   previewRevision: number;
   cloudSession: CloudWorkspaceSession | null;
   cloudStatus: CloudWorkspaceStatus;
+  cloudConfigured: boolean;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
 }
@@ -31,6 +32,7 @@ export function CenterPreviewPanel({
   previewRevision,
   cloudSession,
   cloudStatus,
+  cloudConfigured,
   isFullscreen,
   onToggleFullscreen,
 }: CenterPreviewPanelProps) {
@@ -47,10 +49,10 @@ export function CenterPreviewPanel({
   useEffect(() => {
     if (cloudStatus === 'running' && cloudSession?.previewUrl) {
       setPreviewMode('cloud');
-    } else if (project.framework === 'Node.js') {
+    } else if (project.framework === 'Node.js' && cloudConfigured) {
       setPreviewMode('cloud');
     }
-  }, [cloudStatus, cloudSession?.previewUrl, project.framework]);
+  }, [cloudStatus, cloudSession?.previewUrl, project.framework, cloudConfigured]);
 
   const runPreviewBundle = useCallback(async () => {
     if (previewMode === 'cloud') {
@@ -259,15 +261,25 @@ export function CenterPreviewPanel({
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
                 <Cloud className="w-8 h-8 text-zinc-600" aria-hidden="true" />
-                <div className="space-y-1 max-w-sm">
+                <div className="space-y-1.5 max-w-sm">
                   <p className="text-sm font-medium text-zinc-200">
-                    Cloud Container Preview Not Running
+                    {cloudConfigured
+                      ? 'Cloud Container Preview Not Running'
+                      : 'Cloud Execution Not Configured (Optional)'}
                   </p>
                   <p className="text-xs text-zinc-500 leading-relaxed">
-                    Start an isolated cloud container in the runtime bar above and run the dev
-                    server to preview {project.framework} projects on a live container URL.
+                    {cloudConfigured
+                      ? `Start an isolated cloud container in the runtime bar above and run the dev server to preview ${project.framework} projects on a live container URL.`
+                      : 'E2B and Daytona are optional cloud container providers and can be configured later. Use React Sandbox to preview UI components independently.'}
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode('sandbox')}
+                  className="px-3 py-1.5 text-xs font-medium text-zinc-200 bg-[#111114] border border-zinc-800 hover:border-zinc-700 rounded-md transition-colors"
+                >
+                  Switch to React Sandbox
+                </button>
               </div>
             )
           ) : isBundling && !bundleHtml ? (

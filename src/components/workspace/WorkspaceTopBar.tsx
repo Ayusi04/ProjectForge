@@ -102,11 +102,12 @@ export function WorkspaceTopBar({
           aria-label="Active AI model"
           value={selectedModel}
           onChange={(e) => onSelectModel(e.target.value as AIModelId)}
-          className="bg-[#111114] border border-zinc-800 text-zinc-200 text-xs rounded-lg px-2.5 py-1.5 max-w-[180px] focus:outline-none focus:border-violet-500"
+          className="bg-[#111114] border border-zinc-800 text-zinc-200 text-xs rounded-lg px-2.5 py-1.5 max-w-[200px] focus:outline-none focus:border-violet-500"
         >
           {models.map((m) => (
             <option key={m.id} value={m.id}>
-              {m.name} {m.configured ? '' : '(No Key)'}
+              {m.name}
+              {m.isDefault ? ' (Default)' : !m.configured ? ' (Optional · Not configured)' : ''}
             </option>
           ))}
         </select>

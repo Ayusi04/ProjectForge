@@ -103,12 +103,13 @@ export function BuilderWorkspacePage({
   const [isDeploying, setIsDeploying] = useState(false);
   const [previewRevision, setPreviewRevision] = useState(0);
 
-  // Cloud Execution & Terminal State
+  // Cloud Execution & Terminal State (optional unless E2B/Daytona is configured)
+  const cloudConfigured = cloudProviders.some((p) => p.configured);
   const [cloudProvider, setCloudProvider] = useState<CloudProviderId>('e2b');
   const [cloudSession, setCloudSession] = useState<CloudWorkspaceSession | null>(null);
   const [cloudStatus, setCloudStatus] = useState<CloudWorkspaceStatus>('stopped');
   const [cloudError, setCloudError] = useState<string | null>(null);
-  const [terminalOpen, setTerminalOpen] = useState(true);
+  const [terminalOpen, setTerminalOpen] = useState(false);
   const [isExecutingCmd, setIsExecutingCmd] = useState(false);
   const [terminalLogs, setTerminalLogs] = useState<TerminalLogEntry[]>([]);
 
@@ -198,7 +199,10 @@ export function BuilderWorkspacePage({
       });
       if (res.error) {
         appendTerminalLog('stderr', res.error);
-        if (res.code === 'MISSING_CLOUD_CREDENTIALS') {
+        if (
+          res.code === 'CLOUD_PROVIDER_NOT_CONFIGURED' ||
+          res.code === 'MISSING_CLOUD_CREDENTIALS'
+        ) {
           setCloudError(res.error);
         }
       } else {
@@ -446,6 +450,7 @@ export function BuilderWorkspacePage({
             previewRevision={previewRevision}
             cloudSession={cloudSession}
             cloudStatus={cloudStatus}
+            cloudConfigured={cloudConfigured}
             isFullscreen
             onToggleFullscreen={() => setIsFullscreenPreview(false)}
           />
@@ -488,6 +493,7 @@ export function BuilderWorkspacePage({
                   previewRevision={previewRevision}
                   cloudSession={cloudSession}
                   cloudStatus={cloudStatus}
+                  cloudConfigured={cloudConfigured}
                   isFullscreen={false}
                   onToggleFullscreen={() => setIsFullscreenPreview(true)}
                 />

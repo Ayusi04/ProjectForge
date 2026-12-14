@@ -2,6 +2,8 @@ import { GoogleGenAI } from '@google/genai';
 
 export type AIProviderId = 'gemini' | 'openai' | 'anthropic';
 
+export const DEFAULT_AI_MODEL_ID = 'gemini-4-hydrogen';
+
 export interface ProviderModelDefinition {
   id: string;
   name: string;
@@ -10,6 +12,8 @@ export interface ProviderModelDefinition {
   description: string;
   contextWindow: string;
   envVarName: string;
+  optional: boolean;
+  isDefault?: boolean;
 }
 
 export const MODEL_CATALOG: ProviderModelDefinition[] = [
@@ -18,9 +22,11 @@ export const MODEL_CATALOG: ProviderModelDefinition[] = [
     name: 'Gemini 4 Hydrogen',
     provider: 'gemini',
     providerLabel: 'Google Gemini',
-    description: 'Fast full-stack React, TypeScript & UI synthesis',
+    description: 'Default AI provider · Fast full-stack React, TypeScript & UI synthesis',
     contextWindow: '1M tokens',
     envVarName: 'GEMINI_API_KEY',
+    optional: false,
+    isDefault: true,
   },
   {
     id: 'gemini-3.5-flash-lite',
@@ -30,42 +36,47 @@ export const MODEL_CATALOG: ProviderModelDefinition[] = [
     description: 'Ultra-low latency edits and small component tasks',
     contextWindow: '1M tokens',
     envVarName: 'GEMINI_API_KEY',
+    optional: false,
   },
   {
     id: 'gpt-4.1',
     name: 'GPT-4.1',
     provider: 'openai',
     providerLabel: 'OpenAI',
-    description: 'Flagship multi-file code generation & refactoring',
+    description: 'Optional integration · Multi-file code generation & refactoring',
     contextWindow: '1M tokens',
     envVarName: 'OPENAI_API_KEY',
+    optional: true,
   },
   {
     id: 'gpt-4.1-mini',
     name: 'GPT-4.1 Mini',
     provider: 'openai',
     providerLabel: 'OpenAI',
-    description: 'Rapid component edits & Tailwind styling',
+    description: 'Optional integration · Rapid component edits & Tailwind styling',
     contextWindow: '1M tokens',
     envVarName: 'OPENAI_API_KEY',
+    optional: true,
   },
   {
     id: 'claude-sonnet-4-20250514',
     name: 'Claude Sonnet 4',
     provider: 'anthropic',
     providerLabel: 'Anthropic',
-    description: 'Structured frontend architecture & clean TypeScript',
+    description: 'Optional integration · Structured frontend architecture & TypeScript',
     contextWindow: '200k tokens',
     envVarName: 'ANTHROPIC_API_KEY',
+    optional: true,
   },
   {
     id: 'claude-3-7-sonnet-latest',
     name: 'Claude 3.7 Sonnet',
     provider: 'anthropic',
     providerLabel: 'Anthropic',
-    description: 'Detailed reasoning & incremental diff editing',
+    description: 'Optional integration · Detailed reasoning & incremental diff editing',
     contextWindow: '200k tokens',
     envVarName: 'ANTHROPIC_API_KEY',
+    optional: true,
   },
 ];
 
@@ -215,8 +226,10 @@ async function streamOpenAI(
   const apiKey = process.env.OPENAI_API_KEY?.trim();
   if (!apiKey) {
     throw Object.assign(
-      new Error('OpenAI credentials (OPENAI_API_KEY) are not configured on the server.'),
-      { code: 'MISSING_API_KEY', status: 503, provider: 'openai', envVar: 'OPENAI_API_KEY' }
+      new Error(
+        'OpenAI is an optional integration and is not configured yet. Set OPENAI_API_KEY later to enable it, or switch to Gemini (default provider).'
+      ),
+      { code: 'PROVIDER_NOT_CONFIGURED', status: 503, provider: 'openai', envVar: 'OPENAI_API_KEY' }
     );
   }
 
@@ -284,8 +297,10 @@ async function streamAnthropic(
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   if (!apiKey) {
     throw Object.assign(
-      new Error('Anthropic credentials (ANTHROPIC_API_KEY) are not configured on the server.'),
-      { code: 'MISSING_API_KEY', status: 503, provider: 'anthropic', envVar: 'ANTHROPIC_API_KEY' }
+      new Error(
+        'Anthropic is an optional integration and is not configured yet. Set ANTHROPIC_API_KEY later to enable it, or switch to Gemini (default provider).'
+      ),
+      { code: 'PROVIDER_NOT_CONFIGURED', status: 503, provider: 'anthropic', envVar: 'ANTHROPIC_API_KEY' }
     );
   }
 

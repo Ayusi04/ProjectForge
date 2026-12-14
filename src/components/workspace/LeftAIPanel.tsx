@@ -166,16 +166,32 @@ export function LeftAIPanel({
         )}
       </div>
 
-      {/* Missing Provider Credentials Warning Banner */}
+      {/* Unconfigured Provider Configuration Notice */}
       {!isModelConfigured && activeModelOption && (
         <div className="mx-3 mt-3 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex items-start gap-2 shrink-0">
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
-          <div>
-            <p className="font-medium">{activeModelOption.providerLabel} credentials not configured</p>
-            <p className="text-[11px] text-amber-200/80 mt-0.5">
-              Set <span className="font-mono">{activeModelOption.envVarName}</span> on the server
-              environment or switch to a configured Gemini model.
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <p className="font-medium">
+              {activeModelOption.providerLabel} is not configured
             </p>
+            <p className="text-[11px] text-amber-200/80 leading-relaxed">
+              {activeModelOption.optional
+                ? `${activeModelOption.providerLabel} is an optional integration. Configure ${activeModelOption.envVarName} on the server later, or use Gemini as the default provider.`
+                : `Configure ${activeModelOption.envVarName} in Settings > Secrets on the server to run Gemini requests.`}
+            </p>
+            {activeModelOption.provider !== 'gemini' && (
+              <button
+                type="button"
+                onClick={() =>
+                  onSelectModel(
+                    models.find((m) => m.isDefault)?.id ?? 'gemini-4-hydrogen'
+                  )
+                }
+                className="inline-flex items-center px-2.5 py-1 text-[11px] font-medium rounded bg-amber-400/15 border border-amber-400/30 text-amber-100 hover:bg-amber-400/25 transition-colors"
+              >
+                Switch to Gemini (Default)
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -241,17 +257,35 @@ export function LeftAIPanel({
               </div>
 
               {msg.error ? (
-                <div className="p-2.5 rounded-md bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 space-y-1">
+                <div className="p-2.5 rounded-md bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 space-y-1.5">
                   <div className="flex items-center gap-1.5 font-medium text-rose-300">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>{msg.errorCode === 'MISSING_API_KEY' ? 'API Configuration Required' : 'Generation Error'}</span>
+                    <span>
+                      {msg.errorCode === 'PROVIDER_NOT_CONFIGURED' || msg.errorCode === 'MISSING_API_KEY'
+                        ? 'Provider Not Configured'
+                        : 'Generation Error'}
+                    </span>
                   </div>
                   <p>{msg.error}</p>
                   {msg.envVarHint && (
                     <p className="text-[11px] text-rose-300/80">
-                      Configure <span className="font-mono">{msg.envVarHint}</span> in server secrets or select another configured provider.
+                      Optional integration key <span className="font-mono">{msg.envVarHint}</span> is not configured on the server.
                     </p>
                   )}
+                  {(msg.errorCode === 'PROVIDER_NOT_CONFIGURED' || msg.errorCode === 'MISSING_API_KEY') &&
+                    activeModelOption?.provider !== 'gemini' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSelectModel(
+                            models.find((m) => m.isDefault)?.id ?? 'gemini-4-hydrogen'
+                          )
+                        }
+                        className="inline-flex items-center px-2 py-1 text-[11px] font-medium rounded bg-zinc-900 border border-zinc-700 text-zinc-200 hover:bg-zinc-800 transition-colors"
+                      >
+                        Use Gemini (Default)
+                      </button>
+                    )}
                 </div>
               ) : (
                 <div className="whitespace-pre-wrap text-[13px]">
@@ -483,24 +517,24 @@ export function LeftAIPanel({
               onChange={(e) => onSelectModel(e.target.value as AIModelId)}
               className="bg-[#09090B] border border-zinc-800 text-zinc-300 text-xs rounded-md px-2 py-1.5 max-w-[148px] truncate focus:outline-none focus:border-violet-500"
             >
-              <optgroup label="Google Gemini">
+              <optgroup label="Google Gemini (Default)">
                 {groupedModels.gemini.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name} {m.configured ? '' : '(No Key)'}
+                    {m.name} {m.isDefault ? '(Default)' : ''} {m.configured ? '' : '(Not configured)'}
                   </option>
                 ))}
               </optgroup>
-              <optgroup label="OpenAI">
+              <optgroup label="OpenAI (Optional)">
                 {groupedModels.openai.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name} {m.configured ? '' : '(No Key)'}
+                    {m.name} {m.configured ? '' : '(Not configured)'}
                   </option>
                 ))}
               </optgroup>
-              <optgroup label="Anthropic">
+              <optgroup label="Anthropic (Optional)">
                 {groupedModels.anthropic.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name} {m.configured ? '' : '(No Key)'}
+                    {m.name} {m.configured ? '' : '(Not configured)'}
                   </option>
                 ))}
               </optgroup>

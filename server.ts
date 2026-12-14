@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import {
+  DEFAULT_AI_MODEL_ID,
   getProviderCatalogWithStatus,
   streamAICodingResponse,
   type ChatHistoryTurn,
@@ -32,7 +33,11 @@ async function startServer() {
   });
 
   app.get('/api/ai/providers', (_req, res) => {
-    res.json({ providers: getProviderCatalogWithStatus() });
+    res.json({
+      defaultProvider: 'gemini',
+      defaultModelId: DEFAULT_AI_MODEL_ID,
+      providers: getProviderCatalogWithStatus(),
+    });
   });
 
   app.post('/api/ai/chat', async (req, res) => {
@@ -52,8 +57,10 @@ async function startServer() {
     }
 
     const abortController = new AbortController();
-    req.on('close', () => {
-      abortController.abort();
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        abortController.abort();
+      }
     });
 
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -109,7 +116,11 @@ async function startServer() {
   // --- Cloud Execution Engine Routes ---
 
   app.get('/api/cloud/providers', (_req, res) => {
-    res.json({ providers: getCloudProvidersStatus() });
+    const providers = getCloudProvidersStatus();
+    res.json({
+      configured: providers.some((p) => p.configured),
+      providers,
+    });
   });
 
   app.get('/api/cloud/workspaces/:projectId', (req, res) => {
