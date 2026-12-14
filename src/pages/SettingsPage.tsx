@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { CheckCircle2, RotateCcw } from 'lucide-react';
-import { AI_MODELS } from '../data/mockData';
-import type { AIModelId, UserProfile } from '../types';
+import type { AIModelId, AIModelOption, UserProfile } from '../types';
 
 interface SettingsPageProps {
   user: UserProfile;
+  models: AIModelOption[];
   selectedModel: AIModelId;
   onUpdateUser: (patch: Partial<UserProfile>) => void;
   onSelectModel: (modelId: AIModelId) => void;
@@ -13,6 +13,7 @@ interface SettingsPageProps {
 
 export function SettingsPage({
   user,
+  models,
   selectedModel,
   onUpdateUser,
   onSelectModel,
@@ -36,7 +37,7 @@ export function SettingsPage({
           Workspace Settings
         </h1>
         <p className="text-sm text-zinc-400 mt-1">
-          Configure your developer profile, default AI model routing, and local preview state.
+          Configure your developer profile, default AI model routing, and server provider status.
         </p>
       </div>
 
@@ -85,9 +86,9 @@ export function SettingsPage({
             onChange={(e) => onSelectModel(e.target.value as AIModelId)}
             className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 focus:outline-none focus:border-violet-500"
           >
-            {AI_MODELS.map((m) => (
+            {models.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.name} — {m.provider} ({m.contextWindow})
+                {m.name} ({m.providerLabel}) — {m.configured ? 'Configured' : `Missing ${m.envVarName}`}
               </option>
             ))}
           </select>
@@ -112,32 +113,38 @@ export function SettingsPage({
         </div>
       </form>
 
-      {/* Integration Readiness Overview */}
+      {/* Server Provider Status */}
       <div className="p-6 rounded-xl bg-[#111114] border border-zinc-800/80 space-y-4">
         <h2 className="font-display text-base font-semibold text-zinc-100">
-          Backend Integration Readiness
+          AI Provider & Runtime Readiness
         </h2>
         <p className="text-xs text-zinc-400 leading-relaxed">
-          All external service modules are isolated under <span className="font-mono text-zinc-300">src/services/</span>.
-          No API keys are exposed in frontend bundles.
+          Provider credentials are evaluated strictly on the server via environment secrets. No API
+          keys are transmitted to or stored in the browser.
         </p>
 
         <div className="divide-y divide-zinc-800/80 border-t border-zinc-800/80 text-xs">
+          {(['Google Gemini', 'OpenAI', 'Anthropic'] as const).map((label) => {
+            const sample = models.find((m) => m.providerLabel === label);
+            const active = sample?.configured ?? false;
+            return (
+              <div key={label} className="py-3 flex items-center justify-between">
+                <span className="text-zinc-200 font-medium">{label}</span>
+                <span className={active ? 'text-emerald-400' : 'text-amber-400'}>
+                  {active
+                    ? `Connected (${sample?.envVarName})`
+                    : `Server secret ${sample?.envVarName ?? ''} not configured`}
+                </span>
+              </div>
+            );
+          })}
           <div className="py-3 flex items-center justify-between">
-            <span className="text-zinc-200 font-medium">AI Code Synthesis</span>
-            <span className="text-zinc-400">Frontend Sandbox Preview · Ready for server API</span>
+            <span className="text-zinc-200 font-medium">React Preview Sandbox</span>
+            <span className="text-emerald-400">Active (Isolated iframe bundler)</span>
           </div>
           <div className="py-3 flex items-center justify-between">
-            <span className="text-zinc-200 font-medium">Managed Database & Auth</span>
-            <span className="text-zinc-400">Local Schema Inspector · Ready for Postgres/Firebase</span>
-          </div>
-          <div className="py-3 flex items-center justify-between">
-            <span className="text-zinc-200 font-medium">GitHub Repository Sync</span>
-            <span className="text-zinc-400">UI Preview · Ready for GitHub OAuth App</span>
-          </div>
-          <div className="py-3 flex items-center justify-between">
-            <span className="text-zinc-200 font-medium">Cloud Deployments</span>
-            <span className="text-zinc-400">Manifest & Log Preview · Ready for host webhook</span>
+            <span className="text-zinc-200 font-medium">Database, GitHub & Deployments</span>
+            <span className="text-zinc-400">Preview modules · Ready for external integrations</span>
           </div>
         </div>
       </div>

@@ -1,8 +1,10 @@
-import { useState } from 'react';
-import { simulateWorkspacePrompt } from '../services/aiService';
+import { useRef, useState } from 'react';
+import { streamWorkspacePrompt } from '../services/aiService';
 import { triggerPreviewDeployment } from '../services/deploymentService';
+import { formatTimestampNow } from '../services/fileService';
 import type {
   AIModelId,
+  AIModelOption,
   AppRoute,
   ChatAttachment,
   ChatMessage,
@@ -12,76 +14,207 @@ import type {
 import { CenterPreviewPanel } from '../components/workspace/CenterPreviewPanel';
 import { LeftAIPanel } from '../components/workspace/LeftAIPanel';
 import { RightCodePanel } from '../components/workspace/RightCodePanel';
+import { VersionHistoryModal } from '../components/workspace/VersionHistoryModal';
 import { WorkspaceTopBar } from '../components/workspace/WorkspaceTopBar';
 import { Modal } from '../components/ui/Modal';
 
 interface BuilderWorkspacePageProps {
   project: Project;
   projects: Project[];
+  models: AIModelOption[];
   selectedModel: AIModelId;
   onSelectModel: (modelId: AIModelId) => void;
   onSelectProject: (projectId: string) => void;
   onNavigate: (route: AppRoute) => void;
+  onCreateFile: (projectId: string, path: string) => void;
+  onCreateFolder: (projectId: string, folderPath: string) => void;
+  onRenameFile: (projectId: string, oldPath: string, newPath: string) => void;
+  onDeleteFile: (projectId: string, path: string) => void;
   onUpdateFile: (projectId: string, path: string, content: string) => void;
+  onSaveFile: (projectId: string, path: string) => void;
   onSaveProject: (projectId: string) => void;
   onAppendMessage: (projectId: string, message: ChatMessage) => void;
+  onUpdateMessage: (
+    projectId: string,
+    messageId: string,
+    updater: (msg: ChatMessage) => ChatMessage
+  ) => void;
+  onRemoveMessagesFrom: (projectId: string, messageId: string) => void;
+  onClearMessages: (projectId: string) => void;
+  onApplyChanges: (projectId: string, messageId: string) => void;
+  onRejectChanges: (projectId: string, messageId: string) => void;
+  onSaveSnapshot: (projectId: string, label?: string) => void;
+  onRestoreVersion: (projectId: string, versionId: string) => void;
   onAddDeployment: (record: DeploymentRecord) => void;
 }
 
 export function BuilderWorkspacePage({
   project,
   projects,
+  models,
   selectedModel,
   onSelectModel,
   onSelectProject,
   onNavigate,
+  onCreateFile,
+  onCreateFolder,
+  onRenameFile,
+  onDeleteFile,
   onUpdateFile,
+  onSaveFile,
   onSaveProject,
   onAppendMessage,
+  onUpdateMessage,
+  onRemoveMessagesFrom,
+  onClearMessages,
+  onApplyChanges,
+  onRejectChanges,
+  onSaveSnapshot,
+  onRestoreVersion,
   onAddDeployment,
 }: BuilderWorkspacePageProps) {
   const [selectedFilePath, setSelectedFilePath] = useState<string>(
     project.files[0]?.path ?? ''
   );
-  const [isGenerating, setIsGenerating] = useState(false);
+  const [aiMode, setAiMode] = useState<'edit' | 'scaffold'>('edit');
+  const [isStreaming, setIsStreaming] = useState(false);
   const [showPreview, setShowPreview] = useState(true);
   const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
   const [mobileTab, setMobileTab] = useState<'ai' | 'preview' | 'code'>('preview');
   const [deployModalOpen, setDeployModalOpen] = useState(false);
+  const [historyModalOpen, setHistoryModalOpen] = useState(false);
   const [deployEnv, setDeployEnv] = useState<'Preview' | 'Production'>('Preview');
   const [isDeploying, setIsDeploying] = useState(false);
+  const [previewRevision, setPreviewRevision] = useState(0);
+
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const hasUnsavedChanges = project.files.some((f) => f.modified);
   const resolvedFilePath = project.files.some((f) => f.path === selectedFilePath)
     ? selectedFilePath
     : project.files[0]?.path ?? '';
 
-  const handleSendPrompt = async (prompt: string, attachments: ChatAttachment[]) => {
+  const runPromptStream = async (
+    promptText: string,
+    attachments: ChatAttachment[],
+    historyOverride?: ChatMessage[]
+  ) => {
     const userMessage: ChatMessage = {
-      id: `msg_${Date.now()}`,
+      id: `msg_u_${Date.now()}`,
       role: 'user',
-      content: prompt,
-      timestamp: 'Just now',
+      content: promptText,
+      timestamp: formatTimestampNow(),
       attachments: attachments.length > 0 ? attachments : undefined,
     };
-    onAppendMessage(project.id, userMessage);
-    setIsGenerating(true);
+
+    const assistantId = `msg_a_${Date.now() + 1}`;
+    const assistantPlaceholder: ChatMessage = {
+      id: assistantId,
+      role: 'assistant',
+      modelId: selectedModel,
+      content: '',
+      timestamp: formatTimestampNow(),
+      isStreaming: true,
+    };
+
+    const baseHistory = historyOverride ?? project.messages;
+    if (!historyOverride) {
+      onAppendMessage(project.id, userMessage);
+    }
+    onAppendMessage(project.id, assistantPlaceholder);
+
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    setIsStreaming(true);
 
     try {
-      const result = await simulateWorkspacePrompt({
+      const result = await streamWorkspacePrompt({
         project,
-        prompt,
+        prompt: promptText,
         modelId: selectedModel,
-        attachments,
+        mode: aiMode,
+        history: baseHistory,
+        signal: controller.signal,
+        onChunk: (visibleText, isWritingFiles) => {
+          onUpdateMessage(project.id, assistantId, (prev) => ({
+            ...prev,
+            content: isWritingFiles
+              ? `${visibleText}\n\nSynthesizing structured file changes...`.trim()
+              : visibleText,
+          }));
+        },
       });
-      onAppendMessage(project.id, result.assistantMessage);
-      if (result.updatedFile) {
-        onUpdateFile(project.id, result.updatedFile.path, result.updatedFile.content);
-        setSelectedFilePath(result.updatedFile.path);
+
+      if (result.error) {
+        onUpdateMessage(project.id, assistantId, (prev) => ({
+          ...prev,
+          isStreaming: false,
+          error: result.error!.message,
+          errorCode: result.error!.code,
+          envVarHint: result.error!.envVar,
+        }));
+      } else {
+        onUpdateMessage(project.id, assistantId, (prev) => ({
+          ...prev,
+          isStreaming: false,
+          content: result.displayContent || prev.content || 'Response stopped.',
+          pendingChanges: result.pendingChanges,
+        }));
+
+        // In Scaffold mode, automatically apply newly generated project files & refresh preview
+        if (result.pendingChanges && aiMode === 'scaffold') {
+          onApplyChanges(project.id, assistantId);
+          const firstUpsert = result.pendingChanges.operations.find((op) => op.action === 'upsert');
+          if (firstUpsert) setSelectedFilePath(firstUpsert.path);
+          setPreviewRevision((r) => r + 1);
+        }
       }
+    } catch (err) {
+      const isAbort = err instanceof DOMException && err.name === 'AbortError';
+      onUpdateMessage(project.id, assistantId, (prev) => ({
+        ...prev,
+        isStreaming: false,
+        content: isAbort ? prev.content || 'Generation stopped.' : prev.content,
+        error: isAbort
+          ? undefined
+          : err instanceof Error
+            ? err.message
+            : 'Failed to stream AI response.',
+      }));
     } finally {
-      setIsGenerating(false);
+      abortControllerRef.current = null;
+      setIsStreaming(false);
     }
+  };
+
+  const handleStopGeneration = () => {
+    abortControllerRef.current?.abort();
+  };
+
+  const handleRegenerateMessage = (assistantMessageId: string) => {
+    if (isStreaming) return;
+    const idx = project.messages.findIndex((m) => m.id === assistantMessageId);
+    if (idx <= 0) return;
+
+    // Find preceding user message
+    let userMsgIndex = idx - 1;
+    while (userMsgIndex >= 0 && project.messages[userMsgIndex].role !== 'user') {
+      userMsgIndex--;
+    }
+    if (userMsgIndex < 0) return;
+
+    const userMsg = project.messages[userMsgIndex];
+    const priorHistory = project.messages.slice(0, userMsgIndex);
+    onRemoveMessagesFrom(project.id, assistantMessageId);
+    runPromptStream(userMsg.content, userMsg.attachments ?? [], priorHistory);
+  };
+
+  const handleApplyChanges = (messageId: string) => {
+    const targetMsg = project.messages.find((m) => m.id === messageId);
+    onApplyChanges(project.id, messageId);
+    const firstUpsert = targetMsg?.pendingChanges?.operations.find((op) => op.action === 'upsert');
+    if (firstUpsert) setSelectedFilePath(firstUpsert.path);
+    setPreviewRevision((r) => r + 1);
   };
 
   const handleTriggerDeploy = async () => {
@@ -101,16 +234,22 @@ export function BuilderWorkspacePage({
       <WorkspaceTopBar
         project={project}
         projects={projects}
+        models={models}
         selectedModel={selectedModel}
         hasUnsavedChanges={hasUnsavedChanges}
         showPreview={showPreview}
+        versionCount={project.versions.length}
         onBackToDashboard={() => onNavigate({ name: 'dashboard' })}
         onSwitchProject={(id) => {
           onSelectProject(id);
           onNavigate({ name: 'builder', projectId: id });
         }}
-        onSaveProject={() => onSaveProject(project.id)}
+        onSaveProject={() => {
+          onSaveProject(project.id);
+          setPreviewRevision((r) => r + 1);
+        }}
         onSelectModel={onSelectModel}
+        onOpenHistory={() => setHistoryModalOpen(true)}
         onOpenGitHub={() => onNavigate({ name: 'github' })}
         onOpenDatabase={() => onNavigate({ name: 'database' })}
         onTogglePreview={() => setShowPreview((prev) => !prev)}
@@ -138,6 +277,7 @@ export function BuilderWorkspacePage({
         <div className="flex-1 min-h-0">
           <CenterPreviewPanel
             project={project}
+            previewRevision={previewRevision}
             isFullscreen
             onToggleFullscreen={() => setIsFullscreenPreview(false)}
           />
@@ -152,10 +292,18 @@ export function BuilderWorkspacePage({
           >
             <LeftAIPanel
               messages={project.messages}
+              models={models}
               selectedModel={selectedModel}
-              isGenerating={isGenerating}
+              aiMode={aiMode}
+              isStreaming={isStreaming}
               onSelectModel={onSelectModel}
-              onSendPrompt={handleSendPrompt}
+              onChangeAiMode={setAiMode}
+              onSendPrompt={(prompt, atts) => runPromptStream(prompt, atts)}
+              onStopGeneration={handleStopGeneration}
+              onRegenerateMessage={handleRegenerateMessage}
+              onClearConversation={() => onClearMessages(project.id)}
+              onApplyChanges={handleApplyChanges}
+              onRejectChanges={(msgId) => onRejectChanges(project.id, msgId)}
             />
           </div>
 
@@ -164,10 +312,11 @@ export function BuilderWorkspacePage({
             <div
               className={`${
                 mobileTab === 'preview' ? 'flex' : 'hidden'
-              } lg:flex lg:col-span-5 flex-col min-h-0`}
+              } lg:flex lg:col-span-4 flex-col min-h-0`}
             >
               <CenterPreviewPanel
                 project={project}
+                previewRevision={previewRevision}
                 isFullscreen={false}
                 onToggleFullscreen={() => setIsFullscreenPreview(true)}
               />
@@ -177,18 +326,39 @@ export function BuilderWorkspacePage({
           {/* Right Code Panel */}
           <div
             className={`${mobileTab === 'code' ? 'flex' : 'hidden'} lg:flex ${
-              showPreview ? 'lg:col-span-4' : 'lg:col-span-9'
+              showPreview ? 'lg:col-span-5' : 'lg:col-span-9'
             } flex-col min-h-0`}
           >
             <RightCodePanel
               files={project.files}
+              folders={project.folders}
               selectedFilePath={resolvedFilePath}
               onSelectFile={setSelectedFilePath}
               onChangeFileContent={(path, content) => onUpdateFile(project.id, path, content)}
+              onSaveFile={(path) => {
+                onSaveFile(project.id, path);
+                setPreviewRevision((r) => r + 1);
+              }}
+              onCreateFile={(path) => onCreateFile(project.id, path)}
+              onCreateFolder={(folderPath) => onCreateFolder(project.id, folderPath)}
+              onRenameFile={(oldPath, newPath) => onRenameFile(project.id, oldPath, newPath)}
+              onDeleteFile={(path) => onDeleteFile(project.id, path)}
             />
           </div>
         </div>
       )}
+
+      {/* Version History Modal */}
+      <VersionHistoryModal
+        open={historyModalOpen}
+        onClose={() => setHistoryModalOpen(false)}
+        versions={project.versions}
+        onSaveSnapshot={(label) => onSaveSnapshot(project.id, label)}
+        onRestoreVersion={(verId) => {
+          onRestoreVersion(project.id, verId);
+          setPreviewRevision((r) => r + 1);
+        }}
+      />
 
       {/* Deploy Preview Modal */}
       <Modal

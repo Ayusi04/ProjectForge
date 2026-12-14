@@ -11,18 +11,26 @@ export type AppRoute =
   | { name: 'deployments' }
   | { name: 'settings' };
 
+export type AIProviderId = 'gemini' | 'openai' | 'anthropic';
+
 export type AIModelId =
-  | 'forge-sonnet-4'
-  | 'forge-pro-reasoner'
-  | 'forge-flash-fast'
-  | 'forge-coder-32b';
+  | 'gemini-4-hydrogen'
+  | 'gemini-3.5-flash-lite'
+  | 'gpt-4.1'
+  | 'gpt-4.1-mini'
+  | 'claude-sonnet-4-20250514'
+  | 'claude-3-7-sonnet-latest'
+  | string;
 
 export interface AIModelOption {
   id: AIModelId;
   name: string;
-  provider: string;
+  provider: AIProviderId;
+  providerLabel: string;
+  description: string;
   contextWindow: string;
-  speedNote: string;
+  envVarName: string;
+  configured: boolean;
 }
 
 export interface UserProfile {
@@ -34,15 +42,40 @@ export interface UserProfile {
   plan: 'Starter' | 'Pro' | 'Team';
 }
 
+export type FileLanguage =
+  | 'typescript'
+  | 'tsx'
+  | 'javascript'
+  | 'css'
+  | 'json'
+  | 'sql'
+  | 'markdown'
+  | 'html';
+
 export interface ProjectFile {
   id: string;
   name: string;
   path: string;
   folder: string;
-  language: 'typescript' | 'tsx' | 'css' | 'json' | 'sql' | 'markdown';
+  language: FileLanguage;
   content: string;
+  savedContent?: string;
   modified: boolean;
   updatedAt: string;
+}
+
+export interface FileOperationProposal {
+  action: 'upsert' | 'delete';
+  path: string;
+  language?: FileLanguage;
+  content?: string;
+}
+
+export interface PendingChangeSet {
+  mode: 'create' | 'edit';
+  summary: string;
+  operations: FileOperationProposal[];
+  status: 'pending' | 'applied' | 'rejected';
 }
 
 export interface ChatAttachment {
@@ -60,7 +93,20 @@ export interface ChatMessage {
   modelId?: AIModelId;
   changedFiles?: string[];
   attachments?: ChatAttachment[];
-  isSandboxSimulation?: boolean;
+  isStreaming?: boolean;
+  error?: string;
+  errorCode?: string;
+  envVarHint?: string;
+  pendingChanges?: PendingChangeSet;
+}
+
+export interface ProjectVersion {
+  id: string;
+  label: string;
+  summary: string;
+  createdAt: string;
+  modifiedFiles: string[];
+  filesSnapshot: ProjectFile[];
 }
 
 export type ProjectFramework = 'React + Vite' | 'Next.js App' | 'Full-Stack API' | 'Analytics UI';
@@ -78,7 +124,9 @@ export interface Project {
   branch: string;
   repoName: string;
   files: ProjectFile[];
+  folders: string[];
   messages: ChatMessage[];
+  versions: ProjectVersion[];
   previewVariant: 'ledger' | 'commerce' | 'telemetry' | 'custom';
 }
 

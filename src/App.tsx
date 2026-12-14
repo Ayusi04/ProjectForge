@@ -88,13 +88,26 @@ export default function App() {
       <BuilderWorkspacePage
         project={activeProject}
         projects={store.projects}
+        models={store.aiModels}
         selectedModel={store.selectedModel}
         onSelectModel={store.setSelectedModel}
         onSelectProject={store.setActiveProject}
         onNavigate={navigate}
+        onCreateFile={store.createFile}
+        onCreateFolder={store.createFolder}
+        onRenameFile={store.renameFile}
+        onDeleteFile={store.deleteFile}
         onUpdateFile={(projectId, path, content) => store.updateProjectFile(projectId, path, content)}
+        onSaveFile={store.saveSingleFile}
         onSaveProject={store.markProjectSaved}
         onAppendMessage={store.appendProjectMessage}
+        onUpdateMessage={store.updateProjectMessage}
+        onRemoveMessagesFrom={store.removeMessagesFrom}
+        onClearMessages={store.clearProjectMessages}
+        onApplyChanges={store.applyPendingChanges}
+        onRejectChanges={store.rejectPendingChanges}
+        onSaveSnapshot={store.saveVersionSnapshot}
+        onRestoreVersion={store.restoreProjectVersion}
         onAddDeployment={store.addDeployment}
       />
     );
@@ -181,6 +194,7 @@ export default function App() {
         {route.name === 'settings' && (
           <SettingsPage
             user={store.user}
+            models={store.aiModels}
             selectedModel={store.selectedModel}
             onUpdateUser={store.updateUser}
             onSelectModel={store.setSelectedModel}

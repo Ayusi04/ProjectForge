@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  AI_MODELS,
   DEFAULT_USER,
   INITIAL_AUTH_PROVIDERS,
   INITIAL_DB_TABLES,
@@ -11,8 +12,19 @@ import {
   INITIAL_PROJECTS,
   INITIAL_STORAGE_BUCKETS,
 } from '../data/mockData';
+import { fetchAIProviders } from '../services/aiService';
+import {
+  applyFileOperations,
+  createFileObject,
+  formatTimestampNow,
+  normalizeFilePath,
+  renameFileInList,
+} from '../services/fileService';
+import { buildNewProject } from '../services/projectService';
+import { createVersionSnapshot, restoreVersionSnapshot } from '../services/versionService';
 import type {
   AIModelId,
+  AIModelOption,
   AuthProviderConfig,
   ChatMessage,
   DatabaseTable,
@@ -27,7 +39,7 @@ import type {
   UserProfile,
 } from '../types';
 
-const STORAGE_KEY = 'projectforge_workspace_v1';
+const STORAGE_KEY = 'projectforge_workspace_v2';
 
 interface PersistedWorkspaceState {
   isAuthenticated: boolean;
@@ -46,6 +58,32 @@ interface PersistedWorkspaceState {
   storageBuckets: StorageBucket[];
 }
 
+function hydrateProjects(rawProjects: Project[]): Project[] {
+  return rawProjects.map((p) => {
+    const hydratedFiles = p.files.map((f) => ({
+      ...f,
+      savedContent: f.savedContent ?? f.content,
+    }));
+    const existingVersions = Array.isArray(p.versions) && p.versions.length > 0
+      ? p.versions
+      : [
+          createVersionSnapshot({
+            label: 'v1.0 Baseline',
+            summary: 'Initial workspace snapshot',
+            files: hydratedFiles,
+            modifiedFiles: hydratedFiles.map((f) => f.path),
+          }),
+        ];
+
+    return {
+      ...p,
+      folders: Array.isArray(p.folders) ? p.folders : [],
+      files: hydratedFiles,
+      versions: existingVersions,
+    };
+  });
+}
+
 function getInitialState(): PersistedWorkspaceState {
   if (typeof window !== 'undefined') {
     try {
@@ -53,12 +91,15 @@ function getInitialState(): PersistedWorkspaceState {
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<PersistedWorkspaceState>;
         if (parsed.projects && parsed.projects.length > 0) {
+          const validModel = AI_MODELS.some((m) => m.id === parsed.selectedModel)
+            ? (parsed.selectedModel as AIModelId)
+            : 'gemini-4-hydrogen';
           return {
             isAuthenticated: parsed.isAuthenticated ?? false,
             user: parsed.user ?? DEFAULT_USER,
-            projects: parsed.projects,
+            projects: hydrateProjects(parsed.projects),
             activeProjectId: parsed.activeProjectId ?? parsed.projects[0].id,
-            selectedModel: parsed.selectedModel ?? 'forge-sonnet-4',
+            selectedModel: validModel,
             githubConnected: parsed.githubConnected ?? false,
             githubRepos: parsed.githubRepos ?? INITIAL_GITHUB_REPOS,
             deployments: parsed.deployments ?? INITIAL_DEPLOYMENTS,
@@ -79,9 +120,9 @@ function getInitialState(): PersistedWorkspaceState {
   return {
     isAuthenticated: false,
     user: DEFAULT_USER,
-    projects: INITIAL_PROJECTS,
+    projects: hydrateProjects(INITIAL_PROJECTS),
     activeProjectId: INITIAL_PROJECTS[0].id,
-    selectedModel: 'forge-sonnet-4',
+    selectedModel: 'gemini-4-hydrogen',
     githubConnected: false,
     githubRepos: INITIAL_GITHUB_REPOS,
     deployments: INITIAL_DEPLOYMENTS,
@@ -96,6 +137,17 @@ function getInitialState(): PersistedWorkspaceState {
 
 export function useProjectStore() {
   const [state, setState] = useState<PersistedWorkspaceState>(getInitialState);
+  const [aiModels, setAiModels] = useState<AIModelOption[]>(AI_MODELS);
+
+  useEffect(() => {
+    let active = true;
+    fetchAIProviders().then((models) => {
+      if (active) setAiModels(models);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -143,87 +195,92 @@ export function useProjectStore() {
       framework: ProjectFramework;
       previewVariant?: Project['previewVariant'];
     }): Project => {
-      const slug =
-        input.name
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-|-$/g, '') || 'untitled-project';
-      const id = `proj_${Date.now()}`;
-      const newProject: Project = {
-        id,
-        name: input.name.trim(),
-        slug,
-        description: input.description.trim() || 'Full-stack workspace scaffolded with ProjectForge AI.',
-        framework: input.framework,
-        status: 'Draft',
-        updatedAt: 'Just now',
-        previewUrl: `https://${slug}.preview.projectforge.dev`,
-        branch: 'main',
-        repoName: `northstar/${slug}`,
-        previewVariant: input.previewVariant ?? 'custom',
-        files: [
-          {
-            id: `${id}_app`,
-            name: 'App.tsx',
-            path: 'src/App.tsx',
-            folder: 'src',
-            language: 'tsx',
-            modified: false,
-            updatedAt: 'Just now',
-            content: `export function App() {
-  return (
-    <main className="min-h-screen bg-zinc-950 text-zinc-100 p-8">
-      <div className="max-w-4xl mx-auto">
-        <h1 className="text-2xl font-semibold tracking-tight">${input.name.trim()}</h1>
-        <p className="text-sm text-zinc-400 mt-2">
-          ${input.description.trim() || 'Workspace initialized and ready for prompt-driven iteration.'}
-        </p>
-      </div>
-    </main>
-  );
-}`,
-          },
-          {
-            id: `${id}_css`,
-            name: 'index.css',
-            path: 'src/index.css',
-            folder: 'src',
-            language: 'css',
-            modified: false,
-            updatedAt: 'Just now',
-            content: `@import "tailwindcss";\n\nbody {\n  background: #09090b;\n  color: #f4f4f5;\n}`,
-          },
-          {
-            id: `${id}_pkg`,
-            name: 'package.json',
-            path: 'package.json',
-            folder: 'root',
-            language: 'json',
-            modified: false,
-            updatedAt: 'Just now',
-            content: `{\n  "name": "${slug}",\n  "version": "0.1.0",\n  "private": true\n}`,
-          },
-        ],
-        messages: [
-          {
-            id: `msg_${Date.now()}`,
-            role: 'assistant',
-            modelId: state.selectedModel,
-            timestamp: 'Just now',
-            content: `Initialized "${input.name.trim()}" (${input.framework}). Describe what you would like to add to the interface or schema below.`,
-          },
-        ],
-      };
-
+      const newProject = buildNewProject(input);
       setState((prev) => ({
         ...prev,
         projects: [newProject, ...prev.projects],
-        activeProjectId: id,
+        activeProjectId: newProject.id,
       }));
       return newProject;
     },
-    [state.selectedModel]
+    []
   );
+
+  const createFile = useCallback((projectId: string, rawPath: string, content = '') => {
+    const clean = normalizeFilePath(rawPath);
+    if (!clean) return null;
+    const newFile = createFileObject(clean, content, true);
+
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) => {
+        if (p.id !== projectId) return p;
+        if (p.files.some((f) => f.path === newFile.path)) return p;
+        const nextFolders =
+          newFile.folder !== 'root' && !p.folders.includes(newFile.folder)
+            ? [...p.folders, newFile.folder]
+            : p.folders;
+        return {
+          ...p,
+          updatedAt: 'Just now',
+          folders: nextFolders,
+          files: [...p.files, newFile],
+        };
+      }),
+    }));
+    return newFile.path;
+  }, []);
+
+  const createFolder = useCallback((projectId: string, rawFolderPath: string) => {
+    const clean = normalizeFilePath(rawFolderPath);
+    if (!clean) return;
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) => {
+        if (p.id !== projectId) return p;
+        if (p.folders.includes(clean)) return p;
+        return {
+          ...p,
+          updatedAt: 'Just now',
+          folders: [...p.folders, clean],
+        };
+      }),
+    }));
+  }, []);
+
+  const renameFile = useCallback((projectId: string, oldPath: string, newRawPath: string) => {
+    let resultingPath = oldPath;
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) => {
+        if (p.id !== projectId) return p;
+        const { files, newPath } = renameFileInList(p.files, oldPath, newRawPath);
+        resultingPath = newPath;
+        const renamed = files.find((f) => f.path === newPath);
+        const nextFolders =
+          renamed && renamed.folder !== 'root' && !p.folders.includes(renamed.folder)
+            ? [...p.folders, renamed.folder]
+            : p.folders;
+        return { ...p, updatedAt: 'Just now', folders: nextFolders, files };
+      }),
+    }));
+    return resultingPath;
+  }, []);
+
+  const deleteFile = useCallback((projectId: string, targetPath: string) => {
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) =>
+        p.id === projectId
+          ? {
+              ...p,
+              updatedAt: 'Just now',
+              files: p.files.filter((f) => f.path !== targetPath),
+            }
+          : p
+      ),
+    }));
+  }, []);
 
   const updateProjectFile = useCallback(
     (projectId: string, filePath: string, nextContent: string, markModified = true) => {
@@ -236,7 +293,13 @@ export function useProjectStore() {
             updatedAt: 'Just now',
             files: p.files.map((f) =>
               f.path === filePath
-                ? { ...f, content: nextContent, modified: markModified, updatedAt: 'Just now' }
+                ? {
+                    ...f,
+                    content: nextContent,
+                    modified: markModified ? nextContent !== (f.savedContent ?? '') : false,
+                    savedContent: markModified ? f.savedContent : nextContent,
+                    updatedAt: formatTimestampNow(),
+                  }
                 : f
             ),
           };
@@ -246,7 +309,7 @@ export function useProjectStore() {
     []
   );
 
-  const markProjectSaved = useCallback((projectId: string) => {
+  const saveSingleFile = useCallback((projectId: string, filePath: string) => {
     setState((prev) => ({
       ...prev,
       projects: prev.projects.map((p) =>
@@ -254,10 +317,48 @@ export function useProjectStore() {
           ? {
               ...p,
               updatedAt: 'Just now',
-              files: p.files.map((f) => ({ ...f, modified: false })),
+              files: p.files.map((f) =>
+                f.path === filePath
+                  ? { ...f, modified: false, savedContent: f.content, updatedAt: formatTimestampNow() }
+                  : f
+              ),
             }
           : p
       ),
+    }));
+  }, []);
+
+  const markProjectSaved = useCallback((projectId: string, createSnapshot = true) => {
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) => {
+        if (p.id !== projectId) return p;
+        const modifiedPaths = p.files.filter((f) => f.modified).map((f) => f.path);
+        const savedFiles = p.files.map((f) => ({
+          ...f,
+          modified: false,
+          savedContent: f.content,
+        }));
+        const nextVersions =
+          createSnapshot && modifiedPaths.length > 0
+            ? [
+                createVersionSnapshot({
+                  label: `v1.${p.versions.length} Manual Save`,
+                  summary: `Saved ${modifiedPaths.length} edited file(s)`,
+                  files: savedFiles,
+                  modifiedFiles: modifiedPaths,
+                }),
+                ...p.versions,
+              ]
+            : p.versions;
+
+        return {
+          ...p,
+          updatedAt: 'Just now',
+          files: savedFiles,
+          versions: nextVersions,
+        };
+      }),
     }));
   }, []);
 
@@ -269,6 +370,151 @@ export function useProjectStore() {
           ? { ...p, updatedAt: 'Just now', messages: [...p.messages, message] }
           : p
       ),
+    }));
+  }, []);
+
+  const updateProjectMessage = useCallback(
+    (projectId: string, messageId: string, updater: (msg: ChatMessage) => ChatMessage) => {
+      setState((prev) => ({
+        ...prev,
+        projects: prev.projects.map((p) =>
+          p.id === projectId
+            ? {
+                ...p,
+                messages: p.messages.map((m) => (m.id === messageId ? updater(m) : m)),
+              }
+            : p
+        ),
+      }));
+    },
+    []
+  );
+
+  const removeMessagesFrom = useCallback((projectId: string, messageId: string) => {
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) => {
+        if (p.id !== projectId) return p;
+        const idx = p.messages.findIndex((m) => m.id === messageId);
+        if (idx === -1) return p;
+        return {
+          ...p,
+          messages: p.messages.slice(0, idx),
+        };
+      }),
+    }));
+  }, []);
+
+  const clearProjectMessages = useCallback((projectId: string) => {
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) =>
+        p.id === projectId ? { ...p, messages: [] } : p
+      ),
+    }));
+  }, []);
+
+  const applyPendingChanges = useCallback((projectId: string, messageId: string) => {
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) => {
+        if (p.id !== projectId) return p;
+        const msg = p.messages.find((m) => m.id === messageId);
+        if (!msg?.pendingChanges || msg.pendingChanges.status === 'applied') return p;
+
+        const { files, folders, changedPaths } = applyFileOperations(
+          p.files,
+          p.folders,
+          msg.pendingChanges.operations
+        );
+
+        const snapshot = createVersionSnapshot({
+          label: `v1.${p.versions.length} AI ${msg.pendingChanges.mode === 'create' ? 'Scaffold' : 'Edit'}`,
+          summary: msg.pendingChanges.summary,
+          files,
+          modifiedFiles: changedPaths,
+        });
+
+        return {
+          ...p,
+          status: 'Ready',
+          updatedAt: 'Just now',
+          files,
+          folders,
+          versions: [snapshot, ...p.versions],
+          messages: p.messages.map((m) =>
+            m.id === messageId && m.pendingChanges
+              ? {
+                  ...m,
+                  changedFiles: changedPaths,
+                  pendingChanges: { ...m.pendingChanges, status: 'applied' },
+                }
+              : m
+          ),
+        };
+      }),
+    }));
+  }, []);
+
+  const rejectPendingChanges = useCallback((projectId: string, messageId: string) => {
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) =>
+        p.id === projectId
+          ? {
+              ...p,
+              messages: p.messages.map((m) =>
+                m.id === messageId && m.pendingChanges
+                  ? { ...m, pendingChanges: { ...m.pendingChanges, status: 'rejected' } }
+                  : m
+              ),
+            }
+          : p
+      ),
+    }));
+  }, []);
+
+  const saveVersionSnapshot = useCallback((projectId: string, label?: string) => {
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) => {
+        if (p.id !== projectId) return p;
+        const snapshot = createVersionSnapshot({
+          label: label?.trim() || `v1.${p.versions.length} Snapshot`,
+          summary: 'Manual checkpoint saved from workspace',
+          files: p.files,
+          modifiedFiles: p.files.filter((f) => f.modified).map((f) => f.path),
+        });
+        return {
+          ...p,
+          versions: [snapshot, ...p.versions],
+        };
+      }),
+    }));
+  }, []);
+
+  const restoreProjectVersion = useCallback((projectId: string, versionId: string) => {
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) => {
+        if (p.id !== projectId) return p;
+        const target = p.versions.find((v) => v.id === versionId);
+        if (!target) return p;
+        const restored = restoreVersionSnapshot(target);
+        const checkpoint = createVersionSnapshot({
+          label: `v1.${p.versions.length} Restored`,
+          summary: `Restored from ${target.label}`,
+          files: restored.files,
+          modifiedFiles: target.modifiedFiles,
+        });
+        return {
+          ...p,
+          updatedAt: 'Just now',
+          files: restored.files,
+          folders: restored.folders,
+          versions: [checkpoint, ...p.versions],
+        };
+      }),
     }));
   }, []);
 
@@ -348,9 +594,9 @@ export function useProjectStore() {
     setState({
       isAuthenticated: true,
       user: DEFAULT_USER,
-      projects: INITIAL_PROJECTS,
+      projects: hydrateProjects(INITIAL_PROJECTS),
       activeProjectId: INITIAL_PROJECTS[0].id,
-      selectedModel: 'forge-sonnet-4',
+      selectedModel: 'gemini-4-hydrogen',
       githubConnected: false,
       githubRepos: INITIAL_GITHUB_REPOS,
       deployments: INITIAL_DEPLOYMENTS,
@@ -365,15 +611,28 @@ export function useProjectStore() {
 
   return {
     ...state,
+    aiModels,
     signIn,
     signOut,
     updateUser,
     setActiveProject,
     setSelectedModel,
     createProject,
+    createFile,
+    createFolder,
+    renameFile,
+    deleteFile,
     updateProjectFile,
+    saveSingleFile,
     markProjectSaved,
     appendProjectMessage,
+    updateProjectMessage,
+    removeMessagesFrom,
+    clearProjectMessages,
+    applyPendingChanges,
+    rejectPendingChanges,
+    saveVersionSnapshot,
+    restoreProjectVersion,
     setGithubConnected,
     updateRepo,
     addDeployment,

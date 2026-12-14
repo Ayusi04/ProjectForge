@@ -24,32 +24,64 @@ export const DEFAULT_USER: UserProfile = {
 
 export const AI_MODELS: AIModelOption[] = [
   {
-    id: 'forge-sonnet-4',
-    name: 'Forge Sonnet 4',
-    provider: 'Balanced Architecture',
-    contextWindow: '200k tokens',
-    speedNote: 'Full-stack synthesis',
-  },
-  {
-    id: 'forge-pro-reasoner',
-    name: 'Forge Pro Reasoner',
-    provider: 'Deep Reasoning',
+    id: 'gemini-4-hydrogen',
+    name: 'Gemini 4 Hydrogen',
+    provider: 'gemini',
+    providerLabel: 'Google Gemini',
+    description: 'Fast full-stack React, TypeScript & UI synthesis',
     contextWindow: '1M tokens',
-    speedNote: 'Complex refactors & SQL',
+    envVarName: 'GEMINI_API_KEY',
+    configured: true,
   },
   {
-    id: 'forge-flash-fast',
-    name: 'Forge Flash',
-    provider: 'Low Latency',
-    contextWindow: '128k tokens',
-    speedNote: 'Rapid UI iteration',
+    id: 'gemini-3.5-flash-lite',
+    name: 'Gemini 3.5 Flash Lite',
+    provider: 'gemini',
+    providerLabel: 'Google Gemini',
+    description: 'Ultra-low latency edits and small component tasks',
+    contextWindow: '1M tokens',
+    envVarName: 'GEMINI_API_KEY',
+    configured: true,
   },
   {
-    id: 'forge-coder-32b',
-    name: 'Forge Coder 32B',
-    provider: 'Code Specialist',
-    contextWindow: '128k tokens',
-    speedNote: 'TypeScript & React',
+    id: 'gpt-4.1',
+    name: 'GPT-4.1',
+    provider: 'openai',
+    providerLabel: 'OpenAI',
+    description: 'Flagship multi-file code generation & refactoring',
+    contextWindow: '1M tokens',
+    envVarName: 'OPENAI_API_KEY',
+    configured: false,
+  },
+  {
+    id: 'gpt-4.1-mini',
+    name: 'GPT-4.1 Mini',
+    provider: 'openai',
+    providerLabel: 'OpenAI',
+    description: 'Rapid component edits & Tailwind styling',
+    contextWindow: '1M tokens',
+    envVarName: 'OPENAI_API_KEY',
+    configured: false,
+  },
+  {
+    id: 'claude-sonnet-4-20250514',
+    name: 'Claude Sonnet 4',
+    provider: 'anthropic',
+    providerLabel: 'Anthropic',
+    description: 'Structured frontend architecture & clean TypeScript',
+    contextWindow: '200k tokens',
+    envVarName: 'ANTHROPIC_API_KEY',
+    configured: false,
+  },
+  {
+    id: 'claude-3-7-sonnet-latest',
+    name: 'Claude 3.7 Sonnet',
+    provider: 'anthropic',
+    providerLabel: 'Anthropic',
+    description: 'Detailed reasoning & incremental diff editing',
+    contextWindow: '200k tokens',
+    envVarName: 'ANTHROPIC_API_KEY',
+    configured: false,
   },
 ];
 
@@ -67,6 +99,7 @@ export const INITIAL_PROJECTS: Project[] = [
     branch: 'main',
     repoName: 'northstar/ledgerflow-treasury',
     previewVariant: 'ledger',
+    folders: ['src', 'src/components', 'supabase/migrations'],
     files: [
       {
         id: 'f_app',
@@ -85,7 +118,7 @@ export function App() {
 
   return (
     <main className="min-h-screen bg-zinc-950 text-zinc-100 p-8">
-      <header className="flex items-center justify-between border-b border-zinc-800 pb-6 mb-8">
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800 pb-6 mb-8">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">LedgerFlow Treasury</h1>
           <p className="text-sm text-zinc-400 mt-1">Operating accounts & settlement approvals</p>
@@ -118,7 +151,7 @@ export function App() {
         path: 'src/components/CashflowSummary.tsx',
         folder: 'src/components',
         language: 'tsx',
-        modified: true,
+        modified: false,
         updatedAt: '14m ago',
         content: `interface CashflowSummaryProps {
   currency: 'USD' | 'EUR' | 'GBP';
@@ -133,7 +166,7 @@ const BALANCES = {
 export function CashflowSummary({ currency }: CashflowSummaryProps) {
   const data = BALANCES[currency];
   return (
-    <section className="grid grid-cols-3 gap-4 mb-8">
+    <section className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
       <div className="p-5 rounded-xl bg-zinc-900/70 border border-zinc-800">
         <span className="text-xs text-zinc-400">Operating Liquidity</span>
         <p className="text-2xl font-semibold mt-2 tabular-nums">{data.operating}</p>
@@ -251,13 +284,14 @@ CREATE TABLE wire_transfers (
       {
         id: 'm_02',
         role: 'assistant',
-        modelId: 'forge-sonnet-4',
+        modelId: 'gemini-4-hydrogen',
         content:
           'Scaffolded the treasury layout in `src/App.tsx`, created `CashflowSummary.tsx` with tabular currency balances for USD, EUR, and GBP, and added the initial Postgres migration for `treasury_accounts` and `wire_transfers`.',
         timestamp: '10:14 AM',
         changedFiles: ['src/App.tsx', 'src/components/CashflowSummary.tsx', 'supabase/migrations/001_treasury.sql'],
       },
     ],
+    versions: [],
   },
   {
     id: 'proj_kinetix',
@@ -272,6 +306,7 @@ CREATE TABLE wire_transfers (
     branch: 'feat/spec-comparator',
     repoName: 'northstar/kinetix-storefront',
     previewVariant: 'commerce',
+    folders: ['src', 'src/app', 'src/components'],
     files: [
       {
         id: 'k_app',
@@ -281,14 +316,49 @@ CREATE TABLE wire_transfers (
         language: 'tsx',
         modified: false,
         updatedAt: '3h ago',
-        content: `export default function StorefrontPage() {
+        content: `import { useState } from 'react';
+import { HARDWARE_SPECS } from '../components/SpecMatrix';
+
+export default function StorefrontPage() {
+  const [edition, setEdition] = useState<'Standard' | 'Studio'>('Standard');
+
   return (
     <main className="bg-zinc-950 text-zinc-100 min-h-screen px-8 py-12">
-      <div className="max-w-5xl mx-auto">
-        <h1 className="text-3xl font-semibold tracking-tight">Kinetix Field Unit M1</h1>
-        <p className="text-zinc-400 mt-2 max-w-xl">
-          Machined aluminum desktop DAC and local inference interface with dual rotary encoders.
-        </p>
+      <div className="max-w-4xl mx-auto space-y-8">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800 pb-6">
+          <div>
+            <h1 className="text-3xl font-semibold tracking-tight">Kinetix Field Unit M1</h1>
+            <p className="text-zinc-400 mt-2 max-w-xl text-sm">
+              Machined aluminum desktop DAC and local inference interface with dual rotary encoders.
+            </p>
+          </div>
+          <div className="flex gap-2">
+            {(['Standard', 'Studio'] as const).map((tier) => (
+              <button
+                key={tier}
+                onClick={() => setEdition(tier)}
+                className={\`px-3 py-1.5 text-xs font-medium rounded-md border \${
+                  edition === tier
+                    ? 'bg-blue-600/20 border-blue-500 text-blue-200'
+                    : 'border-zinc-800 text-zinc-400'
+                }\`}
+              >
+                {tier}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="text-2xl font-bold tabular-nums">
+          {edition === 'Standard' ? '$649.00' : '$899.00'}
+        </div>
+        <div className="divide-y divide-zinc-800 border border-zinc-800 rounded-xl bg-zinc-900/50">
+          {HARDWARE_SPECS.map((spec) => (
+            <div key={spec.label} className="px-4 py-3 flex justify-between text-sm">
+              <span className="text-zinc-400">{spec.label}</span>
+              <span className="text-zinc-100 font-medium">{spec.value}</span>
+            </div>
+          ))}
+        </div>
       </div>
     </main>
   );
@@ -319,13 +389,14 @@ CREATE TABLE wire_transfers (
       {
         id: 'km_02',
         role: 'assistant',
-        modelId: 'forge-pro-reasoner',
+        modelId: 'gemini-4-hydrogen',
         content:
           'Generated `src/app/page.tsx` and `src/components/SpecMatrix.tsx` with clean hardware specification tables and dark obsidian surfaces.',
         timestamp: 'Yesterday',
         changedFiles: ['src/app/page.tsx', 'src/components/SpecMatrix.tsx'],
       },
     ],
+    versions: [],
   },
   {
     id: 'proj_prism',
@@ -340,6 +411,7 @@ CREATE TABLE wire_transfers (
     branch: 'main',
     repoName: 'northstar/prism-console',
     previewVariant: 'telemetry',
+    folders: ['src'],
     files: [
       {
         id: 'p_app',
@@ -349,21 +421,32 @@ CREATE TABLE wire_transfers (
         language: 'tsx',
         modified: false,
         updatedAt: '1d ago',
-        content: `export function Dashboard() {
+        content: `import { useState } from 'react';
+
+export function Dashboard() {
+  const [query, setQuery] = useState('');
   const endpoints = [
     { route: 'POST /v1/embeddings', p95: '42 ms', errorRate: '0.02%' },
     { route: 'GET /v1/workspaces', p95: '18 ms', errorRate: '0.00%' },
     { route: 'POST /v1/deployments', p95: '194 ms', errorRate: '0.08%' },
-  ];
+  ].filter((ep) => ep.route.toLowerCase().includes(query.toLowerCase()));
 
   return (
-    <section className="p-6 bg-zinc-950 text-zinc-100">
-      <h2 className="text-lg font-semibold mb-4">Service Latency (p95)</h2>
-      <ul className="space-y-2 font-mono text-xs">
+    <section className="min-h-screen p-8 bg-zinc-950 text-zinc-100 space-y-6">
+      <div className="flex items-center justify-between gap-4 border-b border-zinc-800 pb-4">
+        <h2 className="text-xl font-semibold">Service Latency (p95)</h2>
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Filter endpoint..."
+          className="px-3 py-1.5 text-xs rounded-md bg-zinc-900 border border-zinc-800 text-zinc-100"
+        />
+      </div>
+      <ul className="divide-y divide-zinc-800 border border-zinc-800 rounded-xl bg-zinc-900/50 font-mono text-xs">
         {endpoints.map((ep) => (
-          <li key={ep.route} className="flex justify-between border-b border-zinc-800 pb-2">
+          <li key={ep.route} className="flex justify-between px-4 py-3">
             <span>{ep.route}</span>
-            <span>{ep.p95} · {ep.errorRate}</span>
+            <span className="text-zinc-400">{ep.p95} · {ep.errorRate}</span>
           </li>
         ))}
       </ul>
@@ -382,12 +465,13 @@ CREATE TABLE wire_transfers (
       {
         id: 'pm_02',
         role: 'assistant',
-        modelId: 'forge-flash-fast',
+        modelId: 'gemini-3.5-flash-lite',
         content: 'Created `src/Dashboard.tsx` with tabular latency columns and endpoint breakdown.',
         timestamp: '2 days ago',
         changedFiles: ['src/Dashboard.tsx'],
       },
     ],
+    versions: [],
   },
 ];
 
@@ -846,14 +930,14 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'Do I own the generated source code and database migrations?',
-    a: 'Yes. Every project uses standard React, TypeScript, Tailwind CSS, and PostgreSQL SQL files. You can inspect every line in the right-hand editor and sync directly with your GitHub repository.',
+    a: 'Yes. Every project uses standard React, TypeScript, Tailwind CSS, and PostgreSQL SQL files. You can inspect every line in the Monaco editor and sync directly with your GitHub repository.',
   },
   {
-    q: 'What is included in this frontend preview release?',
-    a: 'This build delivers the complete interactive ProjectForge AI interface—landing experience, authentication flows, project dashboard, three-panel AI builder, database schema/SQL studio, GitHub sync console, and deployment logs—ready to wire into live backend providers.',
+    q: 'How do AI models and previews work?',
+    a: 'Selected AI providers connect through secure server-side API endpoints without exposing API keys in the browser. React workspace files are bundled safely in isolation and rendered in a sandboxed preview frame.',
   },
   {
     q: 'Can I switch AI models mid-project?',
-    a: 'Yes. Use the model selector in the workspace toolbar or prompt composer to switch between fast UI iteration models and deep-reasoning models for schema or refactoring tasks.',
+    a: 'Yes. Use the model selector in the workspace toolbar or prompt composer to switch between Gemini, OpenAI, and Anthropic models configured on the server.',
   },
 ];

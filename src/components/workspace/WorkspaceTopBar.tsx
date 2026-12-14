@@ -4,22 +4,25 @@ import {
   Database,
   Eye,
   FolderGit2,
+  History,
   Rocket,
   Save,
 } from 'lucide-react';
-import { AI_MODELS } from '../../data/mockData';
-import type { AIModelId, Project } from '../../types';
+import type { AIModelId, AIModelOption, Project } from '../../types';
 
 interface WorkspaceTopBarProps {
   project: Project;
   projects: Project[];
+  models: AIModelOption[];
   selectedModel: AIModelId;
   hasUnsavedChanges: boolean;
   showPreview: boolean;
+  versionCount: number;
   onBackToDashboard: () => void;
   onSwitchProject: (projectId: string) => void;
   onSaveProject: () => void;
   onSelectModel: (modelId: AIModelId) => void;
+  onOpenHistory: () => void;
   onOpenGitHub: () => void;
   onOpenDatabase: () => void;
   onTogglePreview: () => void;
@@ -29,13 +32,16 @@ interface WorkspaceTopBarProps {
 export function WorkspaceTopBar({
   project,
   projects,
+  models,
   selectedModel,
   hasUnsavedChanges,
   showPreview,
+  versionCount,
   onBackToDashboard,
   onSwitchProject,
   onSaveProject,
   onSelectModel,
+  onOpenHistory,
   onOpenGitHub,
   onOpenDatabase,
   onTogglePreview,
@@ -96,14 +102,23 @@ export function WorkspaceTopBar({
           aria-label="Active AI model"
           value={selectedModel}
           onChange={(e) => onSelectModel(e.target.value as AIModelId)}
-          className="bg-[#111114] border border-zinc-800 text-zinc-200 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-violet-500"
+          className="bg-[#111114] border border-zinc-800 text-zinc-200 text-xs rounded-lg px-2.5 py-1.5 max-w-[180px] focus:outline-none focus:border-violet-500"
         >
-          {AI_MODELS.map((m) => (
+          {models.map((m) => (
             <option key={m.id} value={m.id}>
-              {m.name}
+              {m.name} {m.configured ? '' : '(No Key)'}
             </option>
           ))}
         </select>
+
+        <button
+          type="button"
+          onClick={onOpenHistory}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-300 bg-[#111114] border border-zinc-800 hover:border-zinc-700 hover:text-zinc-100 rounded-lg transition-colors whitespace-nowrap shrink-0"
+        >
+          <History className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+          <span className="tabular-nums">History ({versionCount})</span>
+        </button>
 
         <button
           type="button"

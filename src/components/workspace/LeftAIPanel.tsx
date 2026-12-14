@@ -1,43 +1,90 @@
-import { useRef, useState, type FormEvent } from 'react';
-import { FileCode, Loader2, Paperclip, Send, X } from 'lucide-react';
-import { AI_MODELS } from '../../data/mockData';
-import type { AIModelId, ChatAttachment, ChatMessage } from '../../types';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  FileCode,
+  Info,
+  Loader2,
+  Paperclip,
+  RotateCcw,
+  Send,
+  Square,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type { AIModelId, AIModelOption, ChatAttachment, ChatMessage } from '../../types';
 
 interface LeftAIPanelProps {
   messages: ChatMessage[];
+  models: AIModelOption[];
   selectedModel: AIModelId;
-  isGenerating: boolean;
+  aiMode: 'edit' | 'scaffold';
+  isStreaming: boolean;
   onSelectModel: (modelId: AIModelId) => void;
+  onChangeAiMode: (mode: 'edit' | 'scaffold') => void;
   onSendPrompt: (prompt: string, attachments: ChatAttachment[]) => void;
+  onStopGeneration: () => void;
+  onRegenerateMessage: (messageId: string) => void;
+  onClearConversation: () => void;
+  onApplyChanges: (messageId: string) => void;
+  onRejectChanges: (messageId: string) => void;
 }
 
 const PROMPT_SUGGESTIONS = [
-  'Update the header copy to highlight audit trails',
-  'Add an export CSV action to the data table',
-  'Review Postgres schema constraints for this view',
+  'Build a modern SaaS landing page with pricing, authentication and dashboard.',
+  'Change the navbar to a transparent glass effect.',
+  'Add a CSV export button and summary metric row to the main view.',
 ];
 
 export function LeftAIPanel({
   messages,
+  models,
   selectedModel,
-  isGenerating,
+  aiMode,
+  isStreaming,
   onSelectModel,
+  onChangeAiMode,
   onSendPrompt,
+  onStopGeneration,
+  onRegenerateMessage,
+  onClearConversation,
+  onApplyChanges,
+  onRejectChanges,
 }: LeftAIPanelProps) {
   const [input, setInput] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [expandedOpsId, setExpandedOpsId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const scrollEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length, isStreaming]);
+
+  const activeModelOption = models.find((m) => m.id === selectedModel) ?? models[0];
+  const isModelConfigured = activeModelOption ? activeModelOption.configured : true;
+
+  const groupedModels = {
+    gemini: models.filter((m) => m.provider === 'gemini'),
+    openai: models.filter((m) => m.provider === 'openai'),
+    anthropic: models.filter((m) => m.provider === 'anthropic'),
+  };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!input.trim() || isGenerating) return;
+    if (!input.trim() || isStreaming) return;
     onSendPrompt(input.trim(), attachments);
     setInput('');
     setAttachments([]);
   };
 
-  const handleAddSampleAttachment = () => {
-    fileInputRef.current?.click();
+  const handleCopyMessage = (msg: ChatMessage) => {
+    navigator.clipboard?.writeText(msg.content);
+    setCopiedId(msg.id);
+    window.setTimeout(() => setCopiedId(null), 1500);
   };
 
   const handleFileChange = (files: FileList | null) => {
@@ -56,74 +103,302 @@ export function LeftAIPanel({
       aria-label="AI conversation panel"
       className="flex flex-col h-full bg-[#0C0C0F] border-r border-zinc-800/80 min-h-0"
     >
-      <div className="px-4 py-3 border-b border-zinc-800/80 flex items-center justify-between gap-2 shrink-0">
-        <span className="text-xs font-medium text-zinc-200">AI Architect</span>
-        <span className="text-[11px] text-zinc-500">Frontend sandbox preview</span>
-      </div>
-
-      {/* Conversation History */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {messages.map((msg) => (
-          <div
-            key={msg.id}
-            className={`rounded-lg p-3.5 text-sm leading-relaxed border ${
-              msg.role === 'user'
-                ? 'bg-[#16161B] border-zinc-800 text-zinc-100 ml-4'
-                : 'bg-[#111114] border-zinc-800/80 text-zinc-300'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500 mb-1.5">
-              <span className="font-medium text-zinc-400">
-                {msg.role === 'user'
-                  ? 'You'
-                  : AI_MODELS.find((m) => m.id === msg.modelId)?.name ?? 'ProjectForge AI'}
-              </span>
-              <span>{msg.timestamp}</span>
-            </div>
-
-            <p className="whitespace-pre-wrap text-[13px]">{msg.content}</p>
-
-            {msg.attachments && msg.attachments.length > 0 && (
-              <div className="mt-2.5 flex flex-wrap gap-2">
-                {msg.attachments.map((att) => (
-                  <span
-                    key={att.id}
-                    className="text-[11px] font-mono text-zinc-400 bg-[#09090B] border border-zinc-800 rounded px-2 py-0.5"
-                  >
-                    {att.name} ({att.sizeLabel})
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {msg.changedFiles && msg.changedFiles.length > 0 && (
-              <div className="mt-3 pt-2.5 border-t border-zinc-800/80 space-y-1">
-                <span className="block text-[11px] text-zinc-500">Modified files</span>
-                {msg.changedFiles.map((file) => (
-                  <div
-                    key={file}
-                    className="flex items-center gap-1.5 text-[11px] font-mono text-violet-300"
-                  >
-                    <FileCode className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{file}</span>
-                  </div>
-                ))}
-              </div>
-            )}
+      {/* Header with Clear Confirmation */}
+      <div className="px-4 py-2.5 border-b border-zinc-800/80 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-xs font-medium text-zinc-200 whitespace-nowrap">AI Architect</span>
+          <div className="flex items-center p-0.5 rounded-md bg-[#09090B] border border-zinc-800">
+            <button
+              type="button"
+              onClick={() => onChangeAiMode('edit')}
+              className={`px-2 py-0.5 text-[11px] font-medium rounded transition-colors ${
+                aiMode === 'edit' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeAiMode('scaffold')}
+              className={`px-2 py-0.5 text-[11px] font-medium rounded transition-colors ${
+                aiMode === 'scaffold' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Scaffold
+            </button>
           </div>
-        ))}
+        </div>
 
-        {isGenerating && (
-          <div className="rounded-lg p-3.5 bg-[#111114] border border-zinc-800/80 flex items-center gap-2.5 text-xs text-zinc-400">
-            <Loader2 className="w-4 h-4 text-violet-400 animate-spin shrink-0" aria-hidden="true" />
-            <span>Synthesizing workspace preview...</span>
+        {messages.length > 0 && !isStreaming && (
+          <div>
+            {confirmClear ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClearConversation();
+                    setConfirmClear(false);
+                  }}
+                  className="text-[11px] font-medium text-rose-400 hover:text-rose-300 px-1.5 py-0.5 rounded bg-rose-500/10 border border-rose-500/30"
+                >
+                  Confirm
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(false)}
+                  className="text-[11px] text-zinc-400 hover:text-zinc-200 px-1 py-0.5"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmClear(true)}
+                aria-label="Clear conversation"
+                title="Clear conversation"
+                className="p-1.5 text-zinc-500 hover:text-zinc-200 rounded transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         )}
       </div>
 
+      {/* Missing Provider Credentials Warning Banner */}
+      {!isModelConfigured && activeModelOption && (
+        <div className="mx-3 mt-3 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex items-start gap-2 shrink-0">
+          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+          <div>
+            <p className="font-medium">{activeModelOption.providerLabel} credentials not configured</p>
+            <p className="text-[11px] text-amber-200/80 mt-0.5">
+              Set <span className="font-mono">{activeModelOption.envVarName}</span> on the server
+              environment or switch to a configured Gemini model.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Conversation History */}
+      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {messages.length === 0 ? (
+          <div className="p-6 rounded-xl bg-[#111114] border border-zinc-800/80 text-center space-y-2 mt-4">
+            <p className="text-xs font-medium text-zinc-200">Start building with ProjectForge AI</p>
+            <p className="text-[11px] text-zinc-500 leading-relaxed">
+              Use <span className="text-zinc-300">Scaffold</span> mode to generate multi-file
+              projects, or <span className="text-zinc-300">Edit</span> mode to modify existing files
+              with reviewable diffs.
+            </p>
+          </div>
+        ) : (
+          messages.map((msg) => (
+            <div
+              key={msg.id}
+              className={`rounded-lg p-3.5 text-sm leading-relaxed border ${
+                msg.role === 'user'
+                  ? 'bg-[#16161B] border-zinc-800 text-zinc-100 ml-4'
+                  : 'bg-[#111114] border-zinc-800/80 text-zinc-300'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500 mb-1.5">
+                <span className="font-medium text-zinc-400 truncate">
+                  {msg.role === 'user'
+                    ? 'You'
+                    : models.find((m) => m.id === msg.modelId)?.name ?? 'ProjectForge AI'}
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span>{msg.timestamp}</span>
+                  {msg.role === 'assistant' && !msg.isStreaming && msg.content && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyMessage(msg)}
+                        aria-label="Copy response"
+                        title="Copy response"
+                        className="p-1 text-zinc-500 hover:text-zinc-200 rounded"
+                      >
+                        {copiedId === msg.id ? (
+                          <Check className="w-3 h-3 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                      </button>
+                      {!isStreaming && (
+                        <button
+                          type="button"
+                          onClick={() => onRegenerateMessage(msg.id)}
+                          aria-label="Regenerate response"
+                          title="Regenerate response"
+                          className="p-1 text-zinc-500 hover:text-zinc-200 rounded"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {msg.error ? (
+                <div className="p-2.5 rounded-md bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 space-y-1">
+                  <div className="flex items-center gap-1.5 font-medium text-rose-300">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{msg.errorCode === 'MISSING_API_KEY' ? 'API Configuration Required' : 'Generation Error'}</span>
+                  </div>
+                  <p>{msg.error}</p>
+                  {msg.envVarHint && (
+                    <p className="text-[11px] text-rose-300/80">
+                      Configure <span className="font-mono">{msg.envVarHint}</span> in server secrets or select another configured provider.
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div className="whitespace-pre-wrap text-[13px]">
+                  {msg.content || (msg.isStreaming ? 'Thinking...' : '')}
+                  {msg.isStreaming && (
+                    <span className="inline-flex items-center gap-1.5 ml-2 text-xs text-violet-400">
+                      <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {msg.attachments && msg.attachments.length > 0 && (
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {msg.attachments.map((att) => (
+                    <span
+                      key={att.id}
+                      className="text-[11px] font-mono text-zinc-400 bg-[#09090B] border border-zinc-800 rounded px-2 py-0.5"
+                    >
+                      {att.name} ({att.sizeLabel})
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {/* Pending or Applied AI Change Set */}
+              {msg.pendingChanges && (
+                <div className="mt-3 p-3 rounded-lg bg-[#09090B] border border-zinc-800/90 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-zinc-200">
+                      Proposed Changes ({msg.pendingChanges.operations.length})
+                    </span>
+                    <span
+                      className={`text-[11px] font-medium ${
+                        msg.pendingChanges.status === 'applied'
+                          ? 'text-emerald-400'
+                          : msg.pendingChanges.status === 'rejected'
+                            ? 'text-zinc-500'
+                            : 'text-violet-400'
+                      }`}
+                    >
+                      {msg.pendingChanges.status === 'applied'
+                        ? 'Applied'
+                        : msg.pendingChanges.status === 'rejected'
+                          ? 'Rejected'
+                          : 'Awaiting Review'}
+                    </span>
+                  </div>
+
+                  <p className="text-[11px] text-zinc-400">{msg.pendingChanges.summary}</p>
+
+                  <ul className="space-y-1">
+                    {msg.pendingChanges.operations.map((op) => (
+                      <li
+                        key={op.path}
+                        className="flex items-center justify-between gap-2 text-[11px] font-mono text-zinc-300 py-1 px-2 rounded bg-[#111114] border border-zinc-800/70"
+                      >
+                        <span className="inline-flex items-center gap-1.5 min-w-0">
+                          <FileCode className="w-3 h-3 text-blue-400 shrink-0" aria-hidden="true" />
+                          <span className="truncate">{op.path}</span>
+                        </span>
+                        <span
+                          className={`text-[10px] shrink-0 ${
+                            op.action === 'delete' ? 'text-rose-400' : 'text-violet-300'
+                          }`}
+                        >
+                          {op.action === 'delete' ? 'DEL' : 'UPD'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedOpsId(expandedOpsId === msg.id ? null : msg.id)
+                    }
+                    className="text-[11px] text-zinc-400 hover:text-zinc-200 underline underline-offset-2"
+                  >
+                    {expandedOpsId === msg.id ? 'Hide code diff preview' : 'Inspect proposed code'}
+                  </button>
+
+                  {expandedOpsId === msg.id && (
+                    <div className="space-y-2 max-h-48 overflow-y-auto">
+                      {msg.pendingChanges.operations.map((op) => (
+                        <div key={op.path} className="rounded border border-zinc-800 overflow-hidden">
+                          <div className="px-2 py-1 bg-[#111114] font-mono text-[10px] text-zinc-400">
+                            {op.path}
+                          </div>
+                          <pre className="p-2 text-[10px] font-mono text-zinc-300 overflow-x-auto max-h-32">
+                            <code>{op.action === 'delete' ? '// File will be deleted' : op.content}</code>
+                          </pre>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {msg.pendingChanges.status === 'pending' && (
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onApplyChanges(msg.id)}
+                        className="flex-1 py-1.5 px-3 text-xs font-medium text-white rounded-md bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 transition-all"
+                      >
+                        Apply Changes
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRejectChanges(msg.id)}
+                        className="py-1.5 px-3 text-xs font-medium text-zinc-300 rounded-md border border-zinc-800 hover:bg-zinc-900 transition-colors"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {!msg.pendingChanges && msg.changedFiles && msg.changedFiles.length > 0 && (
+                <div className="mt-3 pt-2.5 border-t border-zinc-800/80 space-y-1">
+                  <span className="block text-[11px] text-zinc-500">Modified files</span>
+                  {msg.changedFiles.map((file) => (
+                    <div
+                      key={file}
+                      className="flex items-center gap-1.5 text-[11px] font-mono text-violet-300"
+                    >
+                      <FileCode className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{file}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))
+        )}
+        <div ref={scrollEndRef} />
+      </div>
+
       {/* Prompt Suggestions */}
-      <div className="px-4 py-2.5 border-t border-zinc-800/80 space-y-1.5 shrink-0 bg-[#0A0A0D]">
-        <div className="text-[11px] text-zinc-500">Suggested prompts</div>
+      <div className="px-4 py-2 border-t border-zinc-800/80 space-y-1.5 shrink-0 bg-[#0A0A0D]">
+        <div className="flex items-center justify-between text-[11px] text-zinc-500">
+          <span>Prompt examples</span>
+          <span className="inline-flex items-center gap-1">
+            <Info className="w-3 h-3" aria-hidden="true" />
+            <span>{aiMode === 'edit' ? 'Incremental diffs' : 'Multi-file scaffold'}</span>
+          </span>
+        </div>
         <div className="flex flex-wrap gap-1.5">
           {PROMPT_SUGGESTIONS.map((suggestion) => (
             <button
@@ -139,7 +414,10 @@ export function LeftAIPanel({
       </div>
 
       {/* Composer */}
-      <form onSubmit={handleSubmit} className="p-3.5 border-t border-zinc-800/80 bg-[#0C0C0F] space-y-2.5 shrink-0">
+      <form
+        onSubmit={handleSubmit}
+        className="p-3.5 border-t border-zinc-800/80 bg-[#0C0C0F] space-y-2.5 shrink-0"
+      >
         {attachments.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {attachments.map((att) => (
@@ -171,7 +449,11 @@ export function LeftAIPanel({
               handleSubmit(e);
             }
           }}
-          placeholder="Describe a UI change, component, or database table..."
+          placeholder={
+            aiMode === 'edit'
+              ? 'Request targeted edits (e.g., "Change the navbar to a transparent glass effect")...'
+              : 'Describe an app to generate (e.g., "Build a modern SaaS landing page...")...'
+          }
           aria-label="Prompt input"
           className="w-full px-3 py-2.5 text-sm rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-violet-500 resize-none"
         />
@@ -187,7 +469,7 @@ export function LeftAIPanel({
             />
             <button
               type="button"
-              onClick={handleAddSampleAttachment}
+              onClick={() => fileInputRef.current?.click()}
               aria-label="Attach specification or schema file"
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-zinc-400 hover:text-zinc-200 rounded-md border border-zinc-800 hover:bg-zinc-900 transition-colors whitespace-nowrap shrink-0"
             >
@@ -196,27 +478,54 @@ export function LeftAIPanel({
             </button>
 
             <select
-              aria-label="Select model for prompt"
+              aria-label="Select AI model"
               value={selectedModel}
               onChange={(e) => onSelectModel(e.target.value as AIModelId)}
-              className="bg-[#09090B] border border-zinc-800 text-zinc-300 text-xs rounded-md px-2 py-1.5 max-w-[130px] truncate focus:outline-none focus:border-violet-500"
+              className="bg-[#09090B] border border-zinc-800 text-zinc-300 text-xs rounded-md px-2 py-1.5 max-w-[148px] truncate focus:outline-none focus:border-violet-500"
             >
-              {AI_MODELS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
+              <optgroup label="Google Gemini">
+                {groupedModels.gemini.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} {m.configured ? '' : '(No Key)'}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="OpenAI">
+                {groupedModels.openai.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} {m.configured ? '' : '(No Key)'}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Anthropic">
+                {groupedModels.anthropic.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} {m.configured ? '' : '(No Key)'}
+                  </option>
+                ))}
+              </optgroup>
             </select>
           </div>
 
-          <button
-            type="submit"
-            disabled={!input.trim() || isGenerating}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 disabled:opacity-40 disabled:pointer-events-none transition-all whitespace-nowrap shrink-0"
-          >
-            <span>Send</span>
-            <Send className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
+          {isStreaming ? (
+            <button
+              type="button"
+              onClick={onStopGeneration}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-rose-200 rounded-lg bg-rose-500/20 border border-rose-500/40 hover:bg-rose-500/30 transition-all whitespace-nowrap shrink-0"
+            >
+              <Square className="w-3 h-3 fill-current" aria-hidden="true" />
+              <span>Stop</span>
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!input.trim()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 disabled:opacity-40 disabled:pointer-events-none transition-all whitespace-nowrap shrink-0"
+            >
+              <span>Send</span>
+              <Send className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
         </div>
       </form>
     </section>
