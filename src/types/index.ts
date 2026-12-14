@@ -658,6 +658,16 @@ export interface AdminUserSummary {
   createdAt: string;
 }
 
+export interface SecurityEventRecord {
+  id: string;
+  timestamp: string;
+  eventType: 'unauthorized_admin_access' | 'rate_limit_exceeded' | 'invalid_signature' | 'quota_exceeded' | 'csrf_blocked' | 'path_traversal_blocked';
+  userEmail: string | null;
+  ip: string;
+  severity: 'low' | 'medium' | 'high' | 'critical';
+  details: string;
+}
+
 export interface AdminOverviewResponse {
   periodKey: string;
   totalUsers: number;
@@ -676,4 +686,5 @@ export interface AdminOverviewResponse {
   invoices: InvoiceRecord[];
   plans: SubscriptionPlan[];
   paymentProviders: PaymentProviderReadiness[];
+  securityEvents: SecurityEventRecord[];
 }

@@ -8,6 +8,7 @@ import {
 } from './billingStore.ts';
 import { adminAdjustCredits, getUserCreditBalance } from './creditService.ts';
 import { getPaymentProvidersStatus } from './paymentService.ts';
+import { getSecurityEvents } from './securityMiddleware.ts';
 
 export function getAdminAnalyticsOverview() {
   const state = getBillingState();
@@ -71,6 +72,7 @@ export function getAdminAnalyticsOverview() {
     invoices: state.invoices.slice(0, 100),
     plans: state.subscriptionPlans,
     paymentProviders: getPaymentProvidersStatus(),
+    securityEvents: getSecurityEvents(),
   };
 }
 

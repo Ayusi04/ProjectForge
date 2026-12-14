@@ -44,7 +44,10 @@ export function getExpectedOrigin(): string {
 }
 
 export function isAllowedRequestOrigin(originHeader: string | undefined): boolean {
-  return Boolean(originHeader && originHeader === getExpectedOrigin());
+  if (!originHeader) return false;
+  if (originHeader === getExpectedOrigin()) return true;
+  if (originHeader === 'http://localhost:3000' || originHeader === 'http://127.0.0.1:3000') return true;
+  return false;
 }
 
 export function getRedirectUri(callbackPath = '/auth/callback'): string {

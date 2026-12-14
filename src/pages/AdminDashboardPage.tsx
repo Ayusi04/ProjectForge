@@ -43,9 +43,9 @@ export function AdminDashboardPage({
   const [users, setUsers] = useState<AdminUserSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [accessDenied, setAccessDenied] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'overview' | 'plans' | 'users' | 'payments'>(
-    'overview'
-  );
+  const [activeTab, setActiveTab] = useState<
+    'overview' | 'plans' | 'users' | 'payments' | 'securityEvents'
+  >('overview');
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [userSearch, setUserSearch] = useState('');
 
@@ -281,6 +281,11 @@ export function AdminDashboardPage({
             { id: 'plans', label: 'Plan Limits Editor', icon: Sliders },
             { id: 'users', label: `Users & RBAC (${users.length})`, icon: Users },
             { id: 'payments', label: `Payments & Refunds (${overview.payments.length})`, icon: CreditCard },
+            {
+              id: 'securityEvents',
+              label: `Security & Monitoring (${overview.securityEvents?.length ?? 0})`,
+              icon: ShieldAlert,
+            },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -288,7 +293,7 @@ export function AdminDashboardPage({
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => setActiveTab(tab.id as 'overview' | 'plans' | 'users' | 'payments' | 'securityEvents')}
               className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors ${
                 activeTab === tab.id
                   ? 'bg-zinc-800 text-zinc-50'
@@ -691,6 +696,59 @@ export function AdminDashboardPage({
                           <span className="text-zinc-500 text-[11px]">—</span>
                         )}
                       </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 5: Security & Monitoring Events */}
+      {activeTab === 'securityEvents' && (
+        <div className="rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden">
+          {!overview.securityEvents || overview.securityEvents.length === 0 ? (
+            <div className="p-8 text-center text-xs text-zinc-500">
+              No security audit events or rate limit warnings logged yet.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead>
+                  <tr className="border-b border-zinc-800/80 bg-[#0C0C0F] text-zinc-400">
+                    <th className="py-3 px-4">Timestamp</th>
+                    <th className="py-3 px-4">Event Type</th>
+                    <th className="py-3 px-4">Severity</th>
+                    <th className="py-3 px-4">IP / User</th>
+                    <th className="py-3 px-4">Details</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-800/60 text-zinc-300">
+                  {overview.securityEvents.map((evt) => (
+                    <tr key={evt.id}>
+                      <td className="py-3 px-4 font-mono text-[11px] text-zinc-400">
+                        {new Date(evt.timestamp).toLocaleString()}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-zinc-200">{evt.eventType}</td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-medium uppercase ${
+                            evt.severity === 'critical' || evt.severity === 'high'
+                              ? 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                              : evt.severity === 'medium'
+                                ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                                : 'bg-zinc-800 text-zinc-300'
+                          }`}
+                        >
+                          {evt.severity}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 font-mono text-[11px]">
+                        <div>{evt.ip}</div>
+                        <div className="text-zinc-500">{evt.userEmail || 'Unauthenticated'}</div>
+                      </td>
+                      <td className="py-3 px-4 text-zinc-300">{evt.details}</td>
                     </tr>
                   ))}
                 </tbody>

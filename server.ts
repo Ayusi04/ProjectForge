@@ -27,6 +27,7 @@ import {
   consumeOAuthState,
   createOAuthState,
   deleteSessionToken,
+  getExpectedOrigin,
   getRedirectUri,
   getSessionEntry,
   getSessionToken,
@@ -871,11 +872,25 @@ async function startServer() {
   }
 
   function requireAllowedOrigin(req: express.Request, res: express.Response): boolean {
-    if (!isAllowedRequestOrigin(req.headers.origin)) {
+    const origin = req.headers.origin;
+    if (!origin) {
+      if (process.env['NODE_ENV'] !== 'production') return true;
       res.status(403).json({ error: 'Forbidden origin' });
       return false;
     }
-    return true;
+    const expected = getExpectedOrigin();
+    const dynamicHost = `${req.protocol}://${req.headers.host}`;
+    if (
+      origin === expected ||
+      origin === dynamicHost ||
+      origin === 'http://localhost:3000' ||
+      origin === 'http://127.0.0.1:3000'
+    ) {
+      return true;
+    }
+    console.log('ORIGIN REJECTED:', origin, 'expected:', expected, 'dynamicHost:', dynamicHost);
+    res.status(403).json({ error: 'Forbidden origin' });
+    return false;
   }
 
   app.get('/api/github/auth/status', (req, res) => {
