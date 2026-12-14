@@ -165,7 +165,7 @@ export function RightCodePanel({
               {isCollapsed ? (
                 <Folder className="w-3.5 h-3.5 text-zinc-500 shrink-0" aria-hidden="true" />
               ) : (
-                <FolderOpen className="w-3.5 h-3.5 text-violet-400/80 shrink-0" aria-hidden="true" />
+                <FolderOpen className="w-3.5 h-3.5 text-red-400/90 shrink-0" aria-hidden="true" />
               )}
               <span className="font-mono text-[11px] truncate">{node.name}</span>
             </button>
@@ -192,7 +192,7 @@ export function RightCodePanel({
               autoFocus
               value={renameValue}
               onChange={(e) => setRenameValue(e.target.value)}
-              className="flex-1 min-w-0 px-2 py-0.5 text-[11px] font-mono rounded bg-[#09090B] border border-violet-500 text-zinc-100 focus:outline-none"
+              className="flex-1 min-w-0 px-2 py-0.5 text-[11px] font-mono rounded bg-[#080808] border border-red-500/60 text-zinc-100 focus:outline-none focus:ring-1 focus:ring-red-500"
             />
             <button type="submit" aria-label="Confirm rename" className="p-0.5 text-emerald-400">
               <Check className="w-3 h-3" />
@@ -215,8 +215,8 @@ export function RightCodePanel({
           style={{ paddingLeft: `${depth * 12 + 12}px` }}
           className={`group flex items-center justify-between gap-1 pr-2 py-1 rounded transition-colors ${
             isActive
-              ? 'bg-zinc-800/90 text-zinc-100'
-              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60'
+              ? 'bg-red-950/40 text-red-100 border-l-2 border-red-500 pl-2'
+              : 'text-zinc-400 hover:text-zinc-200 hover:bg-[#171313]'
           }`}
         >
           <button
@@ -224,7 +224,7 @@ export function RightCodePanel({
             onClick={() => handleOpenFile(file.path)}
             className="flex-1 flex items-center gap-1.5 min-w-0 text-left"
           >
-            <FileCode className="w-3.5 h-3.5 text-blue-400/80 shrink-0" aria-hidden="true" />
+            <FileCode className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-red-400' : 'text-zinc-500 group-hover:text-zinc-300'}`} aria-hidden="true" />
             <span className="font-mono text-[11px] truncate">{file.name}</span>
           </button>
 
@@ -267,11 +267,11 @@ export function RightCodePanel({
   return (
     <section
       aria-label="Code explorer and Monaco editor"
-      className="flex flex-col h-full bg-[#0C0C0F] border-l border-zinc-800/80 min-h-0"
+      className="flex flex-col h-full bg-[#101010] border-l border-[rgba(255,50,50,0.15)] min-h-0"
     >
       {/* File Explorer */}
-      <div className="border-b border-zinc-800/80 max-h-56 overflow-y-auto shrink-0">
-        <div className="px-3.5 py-2 border-b border-zinc-800/80 flex items-center justify-between text-xs font-medium text-zinc-300">
+      <div className="border-b border-[rgba(255,50,50,0.15)] max-h-56 overflow-y-auto shrink-0">
+        <div className="px-3.5 py-2 border-b border-[rgba(255,50,50,0.12)] bg-[#101010] flex items-center justify-between text-xs font-medium text-zinc-300">
           <span>Explorer ({files.length})</span>
           <div className="flex items-center gap-1">
             <button
@@ -302,18 +302,18 @@ export function RightCodePanel({
         </div>
 
         {createMode && (
-          <form onSubmit={handleCreateSubmit} className="p-2 border-b border-zinc-800/80 bg-[#09090B] flex items-center gap-1.5">
+          <form onSubmit={handleCreateSubmit} className="p-2 border-b border-[rgba(255,50,50,0.15)] bg-[#080808] flex items-center gap-1.5">
             <input
               type="text"
               autoFocus
               value={newPathInput}
               onChange={(e) => setNewPathInput(e.target.value)}
               placeholder={createMode === 'file' ? 'src/components/Card.tsx' : 'src/hooks'}
-              className="flex-1 min-w-0 px-2.5 py-1 text-[11px] font-mono rounded bg-[#111114] border border-violet-500/70 text-zinc-100 focus:outline-none"
+              className="flex-1 min-w-0 px-2.5 py-1 text-[11px] font-mono rounded bg-[#101010] border border-red-500/50 text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:ring-1 focus:ring-red-500"
             />
             <button
               type="submit"
-              className="px-2 py-1 text-[11px] font-medium text-white rounded bg-violet-600 hover:bg-violet-500"
+              className="btn-red-gradient px-2.5 py-1 text-[11px] font-medium text-white rounded shadow-sm"
             >
               Add
             </button>
@@ -333,7 +333,7 @@ export function RightCodePanel({
 
       {/* File Tabs */}
       {openTabs.length > 0 && (
-        <div className="flex items-center bg-[#0A0A0D] border-b border-zinc-800/80 overflow-x-auto shrink-0">
+        <div className="flex items-center bg-[#080808] border-b border-[rgba(255,50,50,0.15)] overflow-x-auto shrink-0 scrollbar-thin">
           {openTabs.map((tabPath) => {
             const tabFile = files.find((f) => f.path === tabPath);
             if (!tabFile) return null;
@@ -341,10 +341,10 @@ export function RightCodePanel({
             return (
               <div
                 key={tabPath}
-                className={`flex items-center gap-1.5 px-3 py-2 text-[11px] font-mono border-r border-zinc-800/70 shrink-0 ${
+                className={`flex items-center gap-1.5 px-3 py-2 text-[11px] font-mono border-r border-[rgba(255,50,50,0.12)] shrink-0 transition-colors ${
                   isActive
-                    ? 'bg-[#111114] text-zinc-100'
-                    : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/50'
+                    ? 'bg-[#171313] text-red-100 border-t-2 border-t-[#FF2020] shadow-[inset_0_1px_10px_rgba(255,32,32,0.1)]'
+                    : 'text-zinc-400 hover:text-zinc-200 hover:bg-[#121214]'
                 }`}
               >
                 <button
@@ -364,7 +364,7 @@ export function RightCodePanel({
                   type="button"
                   onClick={() => handleCloseTab(tabPath)}
                   aria-label={`Close ${tabFile.name}`}
-                  className="text-zinc-500 hover:text-zinc-200 ml-0.5"
+                  className="text-zinc-500 hover:text-red-400 ml-0.5 transition-colors"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -377,7 +377,7 @@ export function RightCodePanel({
       {/* Active File Status Bar & Save Button */}
       {activeFile ? (
         <>
-          <div className="px-3.5 py-1.5 border-b border-zinc-800/80 bg-[#09090B] flex items-center justify-between gap-2 shrink-0">
+          <div className="px-3.5 py-1.5 border-b border-[rgba(255,50,50,0.15)] bg-[#101010] flex items-center justify-between gap-2 shrink-0">
             <span className="font-mono text-[11px] text-zinc-400 truncate">{activeFile.path}</span>
             <div className="flex items-center gap-3 shrink-0">
               <span className="text-[10px] font-mono text-zinc-500">
@@ -386,10 +386,10 @@ export function RightCodePanel({
               <button
                 type="button"
                 onClick={() => onSaveFile(activeFile.path)}
-                className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] rounded border transition-colors ${
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 text-[11px] rounded border transition-colors ${
                   activeFile.modified
                     ? 'text-amber-300 bg-amber-500/10 border-amber-500/30 hover:bg-amber-500/20'
-                    : 'text-zinc-400 border-zinc-800 hover:text-zinc-200'
+                    : 'text-zinc-400 border-[rgba(255,50,50,0.18)] hover:text-red-300 hover:border-red-500/40 bg-[#171313]'
                 }`}
               >
                 <Save className="w-3 h-3" aria-hidden="true" />
@@ -399,7 +399,7 @@ export function RightCodePanel({
           </div>
 
           {/* Monaco Editor */}
-          <div className="flex-1 min-h-0 bg-[#09090B]">
+          <div className="flex-1 min-h-0 bg-[#080808]">
             <Editor
               height="100%"
               path={activeFile.path}

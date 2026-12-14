@@ -70,7 +70,7 @@ export function SettingsPage({
 
   // Appearance State
   const [themeMode, setThemeMode] = useState<'obsidian' | 'midnight' | 'charcoal'>('obsidian');
-  const [accentColor, setAccentColor] = useState<'violet' | 'blue' | 'emerald'>('violet');
+  const [accentColor, setAccentColor] = useState<'red' | 'crimson' | 'deep-red'>('red');
   const [editorFont, setEditorFont] = useState('JetBrains Mono');
   const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
   const [appearanceSaved, setAppearanceSaved] = useState(false);
@@ -148,19 +148,19 @@ export function SettingsPage({
   ];
 
   return (
-    <div className="max-w-5xl mx-auto space-y-8">
+    <div className="max-w-5xl mx-auto space-y-8 relative z-10">
       {/* Page Title */}
       <div>
-        <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-zinc-50">
+        <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
           Workspace Settings &amp; Preferences
         </h1>
-        <p className="text-sm text-zinc-400 mt-1">
+        <p className="text-sm text-[#A1A1AA] mt-1">
           Customize your developer workspace, interface styling, AI models, and cloud infrastructure connections.
         </p>
       </div>
 
       {/* Tabs Bar */}
-      <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#111114] border border-zinc-800/80 overflow-x-auto">
+      <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#101010] border border-[rgba(255,50,50,0.15)] overflow-x-auto">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           return (
@@ -168,14 +168,14 @@ export function SettingsPage({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 ${
+              className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${
                 activeTab === tab.id
-                  ? 'bg-zinc-800 text-zinc-50 shadow-sm font-semibold'
-                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/40'
+                  ? 'bg-[rgba(255,32,32,0.2)] text-white border border-[rgba(255,50,50,0.4)] shadow-sm'
+                  : 'text-[#A1A1AA] hover:text-white hover:bg-[rgba(255,32,32,0.08)]'
               }`}
             >
               <Icon
-                className={`w-3.5 h-3.5 ${activeTab === tab.id ? 'text-violet-400' : 'text-zinc-400'}`}
+                className={`w-3.5 h-3.5 ${activeTab === tab.id ? 'text-[#FF2020]' : 'text-[#A1A1AA]'}`}
               />
               <span>{tab.label}</span>
             </button>
@@ -187,14 +187,14 @@ export function SettingsPage({
       {activeTab === 'profile' && (
         <form
           onSubmit={handleSaveProfile}
-          className="p-6 rounded-xl bg-[#18181B] border border-zinc-800/80 space-y-6 shadow-xl shadow-black/20"
+          className="p-6 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.15)] space-y-6 shadow-xl shadow-black/30"
         >
-          <div className="flex items-center justify-between border-b border-zinc-800/80 pb-4">
+          <div className="flex items-center justify-between border-b border-[rgba(255,50,50,0.15)] pb-4">
             <div>
-              <h2 className="font-display text-base font-semibold text-zinc-100">
+              <h2 className="font-display text-base font-bold text-white">
                 Developer Profile
               </h2>
-              <p className="text-xs text-zinc-400 mt-0.5">
+              <p className="text-xs text-[#A1A1AA] mt-0.5">
                 Your personal details, organization identity, and workspace role.
               </p>
             </div>
@@ -202,7 +202,7 @@ export function SettingsPage({
               <FallbackImage
                 src={user.avatarUrl}
                 alt={user.name}
-                className="w-12 h-12 rounded-xl object-cover border border-zinc-700/80 shadow"
+                className="w-12 h-12 rounded-xl object-cover border border-[rgba(255,50,50,0.3)] shadow"
               />
             </div>
           </div>
@@ -217,7 +217,7 @@ export function SettingsPage({
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full px-3.5 py-2 text-xs rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 focus:outline-none focus:border-violet-500"
+                className="w-full px-3.5 py-2 text-xs rounded-lg bg-[#101010] border border-[rgba(255,50,50,0.2)] text-white focus:outline-none focus:border-[#FF2020]"
               />
             </div>
 
@@ -230,7 +230,7 @@ export function SettingsPage({
                 type="text"
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
-                className="w-full px-3.5 py-2 text-xs rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 focus:outline-none focus:border-violet-500"
+                className="w-full px-3.5 py-2 text-xs rounded-lg bg-[#101010] border border-[rgba(255,50,50,0.2)] text-white focus:outline-none focus:border-[#FF2020]"
               />
             </div>
 
@@ -243,9 +243,9 @@ export function SettingsPage({
                 type="email"
                 value={email}
                 disabled
-                className="w-full px-3.5 py-2 text-xs rounded-lg bg-[#111114] border border-zinc-800 text-zinc-400 cursor-not-allowed"
+                className="w-full px-3.5 py-2 text-xs rounded-lg bg-[#0c0c0c] border border-[rgba(255,50,50,0.15)] text-[#A1A1AA] cursor-not-allowed"
               />
-              <span className="text-[10px] text-zinc-500 mt-1 block">
+              <span className="text-[10px] text-[#A1A1AA] mt-1 block">
                 Managed via authenticated session.
               </span>
             </div>
@@ -259,24 +259,24 @@ export function SettingsPage({
                 type="text"
                 value={organization}
                 onChange={(e) => setOrganization(e.target.value)}
-                className="w-full px-3.5 py-2 text-xs rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 focus:outline-none focus:border-violet-500"
+                className="w-full px-3.5 py-2 text-xs rounded-lg bg-[#101010] border border-[rgba(255,50,50,0.2)] text-white focus:outline-none focus:border-[#FF2020]"
               />
             </div>
           </div>
 
-          <div className="flex items-center justify-between pt-3 border-t border-zinc-800/80">
+          <div className="flex items-center justify-between pt-3 border-t border-[rgba(255,50,50,0.15)]">
             {profileSaved ? (
               <span className="inline-flex items-center gap-1.5 text-xs text-emerald-400">
                 <CheckCircle2 className="w-4 h-4" />
                 <span>Profile changes successfully saved</span>
               </span>
             ) : (
-              <span className="text-xs text-zinc-500">Plan: {user.plan} Active</span>
+              <span className="text-xs text-[#A1A1AA]">Plan: {user.plan} Active</span>
             )}
 
             <button
               type="submit"
-              className="px-4 py-2 text-xs font-semibold text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 transition-all shadow-md shadow-violet-900/20"
+              className="btn-red-gradient px-4 py-2 text-xs font-semibold rounded-lg"
             >
               Save Profile
             </button>
@@ -286,24 +286,24 @@ export function SettingsPage({
 
       {/* Tab 2: Appearance */}
       {activeTab === 'appearance' && (
-        <div className="p-6 rounded-xl bg-[#18181B] border border-zinc-800/80 space-y-6 shadow-xl shadow-black/20">
+        <div className="p-6 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.15)] space-y-6 shadow-xl shadow-black/30">
           <div>
-            <h2 className="font-display text-base font-semibold text-zinc-100">
-              Appearance &amp; Theme Customization
+            <h2 className="font-display text-base font-bold text-white">
+              Appearance &amp; Dark-Red Theme
             </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Customize the editor palette, accent glow, typography, and viewport density.
+            <p className="text-xs text-[#A1A1AA] mt-0.5">
+              Customize the editor palette, crimson accent glow, typography, and viewport density.
             </p>
           </div>
 
           {/* Theme Palette */}
           <div className="space-y-3">
-            <label className="block text-xs font-medium text-zinc-300">Theme Surface</label>
+            <label className="block text-xs font-medium text-zinc-300">Surface Profile</label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {[
-                { id: 'obsidian', label: 'Obsidian Dark (#09090B)', desc: 'Linear & Cursor style' },
-                { id: 'midnight', label: 'Midnight Navy (#0B0F19)', desc: 'Deep cosmic slate' },
-                { id: 'charcoal', label: 'Vercel Charcoal (#000000)', desc: 'Pure high-contrast black' },
+                { id: 'obsidian', label: 'Crimson Obsidian (#080808)', desc: 'Cinematic deep black with red glow' },
+                { id: 'midnight', label: 'Dark Ruby (#100808)', desc: 'Subtle warm deep burgundy undertones' },
+                { id: 'charcoal', label: 'Pure Noir (#050505)', desc: 'Max contrast black with bright red lines' },
               ].map((theme) => (
                 <button
                   key={theme.id}
@@ -311,12 +311,12 @@ export function SettingsPage({
                   onClick={() => setThemeMode(theme.id as any)}
                   className={`p-3.5 rounded-xl border text-left transition-all ${
                     themeMode === theme.id
-                      ? 'bg-zinc-800/90 border-violet-500 text-zinc-100 ring-2 ring-violet-500/20'
-                      : 'bg-[#111114] border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-[rgba(255,32,32,0.12)] border-[#FF2020] text-white ring-2 ring-[#FF2020]/25'
+                      : 'bg-[#101010] border-[rgba(255,50,50,0.15)] text-[#A1A1AA] hover:text-white'
                   }`}
                 >
-                  <div className="text-xs font-medium text-zinc-100">{theme.label}</div>
-                  <div className="text-[11px] text-zinc-500 mt-1">{theme.desc}</div>
+                  <div className="text-xs font-bold text-white">{theme.label}</div>
+                  <div className="text-[11px] text-[#A1A1AA] mt-1">{theme.desc}</div>
                 </button>
               ))}
             </div>
@@ -324,24 +324,24 @@ export function SettingsPage({
 
           {/* Accent Color */}
           <div className="space-y-3">
-            <label className="block text-xs font-medium text-zinc-300">Primary Accent</label>
+            <label className="block text-xs font-medium text-zinc-300">Primary Red Accent</label>
             <div className="flex items-center gap-3">
               {[
-                { id: 'violet', label: 'Vibrant Violet', color: 'bg-violet-500', hex: '#8B5CF6' },
-                { id: 'blue', label: 'Electric Blue', color: 'bg-blue-500', hex: '#3B82F6' },
-                { id: 'emerald', label: 'Cyber Emerald', color: 'bg-emerald-500', hex: '#10B981' },
+                { id: 'red', label: 'Primary Red (#FF2020)', color: 'bg-[#FF2020]' },
+                { id: 'crimson', label: 'Vibrant Crimson (#DC143C)', color: 'bg-[#DC143C]' },
+                { id: 'deep-red', label: 'Deep Blood Red (#8B0000)', color: 'bg-[#8B0000]' },
               ].map((acc) => (
                 <button
                   key={acc.id}
                   type="button"
                   onClick={() => setAccentColor(acc.id as any)}
-                  className={`flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-medium transition-all ${
+                  className={`flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-semibold transition-all ${
                     accentColor === acc.id
-                      ? 'bg-zinc-800 border-zinc-600 text-zinc-100 ring-2 ring-violet-500/20'
-                      : 'bg-[#111114] border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-[rgba(255,32,32,0.15)] border-[#FF2020] text-white ring-2 ring-[#FF2020]/25'
+                      : 'bg-[#101010] border-[rgba(255,50,50,0.15)] text-[#A1A1AA] hover:text-white'
                   }`}
                 >
-                  <span className={`w-3 h-3 rounded-full ${acc.color}`} />
+                  <span className={`w-3 h-3 rounded-full ${acc.color} shadow-[0_0_6px_#FF2020]`} />
                   <span>{acc.label}</span>
                 </button>
               ))}
@@ -358,7 +358,7 @@ export function SettingsPage({
                 id="pf-font"
                 value={editorFont}
                 onChange={(e) => setEditorFont(e.target.value)}
-                className="w-full px-3.5 py-2 text-xs rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 focus:outline-none focus:border-violet-500 font-mono"
+                className="w-full px-3.5 py-2 text-xs rounded-lg bg-[#101010] border border-[rgba(255,50,50,0.2)] text-white focus:outline-none focus:border-[#FF2020] font-mono"
               >
                 <option value="JetBrains Mono">JetBrains Mono (Default)</option>
                 <option value="Fira Code">Fira Code</option>
@@ -377,10 +377,10 @@ export function SettingsPage({
                     key={d}
                     type="button"
                     onClick={() => setDensity(d)}
-                    className={`py-2 px-3 text-xs font-medium rounded-lg border capitalize transition-colors ${
+                    className={`py-2 px-3 text-xs font-semibold rounded-lg border capitalize transition-colors ${
                       density === d
-                        ? 'bg-zinc-800 border-zinc-600 text-zinc-100'
-                        : 'bg-[#09090B] border-zinc-800 text-zinc-400'
+                        ? 'bg-[rgba(255,32,32,0.2)] border-[#FF2020]/50 text-white'
+                        : 'bg-[#101010] border-[rgba(255,50,50,0.15)] text-[#A1A1AA]'
                     }`}
                   >
                     {d}
@@ -390,20 +390,20 @@ export function SettingsPage({
             </div>
           </div>
 
-          <div className="flex items-center justify-between pt-3 border-t border-zinc-800/80">
+          <div className="flex items-center justify-between pt-3 border-t border-[rgba(255,50,50,0.15)]">
             {appearanceSaved ? (
               <span className="inline-flex items-center gap-1.5 text-xs text-emerald-400">
                 <CheckCircle2 className="w-4 h-4" />
                 <span>Appearance settings applied</span>
               </span>
             ) : (
-              <span className="text-xs text-zinc-500">Live preview sync active</span>
+              <span className="text-xs text-[#A1A1AA]">Atmospheric red engine active</span>
             )}
 
             <button
               type="button"
               onClick={handleSaveAppearance}
-              className="px-4 py-2 text-xs font-semibold text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 transition-all shadow-md shadow-violet-900/20"
+              className="btn-red-gradient px-4 py-2 text-xs font-semibold rounded-lg"
             >
               Apply Appearance
             </button>
@@ -413,12 +413,12 @@ export function SettingsPage({
 
       {/* Tab 3: AI Model Preferences */}
       {activeTab === 'ai-models' && (
-        <div className="p-6 rounded-xl bg-[#18181B] border border-zinc-800/80 space-y-6 shadow-xl shadow-black/20">
+        <div className="p-6 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.15)] space-y-6 shadow-xl shadow-black/30">
           <div>
-            <h2 className="font-display text-base font-semibold text-zinc-100">
+            <h2 className="font-display text-base font-bold text-white">
               AI Model Routing &amp; Reasoning Settings
             </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
+            <p className="text-xs text-[#A1A1AA] mt-0.5">
               Control the default AI model, creativity temperature, and project instruction rules.
             </p>
           </div>
@@ -431,10 +431,10 @@ export function SettingsPage({
               id="ai-model-sel"
               value={selectedModel}
               onChange={(e) => onSelectModel(e.target.value as AIModelId)}
-              className="w-full px-3.5 py-2 text-xs rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 focus:outline-none focus:border-violet-500"
+              className="w-full px-3.5 py-2 text-xs rounded-lg bg-[#101010] border border-[rgba(255,50,50,0.2)] text-white focus:outline-none focus:border-[#FF2020]"
             >
               {models.map((m) => (
-                <option key={m.id} value={m.id}>
+                <option key={m.id} value={m.id} className="bg-[#101010]">
                   {m.name} ({m.providerLabel}) —{' '}
                   {m.configured
                     ? m.isDefault
@@ -452,7 +452,7 @@ export function SettingsPage({
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="text-zinc-300 font-medium">Generation Temperature</span>
-              <span className="font-mono text-violet-400 font-semibold tabular-nums">
+              <span className="font-mono text-[#FF4D4D] font-bold tabular-nums">
                 {temperature.toFixed(2)} ({temperature < 0.5 ? 'Precise Code' : 'Creative Exploratory'})
               </span>
             </div>
@@ -463,9 +463,9 @@ export function SettingsPage({
               step="0.05"
               value={temperature}
               onChange={(e) => setTemperature(parseFloat(e.target.value))}
-              className="w-full accent-violet-500"
+              className="w-full accent-[#FF2020]"
             />
-            <div className="flex justify-between text-[11px] text-zinc-500">
+            <div className="flex justify-between text-[11px] text-[#A1A1AA]">
               <span>0.0 Strict Deterministic</span>
               <span>0.4 Recommended for Code</span>
               <span>1.0 Experimental</span>
@@ -482,24 +482,24 @@ export function SettingsPage({
               rows={3}
               value={customSystemPrompt}
               onChange={(e) => setCustomSystemPrompt(e.target.value)}
-              className="w-full px-3.5 py-2 text-xs rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 focus:outline-none focus:border-violet-500 leading-relaxed"
+              className="w-full px-3.5 py-2 text-xs rounded-lg bg-[#101010] border border-[rgba(255,50,50,0.2)] text-white focus:outline-none focus:border-[#FF2020] leading-relaxed"
             />
           </div>
 
-          <div className="flex items-center justify-between pt-3 border-t border-zinc-800/80">
+          <div className="flex items-center justify-between pt-3 border-t border-[rgba(255,50,50,0.15)]">
             {aiSaved ? (
               <span className="inline-flex items-center gap-1.5 text-xs text-emerald-400">
                 <CheckCircle2 className="w-4 h-4" />
                 <span>AI model preferences updated</span>
               </span>
             ) : (
-              <span className="text-xs text-zinc-500">Active model: Gemini 4 Hydrogen</span>
+              <span className="text-xs text-[#A1A1AA]">Active engine: Gemini 4 Hydrogen</span>
             )}
 
             <button
               type="button"
               onClick={handleSaveAiPrefs}
-              className="px-4 py-2 text-xs font-semibold text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 transition-all shadow-md shadow-violet-900/20"
+              className="btn-red-gradient px-4 py-2 text-xs font-semibold rounded-lg"
             >
               Save AI Preferences
             </button>
@@ -509,51 +509,51 @@ export function SettingsPage({
 
       {/* Tab 4: GitHub Integration */}
       {activeTab === 'github' && (
-        <div className="p-6 rounded-xl bg-[#18181B] border border-zinc-800/80 space-y-6 shadow-xl shadow-black/20">
+        <div className="p-6 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.15)] space-y-6 shadow-xl shadow-black/30">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <h2 className="font-display text-base font-semibold text-zinc-100">
+              <h2 className="font-display text-base font-bold text-white">
                 GitHub Integration
               </h2>
-              <p className="text-xs text-zinc-400 mt-0.5">
+              <p className="text-xs text-[#A1A1AA] mt-0.5">
                 Connect your GitHub account to sync repositories, push AI commits, and manage branches.
               </p>
             </div>
             <span
-              className={`px-2.5 py-1 rounded text-[11px] font-medium border ${
+              className={`px-2.5 py-1 rounded text-[11px] font-semibold border ${
                 githubStatus?.connected
                   ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                  : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                  : 'bg-[#101010] text-[#A1A1AA] border-[rgba(255,50,50,0.2)]'
               }`}
             >
               {githubStatus?.connected ? 'Connected' : 'Not Connected'}
             </span>
           </div>
 
-          <div className="p-4 rounded-xl bg-[#09090B] border border-zinc-800 space-y-3">
+          <div className="p-4 rounded-xl bg-[#101010] border border-[rgba(255,50,50,0.15)] space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-zinc-300">OAuth App Client ID</span>
-              <span className="font-mono text-xs text-zinc-500">
+              <span className="font-mono text-xs text-[#A1A1AA]">
                 {githubStatus?.clientIdConfigured ? 'Set on server' : 'GITHUB_CLIENT_ID missing'}
               </span>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-zinc-300">OAuth Client Secret</span>
-              <span className="font-mono text-xs text-zinc-500">
+              <span className="font-mono text-xs text-[#A1A1AA]">
                 {githubStatus?.clientSecretConfigured ? 'Set on server' : 'GITHUB_CLIENT_SECRET missing'}
               </span>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-zinc-300">Default Commit Branch</span>
-              <span className="font-mono text-xs text-zinc-200">main</span>
+              <span className="font-mono text-xs text-white">main</span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-zinc-800/80">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[rgba(255,50,50,0.15)]">
             <button
               type="button"
               onClick={onOpenIntegrations}
-              className="text-xs text-violet-400 hover:text-violet-300 font-medium inline-flex items-center gap-1"
+              className="text-xs text-[#FF4D4D] hover:text-[#FF2020] font-semibold inline-flex items-center gap-1"
             >
               <span>Manage in Integrations Dashboard</span>
               <ExternalLink className="w-3 h-3" />
@@ -568,9 +568,9 @@ export function SettingsPage({
                     : 'Opening GitHub OAuth flow... (Configure GITHUB_CLIENT_ID in Settings > Secrets)'
                 )
               }
-              className="px-4 py-2 text-xs font-semibold text-white rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 transition-colors inline-flex items-center gap-2"
+              className="px-4 py-2 text-xs font-semibold text-white rounded-lg bg-[#101010] hover:bg-[rgba(255,32,32,0.15)] border border-[rgba(255,50,50,0.25)] transition-colors inline-flex items-center gap-2"
             >
-              <FolderGit2 className="w-3.5 h-3.5 text-zinc-300" />
+              <FolderGit2 className="w-3.5 h-3.5 text-[#FF2020]" />
               <span>{githubStatus?.connected ? 'Reconnect Account' : 'Connect GitHub (Demo)'}</span>
             </button>
           </div>
@@ -579,21 +579,21 @@ export function SettingsPage({
 
       {/* Tab 5: Database Integration */}
       {activeTab === 'database' && (
-        <div className="p-6 rounded-xl bg-[#18181B] border border-zinc-800/80 space-y-6 shadow-xl shadow-black/20">
+        <div className="p-6 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.15)] space-y-6 shadow-xl shadow-black/30">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <h2 className="font-display text-base font-semibold text-zinc-100">
+              <h2 className="font-display text-base font-bold text-white">
                 Supabase &amp; Postgres Database Integration
               </h2>
-              <p className="text-xs text-zinc-400 mt-0.5">
+              <p className="text-xs text-[#A1A1AA] mt-0.5">
                 Connect dedicated PostgreSQL storage, visual schema editor, and authentication admin.
               </p>
             </div>
             <span
-              className={`px-2.5 py-1 rounded text-[11px] font-medium border ${
+              className={`px-2.5 py-1 rounded text-[11px] font-semibold border ${
                 supabaseStatus?.connected
                   ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                  : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                  : 'bg-[#101010] text-[#A1A1AA] border-[rgba(255,50,50,0.2)]'
               }`}
             >
               {supabaseStatus?.connected ? 'Connected' : 'Not Connected'}
@@ -601,15 +601,15 @@ export function SettingsPage({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-            <div className="p-4 rounded-xl bg-[#09090B] border border-zinc-800 space-y-1.5">
-              <div className="text-zinc-500 font-mono text-[11px]">SUPABASE_URL</div>
-              <div className="text-zinc-200 font-medium truncate">
+            <div className="p-4 rounded-xl bg-[#101010] border border-[rgba(255,50,50,0.15)] space-y-1.5">
+              <div className="text-[#A1A1AA] font-mono text-[11px]">SUPABASE_URL</div>
+              <div className="text-white font-medium truncate">
                 {supabaseStatus?.urlConfigured ? 'https://****.supabase.co' : 'Not set (Demo mode)'}
               </div>
             </div>
-            <div className="p-4 rounded-xl bg-[#09090B] border border-zinc-800 space-y-1.5">
-              <div className="text-zinc-500 font-mono text-[11px]">SUPABASE_DB_URL</div>
-              <div className="text-zinc-200 font-medium truncate">
+            <div className="p-4 rounded-xl bg-[#101010] border border-[rgba(255,50,50,0.15)] space-y-1.5">
+              <div className="text-[#A1A1AA] font-mono text-[11px]">SUPABASE_DB_URL</div>
+              <div className="text-white font-medium truncate">
                 {supabaseStatus?.dbUrlConfigured
                   ? 'postgresql://postgres:****@db.****'
                   : 'Not set (Demo mode)'}
@@ -617,19 +617,19 @@ export function SettingsPage({
             </div>
           </div>
 
-          <div className="p-4 rounded-xl bg-[#09090B] border border-zinc-800 text-xs space-y-2">
-            <div className="font-medium text-zinc-200">Security &amp; RLS Governance</div>
-            <p className="text-zinc-400 text-[11px] leading-relaxed">
+          <div className="p-4 rounded-xl bg-[#101010] border border-[rgba(255,50,50,0.15)] text-xs space-y-2">
+            <div className="font-semibold text-white">Security &amp; RLS Governance</div>
+            <p className="text-[#A1A1AA] text-[11px] leading-relaxed">
               Row Level Security is enabled by default across all generated schemas. Service role keys
               remain strictly isolated on the server.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-zinc-800/80">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[rgba(255,50,50,0.15)]">
             <button
               type="button"
               onClick={onOpenIntegrations}
-              className="text-xs text-violet-400 hover:text-violet-300 font-medium inline-flex items-center gap-1"
+              className="text-xs text-[#FF4D4D] hover:text-[#FF2020] font-semibold inline-flex items-center gap-1"
             >
               <span>Open Server Integrations Hub</span>
               <ExternalLink className="w-3 h-3" />
@@ -639,7 +639,7 @@ export function SettingsPage({
               type="button"
               disabled={testingDb}
               onClick={handleTestDatabase}
-              className="px-4 py-2 text-xs font-semibold text-white rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 transition-colors inline-flex items-center gap-2"
+              className="px-4 py-2 text-xs font-semibold text-white rounded-lg bg-[#101010] hover:bg-[rgba(255,32,32,0.15)] border border-[rgba(255,50,50,0.25)] transition-colors inline-flex items-center gap-2"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${testingDb ? 'animate-spin' : ''}`} />
               <span>{testingDb ? 'Testing Connection...' : 'Test Database Connection'}</span>
@@ -650,12 +650,12 @@ export function SettingsPage({
 
       {/* Tab 6: Deployment Providers */}
       {activeTab === 'deployments' && (
-        <div className="p-6 rounded-xl bg-[#18181B] border border-zinc-800/80 space-y-6 shadow-xl shadow-black/20">
+        <div className="p-6 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.15)] space-y-6 shadow-xl shadow-black/30">
           <div>
-            <h2 className="font-display text-base font-semibold text-zinc-100">
+            <h2 className="font-display text-base font-bold text-white">
               Cloud Deployment Providers
             </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
+            <p className="text-xs text-[#A1A1AA] mt-0.5">
               Publish applications to global edge hosting networks with custom domain routing.
             </p>
           </div>
@@ -685,16 +685,16 @@ export function SettingsPage({
             ].map((provider) => (
               <div
                 key={provider.name}
-                className="p-4 rounded-xl bg-[#09090B] border border-zinc-800 space-y-3 flex flex-col justify-between"
+                className="p-4 rounded-xl bg-[#101010] border border-[rgba(255,50,50,0.15)] space-y-3 flex flex-col justify-between"
               >
                 <div>
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-zinc-200">{provider.name}</span>
-                    <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-zinc-800 text-zinc-400">
+                    <span className="font-bold text-white">{provider.name}</span>
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[#171313] border border-[rgba(255,50,50,0.2)] text-[#A1A1AA]">
                       {provider.status}
                     </span>
                   </div>
-                  <p className="text-[11px] text-zinc-400 mt-1.5 leading-relaxed">
+                  <p className="text-[11px] text-[#A1A1AA] mt-1.5 leading-relaxed">
                     {provider.desc}
                   </p>
                 </div>
@@ -704,7 +704,7 @@ export function SettingsPage({
                   onClick={() =>
                     triggerDemoNotice(`Connect ${provider.name} dialog opened (Demo state)`)
                   }
-                  className="w-full py-1.5 text-xs font-medium rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition-colors"
+                  className="w-full py-1.5 text-xs font-semibold rounded-lg bg-[#171313] hover:bg-[rgba(255,32,32,0.15)] border border-[rgba(255,50,50,0.25)] text-white transition-colors"
                 >
                   Connect Provider
                 </button>
@@ -716,27 +716,27 @@ export function SettingsPage({
 
       {/* Demo Toast Notification */}
       {demoNotice && (
-        <div className="fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl bg-violet-950/95 border border-violet-500/50 text-xs text-violet-200 shadow-2xl animate-in fade-in duration-200">
+        <div className="fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl bg-[#2A0505]/95 border border-[#FF2020]/60 text-xs text-red-200 shadow-2xl animate-in fade-in duration-200">
           {demoNotice}
         </div>
       )}
 
       {/* Reset Local Demo Data card */}
-      <div className="p-6 rounded-xl bg-[#111114] border border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="p-6 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.15)] flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl">
         <div>
-          <h2 className="font-display text-sm font-semibold text-zinc-100">
+          <h2 className="font-display text-sm font-bold text-white">
             Reset Sample Data
           </h2>
-          <p className="text-xs text-zinc-400 mt-0.5">
+          <p className="text-xs text-[#A1A1AA] mt-0.5">
             Restore initial sample projects, files, schemas, and deployment records in browser storage.
           </p>
         </div>
         <button
           type="button"
           onClick={onResetWorkspace}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-zinc-200 rounded-lg border border-zinc-800 hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white rounded-lg border border-[rgba(255,50,50,0.25)] bg-[#101010] hover:bg-[rgba(255,32,32,0.15)] transition-colors whitespace-nowrap shrink-0"
         >
-          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+          <RotateCcw className="w-3.5 h-3.5 text-[#FF2020]" aria-hidden="true" />
           <span>Reset Demo Data</span>
         </button>
       </div>

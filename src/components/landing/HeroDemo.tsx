@@ -104,16 +104,16 @@ export function HeroDemo({ onOpenInteractiveBuilder }: HeroDemoProps) {
   const scenario = SCENARIOS[activeIndex];
 
   return (
-    <div id="product-demo" className="rounded-xl bg-[#111114] border border-zinc-800/90 overflow-hidden shadow-2xl">
+    <div id="product-demo" className="rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.2)] overflow-hidden shadow-[0_0_40px_rgba(255,32,32,0.15)]">
       {/* Demo window toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 border-b border-zinc-800/80 bg-[#0D0D10]">
+      <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 border-b border-[rgba(255,50,50,0.15)] bg-[#101010]">
         <div className="flex items-center gap-3">
-          <span className="text-xs font-medium text-zinc-300">Workspace Preview</span>
+          <span className="text-xs font-medium text-zinc-200">Workspace Preview</span>
           <span aria-hidden="true" className="text-zinc-600">·</span>
-          <span className="text-xs font-mono text-zinc-400">{scenario.model}</span>
+          <span className="text-xs font-mono text-red-400">{scenario.model}</span>
         </div>
 
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-[#09090B] border border-zinc-800/80">
+        <div className="flex items-center gap-1 p-1 rounded-lg bg-[#080808] border border-[rgba(255,50,50,0.15)]">
           {SCENARIOS.map((item, idx) => (
             <button
               key={item.id}
@@ -124,7 +124,7 @@ export function HeroDemo({ onOpenInteractiveBuilder }: HeroDemoProps) {
               }}
               className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 idx === activeIndex
-                  ? 'bg-zinc-800 text-zinc-100'
+                  ? 'bg-red-500/20 text-red-100 border border-red-500/40 shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -136,7 +136,7 @@ export function HeroDemo({ onOpenInteractiveBuilder }: HeroDemoProps) {
         <button
           type="button"
           onClick={onOpenInteractiveBuilder}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-violet-400 hover:text-violet-300 transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-red-400 hover:text-red-300 transition-colors whitespace-nowrap shrink-0"
         >
           <span>Launch Full Editor</span>
           <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -144,12 +144,12 @@ export function HeroDemo({ onOpenInteractiveBuilder }: HeroDemoProps) {
       </div>
 
       {/* Three-column demonstration */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-zinc-800/80">
+      <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[rgba(255,50,50,0.12)]">
         {/* Left: Prompt & Changed Files */}
-        <div className="lg:col-span-4 p-5 flex flex-col justify-between gap-5 bg-[#0E0E12]">
+        <div className="lg:col-span-4 p-5 flex flex-col justify-between gap-5 bg-[#101010]">
           <div>
             <div className="flex items-center gap-2 text-xs font-medium text-zinc-400 mb-3">
-              <Terminal className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+              <Terminal className="w-3.5 h-3.5 text-red-400" aria-hidden="true" />
               <span>Natural-Language Prompt</span>
             </div>
             <AnimatePresence mode="wait">
@@ -159,7 +159,7 @@ export function HeroDemo({ onOpenInteractiveBuilder }: HeroDemoProps) {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.18 }}
-                className="p-3.5 rounded-lg bg-[#09090B] border border-zinc-800/80 text-sm text-zinc-200 leading-relaxed"
+                className="p-3.5 rounded-lg bg-[#080808] border border-[rgba(255,50,50,0.2)] text-sm text-zinc-200 leading-relaxed shadow-[inset_0_0_15px_rgba(255,32,32,0.05)]"
               >
                 {scenario.prompt}
               </motion.div>
@@ -172,9 +172,9 @@ export function HeroDemo({ onOpenInteractiveBuilder }: HeroDemoProps) {
               {scenario.files.map((file) => (
                 <li
                   key={file}
-                  className="flex items-center gap-2 text-xs font-mono text-zinc-300 py-1 px-2.5 rounded bg-zinc-900/60 border border-zinc-800/60"
+                  className="flex items-center gap-2 text-xs font-mono text-zinc-300 py-1 px-2.5 rounded bg-[#171313] border border-[rgba(255,50,50,0.15)]"
                 >
-                  <FileCode className="w-3.5 h-3.5 text-blue-400 shrink-0" aria-hidden="true" />
+                  <FileCode className="w-3.5 h-3.5 text-red-400 shrink-0" aria-hidden="true" />
                   <span className="truncate">{file}</span>
                 </li>
               ))}
@@ -183,10 +183,10 @@ export function HeroDemo({ onOpenInteractiveBuilder }: HeroDemoProps) {
         </div>
 
         {/* Center: Live UI Preview */}
-        <div className="lg:col-span-4 p-5 bg-[#09090B]">
+        <div className="lg:col-span-4 p-5 bg-[#080808]">
           <div className="flex items-center justify-between gap-2 mb-3">
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400">
-              <Eye className="w-3.5 h-3.5 text-blue-400" aria-hidden="true" />
+              <Eye className="w-3.5 h-3.5 text-red-400" aria-hidden="true" />
               <span>Rendered Application</span>
             </span>
             <span className="text-xs font-mono text-zinc-500 truncate">{scenario.previewTitle}</span>
@@ -202,13 +202,13 @@ export function HeroDemo({ onOpenInteractiveBuilder }: HeroDemoProps) {
               className="space-y-3"
             >
               <div className="grid grid-cols-2 gap-3">
-                <div className="p-3 rounded-lg bg-[#111114] border border-zinc-800/80">
+                <div className="p-3 rounded-lg bg-[#171313] border border-[rgba(255,50,50,0.15)]">
                   <div className="text-[11px] text-zinc-400">{scenario.previewMetricA.label}</div>
                   <div className="text-base font-semibold text-zinc-100 mt-1 tabular-nums">
                     {scenario.previewMetricA.value}
                   </div>
                 </div>
-                <div className="p-3 rounded-lg bg-[#111114] border border-zinc-800/80">
+                <div className="p-3 rounded-lg bg-[#171313] border border-[rgba(255,50,50,0.15)]">
                   <div className="text-[11px] text-zinc-400">{scenario.previewMetricB.label}</div>
                   <div className="text-base font-semibold text-zinc-100 mt-1 tabular-nums">
                     {scenario.previewMetricB.value}
@@ -216,12 +216,12 @@ export function HeroDemo({ onOpenInteractiveBuilder }: HeroDemoProps) {
                 </div>
               </div>
 
-              <div className="rounded-lg bg-[#111114] border border-zinc-800/80 divide-y divide-zinc-800/70">
+              <div className="rounded-lg bg-[#171313] border border-[rgba(255,50,50,0.15)] divide-y divide-[rgba(255,50,50,0.1)]">
                 {scenario.previewRows.map((row) => (
                   <div key={row.col1} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
                     <span className="font-mono text-zinc-400 truncate">{row.col1}</span>
                     <span className="text-zinc-300 truncate">{row.col2}</span>
-                    <span className="font-mono text-zinc-200 tabular-nums shrink-0">{row.col3}</span>
+                    <span className="font-mono text-red-300 tabular-nums shrink-0">{row.col3}</span>
                   </div>
                 ))}
               </div>
@@ -230,10 +230,10 @@ export function HeroDemo({ onOpenInteractiveBuilder }: HeroDemoProps) {
         </div>
 
         {/* Right: Code Output */}
-        <div className="lg:col-span-4 p-5 bg-[#0C0C0F]">
+        <div className="lg:col-span-4 p-5 bg-[#101010]">
           <div className="flex items-center justify-between gap-2 mb-3">
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400">
-              <Code2 className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+              <Code2 className="w-3.5 h-3.5 text-red-400" aria-hidden="true" />
               <span>Source Editor</span>
             </span>
             <span className="inline-flex items-center gap-1 text-xs text-zinc-500">
@@ -249,7 +249,7 @@ export function HeroDemo({ onOpenInteractiveBuilder }: HeroDemoProps) {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.16 }}
-              className="p-3.5 rounded-lg bg-[#09090B] border border-zinc-800/80 text-[11px] leading-relaxed font-mono text-zinc-300 overflow-x-auto"
+              className="p-3.5 rounded-lg bg-[#080808] border border-[rgba(255,50,50,0.18)] text-[11px] leading-relaxed font-mono text-zinc-300 overflow-x-auto"
             >
               <code>{scenario.codeSnippet}</code>
             </motion.pre>

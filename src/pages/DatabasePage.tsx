@@ -259,15 +259,15 @@ export function DatabasePage({
 
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Platform vs Project Database Scope Switcher */}
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#111114] border border-zinc-800/80">
-            <Layers className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#171313] border border-[rgba(255,50,50,0.18)]">
+            <Layers className="w-3.5 h-3.5 text-red-400 shrink-0" aria-hidden="true" />
             <select
               aria-label="Database scope"
               value={activeDb.id}
               onChange={(e) => onSelectDatabase(e.target.value)}
               className="bg-transparent text-xs font-medium text-zinc-100 focus:outline-none cursor-pointer"
             >
-              <optgroup label="Platform Infrastructure" className="bg-[#111114] text-zinc-300">
+              <optgroup label="Platform Infrastructure" className="bg-[#171313] text-zinc-300">
                 {platformDbs.map((d) => (
                   <option key={d.id} value={d.id}>
                     Platform · {d.name} ({d.schemaName})
@@ -394,7 +394,7 @@ export function DatabasePage({
                 <button
                   type="button"
                   onClick={() => setActiveTab('tables')}
-                  className="text-xs font-medium text-violet-400 hover:text-violet-300"
+                  className="text-xs font-medium text-red-400 hover:text-red-300"
                 >
                   Visual Table Editor
                 </button>
@@ -406,21 +406,21 @@ export function DatabasePage({
                     <button
                       type="button"
                       onClick={() => setActiveTab('tables')}
-                      className="px-3 py-1.5 rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-200 hover:border-zinc-700"
+                      className="px-3 py-1.5 rounded-lg bg-[#080808] border border-[rgba(255,50,50,0.2)] text-zinc-200 hover:border-red-500/50 hover:text-white"
                     >
                       Create Table Visually
                     </button>
                     <button
                       type="button"
                       onClick={() => setActiveTab('ai')}
-                      className="px-3 py-1.5 rounded-lg bg-violet-600/20 border border-violet-500/40 text-violet-200"
+                      className="btn-red-gradient px-3 py-1.5 rounded-lg text-white font-medium shadow-sm"
                     >
                       Generate Schema with AI
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className="divide-y divide-zinc-800/70">
+                <div className="divide-y divide-[rgba(255,50,50,0.1)]">
                   {effectiveTables.map((t) => (
                     <div
                       key={t.id}
@@ -445,9 +445,9 @@ export function DatabasePage({
             </div>
 
             {/* Recent Database Activity */}
-            <div className="lg:col-span-5 rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden">
-              <div className="px-5 py-4 border-b border-zinc-800/80 flex items-center gap-2">
-                <Activity className="w-4 h-4 text-violet-400" aria-hidden="true" />
+            <div className="lg:col-span-5 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.18)] overflow-hidden">
+              <div className="px-5 py-4 border-b border-[rgba(255,50,50,0.15)] flex items-center gap-2">
+                <Activity className="w-4 h-4 text-red-400" aria-hidden="true" />
                 <h2 className="font-display text-sm font-semibold text-zinc-100">
                   Recent Database Activity
                 </h2>

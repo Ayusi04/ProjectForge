@@ -291,7 +291,7 @@ export function DeploymentsPage({
             <div className="md:col-span-2">
               <button
                 type="submit"
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500"
+                className="btn-red-gradient w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-white rounded-lg shadow-sm"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Add</span>
@@ -299,9 +299,9 @@ export function DeploymentsPage({
             </div>
           </form>
 
-          <div className="rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden">
+          <div className="rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.18)] overflow-hidden">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#0E0E11] text-zinc-400 border-b border-zinc-800/80">
+              <thead className="bg-[#101010] text-zinc-400 border-b border-[rgba(255,50,50,0.15)]">
                 <tr>
                   <th className="px-5 py-3 font-medium">Key</th>
                   <th className="px-5 py-3 font-medium">Value</th>
@@ -309,7 +309,7 @@ export function DeploymentsPage({
                   <th className="px-5 py-3 font-medium text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-800/70">
+              <tbody className="divide-y divide-[rgba(255,50,50,0.1)]">
                 {envVars.map((item) => {
                   const revealed = !!revealedIds[item.id];
                   return (
@@ -327,7 +327,7 @@ export function DeploymentsPage({
                             onClick={() =>
                               setRevealedIds((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
                             }
-                            className="p-1.5 text-zinc-400 hover:text-zinc-200 rounded"
+                            className="p-1.5 text-zinc-400 hover:text-red-300 rounded"
                           >
                             {revealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                           </button>
@@ -355,7 +355,7 @@ export function DeploymentsPage({
         <div className="space-y-5">
           <form
             onSubmit={handleAddDomain}
-            className="p-5 rounded-xl bg-[#111114] border border-zinc-800/80 flex flex-col sm:flex-row gap-3"
+            className="p-5 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.18)] flex flex-col sm:flex-row gap-3"
           >
             <input
               type="text"
@@ -363,13 +363,13 @@ export function DeploymentsPage({
               onChange={(e) => setNewDomain(e.target.value)}
               placeholder="app.yourdomain.com"
               aria-label="Custom domain name"
-              className="flex-1 px-3.5 py-2 text-xs font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
+              className="flex-1 px-3.5 py-2 text-xs font-mono rounded-lg bg-[#080808] border border-[rgba(255,50,50,0.2)] text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-red-500"
             />
             <select
               aria-label="Select project for domain"
               value={domainProject}
               onChange={(e) => setDomainProject(e.target.value)}
-              className="px-3 py-2 text-xs rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-200 focus:outline-none focus:border-violet-500"
+              className="px-3 py-2 text-xs rounded-lg bg-[#080808] border border-[rgba(255,50,50,0.2)] text-zinc-200 focus:outline-none focus:border-red-500"
             >
               {projects.map((p) => (
                 <option key={p.id} value={p.name}>
@@ -379,16 +379,16 @@ export function DeploymentsPage({
             </select>
             <button
               type="submit"
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 whitespace-nowrap"
+              className="btn-red-gradient inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium text-white rounded-lg whitespace-nowrap shadow-sm"
             >
               <Globe className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Attach Domain</span>
             </button>
           </form>
 
-          <div className="rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden">
+          <div className="rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.18)] overflow-hidden">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#0E0E11] text-zinc-400 border-b border-zinc-800/80">
+              <thead className="bg-[#101010] text-zinc-400 border-b border-[rgba(255,50,50,0.15)]">
                 <tr>
                   <th className="px-5 py-3 font-medium">Domain</th>
                   <th className="px-5 py-3 font-medium">Project</th>

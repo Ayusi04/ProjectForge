@@ -24,6 +24,7 @@ import {
 import type { AppRoute, UserProfile } from '../../types';
 import { BrandMark } from '../ui/BrandMark';
 import { FallbackImage } from '../ui/FallbackImage';
+import { AnimatedRedBackground } from './AnimatedRedBackground';
 
 interface DashboardLayoutProps {
   route: AppRoute;
@@ -62,7 +63,7 @@ export function DashboardLayout({
     try {
       localStorage.setItem('pf_sidebar_collapsed', String(isCollapsed));
     } catch {
-      // storage quota or private browsing
+      // ignore
     }
   }, [isCollapsed]);
 
@@ -170,12 +171,12 @@ export function DashboardLayout({
 
   const renderSidebar = (collapsed: boolean, isMobileDrawer = false) => (
     <div
-      className={`flex flex-col h-full bg-[#111114] border-r border-zinc-800/80 transition-all duration-200 select-none ${
+      className={`flex flex-col h-full bg-[#101010] border-r border-[rgba(255,50,50,0.15)] transition-all duration-300 select-none relative z-20 ${
         collapsed && !isMobileDrawer ? 'w-20' : 'w-64'
       }`}
     >
-      {/* Top Header & Brand */}
-      <div className="h-16 px-4 flex items-center justify-between border-b border-zinc-800/80">
+      {/* Top Header & Brand with Red Glow */}
+      <div className="h-16 px-4 flex items-center justify-between border-b border-[rgba(255,50,50,0.15)] bg-[#101010]/95 backdrop-blur-sm">
         <BrandMark
           compact={collapsed && !isMobileDrawer}
           onClick={() => handleNavClick({ name: 'landing' })}
@@ -186,7 +187,7 @@ export function DashboardLayout({
             type="button"
             onClick={() => setMobileOpen(false)}
             aria-label="Close navigation"
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/70"
+            className="p-1.5 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-[rgba(255,32,32,0.1)] transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -196,7 +197,7 @@ export function DashboardLayout({
             onClick={() => setIsCollapsed((prev) => !prev)}
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800/60 transition-colors hidden lg:flex"
+            className="p-1.5 rounded-lg text-[#A1A1AA] hover:text-[#FF4D4D] hover:bg-[rgba(255,32,32,0.1)] transition-colors hidden lg:flex"
           >
             {collapsed ? (
               <PanelLeftOpen className="w-4 h-4" />
@@ -220,25 +221,27 @@ export function DashboardLayout({
               type="button"
               onClick={() => handleNavClick(item.target)}
               title={collapsed && !isMobileDrawer ? item.label : undefined}
-              className={`w-full relative flex items-center gap-3 py-2.5 text-xs font-medium rounded-xl transition-all duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 group ${
+              className={`w-full relative flex items-center gap-3 py-2.5 text-xs font-medium rounded-xl transition-all duration-200 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF2020] group ${
                 collapsed && !isMobileDrawer ? 'px-0 justify-center' : 'px-3'
               } ${
                 item.active
-                  ? 'bg-gradient-to-r from-violet-500/15 to-blue-500/10 text-violet-200 border border-violet-500/30 font-semibold shadow-sm'
-                  : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/50'
+                  ? 'bg-gradient-to-r from-[rgba(255,32,32,0.18)] to-[rgba(220,20,60,0.06)] text-white border border-[rgba(255,50,50,0.35)] font-semibold shadow-[0_0_15px_rgba(255,32,32,0.15)]'
+                  : 'text-[#A1A1AA] hover:text-white hover:bg-[rgba(255,32,32,0.07)]'
               }`}
             >
-              {/* Active Indicator Bar */}
+              {/* Smooth Red Active Indicator Glow Bar */}
               {item.active && (
                 <span
-                  className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full bg-violet-400"
+                  className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full bg-[#FF2020] shadow-[0_0_8px_#FF2020]"
                   aria-hidden="true"
                 />
               )}
 
               <Icon
-                className={`w-4 h-4 shrink-0 transition-transform duration-150 group-hover:scale-110 ${
-                  item.active ? 'text-violet-400' : 'text-zinc-400 group-hover:text-zinc-200'
+                className={`w-4 h-4 shrink-0 transition-transform duration-200 group-hover:scale-110 ${
+                  item.active
+                    ? 'text-[#FF2020] drop-shadow-[0_0_6px_rgba(255,32,32,0.6)]'
+                    : 'text-[#A1A1AA] group-hover:text-[#FF4D4D]'
                 }`}
                 aria-hidden="true"
               />
@@ -253,18 +256,19 @@ export function DashboardLayout({
 
       {/* Quick AI Pro Badge in expanded state */}
       {(!collapsed || isMobileDrawer) && (
-        <div className="mx-3 mb-3 p-3 rounded-xl bg-[#18181B] border border-zinc-800/80">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-3.5 h-3.5 text-violet-400" />
-            <span className="text-xs font-medium text-zinc-200">{user.plan} Workspace</span>
+        <div className="mx-3 mb-3 p-3 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.2)] shadow-md shadow-black/40 relative overflow-hidden">
+          <div className="absolute top-0 right-0 w-24 h-24 bg-[#FF2020]/10 rounded-full blur-xl pointer-events-none" />
+          <div className="flex items-center gap-2 relative z-10">
+            <Sparkles className="w-3.5 h-3.5 text-[#FF2020]" />
+            <span className="text-xs font-semibold text-white">{user.plan} Workspace</span>
           </div>
-          <p className="text-[11px] text-zinc-400 mt-1 leading-relaxed">
-            Multi-model AI synthesis, Supabase Studio &amp; Git sync active.
+          <p className="text-[11px] text-[#A1A1AA] mt-1 leading-relaxed relative z-10">
+            Full-stack AI engine, Postgres studio &amp; cloud previews active.
           </p>
           <button
             type="button"
             onClick={() => handleNavClick({ name: 'pricing' })}
-            className="mt-2.5 w-full py-1 text-[11px] font-medium text-center rounded-lg bg-violet-500/15 border border-violet-500/30 text-violet-300 hover:bg-violet-500/25 transition-colors"
+            className="mt-2.5 w-full py-1 text-[11px] font-semibold text-center rounded-lg bg-[rgba(255,32,32,0.15)] border border-[rgba(255,50,50,0.35)] text-[#FF4D4D] hover:bg-[rgba(255,32,32,0.25)] hover:text-white transition-all"
           >
             Upgrade Plan
           </button>
@@ -272,43 +276,46 @@ export function DashboardLayout({
       )}
 
       {/* User profile menu */}
-      <div className="p-3 border-t border-zinc-800/80 relative">
+      <div className="p-3 border-t border-[rgba(255,50,50,0.15)] bg-[#101010] relative">
         <button
           type="button"
           onClick={() => setProfileMenuOpen((prev) => !prev)}
           aria-expanded={profileMenuOpen}
           aria-label="User account menu"
-          className={`w-full flex items-center gap-2.5 p-2 rounded-xl hover:bg-zinc-800/70 transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 ${
+          className={`w-full flex items-center gap-2.5 p-2 rounded-xl hover:bg-[rgba(255,32,32,0.08)] transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF2020] ${
             collapsed && !isMobileDrawer ? 'justify-center px-0' : 'justify-between'
           }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <FallbackImage
-              src={user.avatarUrl}
-              alt={user.name}
-              className="w-8 h-8 rounded-lg object-cover shrink-0 border border-zinc-700/80"
-            />
+            <div className="relative shrink-0">
+              <FallbackImage
+                src={user.avatarUrl}
+                alt={user.name}
+                className="w-8 h-8 rounded-lg object-cover border border-[rgba(255,50,50,0.25)]"
+              />
+              <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#FF2020] shadow-[0_0_5px_#FF2020]" />
+            </div>
             {(!collapsed || isMobileDrawer) && (
               <div className="min-w-0">
-                <div className="text-xs font-medium text-zinc-100 truncate">{user.name}</div>
-                <div className="text-[11px] text-zinc-400 truncate">{user.plan} Plan</div>
+                <div className="text-xs font-semibold text-white truncate">{user.name}</div>
+                <div className="text-[11px] text-[#A1A1AA] truncate">{user.plan} Plan</div>
               </div>
             )}
           </div>
           {(!collapsed || isMobileDrawer) && (
-            <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" aria-hidden="true" />
+            <ChevronDown className="w-3.5 h-3.5 text-[#A1A1AA] shrink-0" aria-hidden="true" />
           )}
         </button>
 
         {profileMenuOpen && (
           <div
-            className={`absolute bottom-16 rounded-xl bg-[#18181B] border border-zinc-800 shadow-2xl py-1.5 z-40 animate-in fade-in-50 zoom-in-95 duration-150 ${
+            className={`absolute bottom-16 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.3)] shadow-2xl py-1.5 z-40 animate-in fade-in-50 zoom-in-95 duration-150 ${
               collapsed && !isMobileDrawer ? 'left-16 w-52' : 'left-3 right-3'
             }`}
           >
-            <div className="px-3.5 py-2 border-b border-zinc-800/80">
-              <p className="text-xs font-medium text-zinc-100 truncate">{user.name}</p>
-              <p className="text-[11px] text-zinc-400 truncate">{user.email}</p>
+            <div className="px-3.5 py-2 border-b border-[rgba(255,50,50,0.15)]">
+              <p className="text-xs font-semibold text-white truncate">{user.name}</p>
+              <p className="text-[11px] text-[#A1A1AA] truncate">{user.email}</p>
             </div>
             <button
               type="button"
@@ -316,9 +323,9 @@ export function DashboardLayout({
                 setProfileMenuOpen(false);
                 handleNavClick({ name: 'billing' });
               }}
-              className="w-full flex items-center gap-2 px-3.5 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors"
+              className="w-full flex items-center gap-2 px-3.5 py-2 text-xs text-zinc-300 hover:bg-[rgba(255,32,32,0.12)] hover:text-white transition-colors"
             >
-              <CreditCard className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+              <CreditCard className="w-3.5 h-3.5 text-[#FF2020]" aria-hidden="true" />
               <span>Usage &amp; Billing</span>
             </button>
             <button
@@ -327,21 +334,21 @@ export function DashboardLayout({
                 setProfileMenuOpen(false);
                 handleNavClick({ name: 'settings' });
               }}
-              className="w-full flex items-center gap-2 px-3.5 py-2 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors"
+              className="w-full flex items-center gap-2 px-3.5 py-2 text-xs text-zinc-300 hover:bg-[rgba(255,32,32,0.12)] hover:text-white transition-colors"
             >
-              <Settings className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+              <Settings className="w-3.5 h-3.5 text-[#FF2020]" aria-hidden="true" />
               <span>Workspace Settings</span>
             </button>
-            <div className="my-1 border-t border-zinc-800/80" />
+            <div className="my-1 border-t border-[rgba(255,50,50,0.15)]" />
             <button
               type="button"
               onClick={() => {
                 setProfileMenuOpen(false);
                 onSignOut();
               }}
-              className="w-full flex items-center gap-2 px-3.5 py-2 text-xs text-rose-400 hover:bg-rose-500/10 transition-colors"
+              className="w-full flex items-center gap-2 px-3.5 py-2 text-xs text-[#FF4D4D] hover:bg-rose-500/15 transition-colors"
             >
-              <LogOut className="w-3.5 h-3.5 text-rose-400" aria-hidden="true" />
+              <LogOut className="w-3.5 h-3.5 text-[#FF2020]" aria-hidden="true" />
               <span>Sign Out</span>
             </button>
           </div>
@@ -351,9 +358,12 @@ export function DashboardLayout({
   );
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-zinc-100 flex">
+    <div className="min-h-screen bg-[#080808] text-white flex relative overflow-x-hidden">
+      {/* Cinematic Animated Red Background Ambient Layer */}
+      <AnimatedRedBackground />
+
       {/* Desktop Collapsible Sidebar */}
-      <aside className="hidden lg:block shrink-0">
+      <aside className="hidden lg:block shrink-0 relative z-20">
         {renderSidebar(isCollapsed, false)}
       </aside>
 
@@ -361,7 +371,7 @@ export function DashboardLayout({
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-black/80 backdrop-blur-sm"
+            className="fixed inset-0 bg-black/85 backdrop-blur-sm"
             onClick={() => setMobileOpen(false)}
           />
           <div className="relative z-10 h-full">{renderSidebar(false, true)}</div>
@@ -369,21 +379,21 @@ export function DashboardLayout({
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 px-6 border-b border-zinc-800/80 bg-[#09090B]/90 backdrop-blur-md sticky top-0 z-30 flex items-center justify-between gap-4 shrink-0">
+      <div className="flex-1 flex flex-col min-w-0 relative z-10">
+        <header className="h-16 px-6 border-b border-[rgba(255,50,50,0.15)] bg-[#080808]/90 backdrop-blur-md sticky top-0 z-30 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="Open navigation menu"
-              className="lg:hidden p-2 -ml-2 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800"
+              className="lg:hidden p-2 -ml-2 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-[rgba(255,32,32,0.1)]"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-xs md:text-sm min-w-0">
-              <span className="text-zinc-400 whitespace-nowrap">Workspace</span>
-              <span className="text-zinc-600" aria-hidden="true">/</span>
-              <span className="font-semibold text-zinc-100 truncate">{breadcrumb}</span>
+              <span className="text-[#A1A1AA] whitespace-nowrap">Universe</span>
+              <span className="text-[#FF2020]/40" aria-hidden="true">/</span>
+              <span className="font-semibold text-white truncate">{breadcrumb}</span>
             </div>
           </div>
 
@@ -391,7 +401,7 @@ export function DashboardLayout({
             <button
               type="button"
               onClick={onOpenCreateProject}
-              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-white rounded-lg bg-gradient-to-r from-violet-600 via-indigo-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 shadow-lg shadow-violet-900/20 hover:shadow-violet-800/40 transition-all whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 active:scale-95"
+              className="btn-red-gradient inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF2020]"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Create Project</span>

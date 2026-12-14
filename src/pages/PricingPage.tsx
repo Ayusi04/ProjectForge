@@ -252,11 +252,11 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
       {/* Header & Billing Toggle */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
         <div className="max-w-2xl">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-violet-500/10 border border-violet-500/30 text-xs font-medium text-violet-300 mb-3">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-red-500/15 border border-red-500/30 text-xs font-medium text-red-300 mb-3 shadow-[0_0_12px_rgba(255,32,32,0.2)]">
             <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Plans &amp; Usage Quotas</span>
           </div>
-          <h1 className="font-display text-3xl font-semibold tracking-tight text-zinc-50">
+          <h1 className="font-display text-3xl font-semibold tracking-tight text-white">
             Transparent SaaS Pricing for AI Builders
           </h1>
           <p className="text-sm text-zinc-400 mt-2 leading-relaxed">
@@ -270,14 +270,14 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
           <div
             role="group"
             aria-label="Billing cycle"
-            className="inline-flex items-center p-1 rounded-lg bg-[#111114] border border-zinc-800"
+            className="inline-flex items-center p-1 rounded-lg bg-[#171313] border border-[rgba(255,50,50,0.18)]"
           >
             <button
               type="button"
               onClick={() => setBillingCycle('monthly')}
               className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
                 billingCycle === 'monthly'
-                  ? 'bg-zinc-800 text-zinc-50'
+                  ? 'bg-red-500/20 text-red-100 border border-red-500/40 shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -288,7 +288,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
               onClick={() => setBillingCycle('yearly')}
               className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
                 billingCycle === 'yearly'
-                  ? 'bg-zinc-800 text-zinc-50'
+                  ? 'bg-red-500/20 text-red-100 border border-red-500/40 shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -302,7 +302,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
           <button
             type="button"
             onClick={() => onNavigate({ name: 'billing' })}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-zinc-200 rounded-lg bg-[#111114] border border-zinc-800 hover:border-zinc-700"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-zinc-200 rounded-lg bg-[#171313] border border-[rgba(255,50,50,0.18)] hover:border-red-500/40 hover:text-red-300 transition-colors"
           >
             <CreditCard className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
             <span>Billing Dashboard</span>
@@ -311,7 +311,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
       </div>
 
       {/* Payment Gateway Selector & Configuration Status */}
-      <div className="p-4 rounded-xl bg-[#111114] border border-zinc-800/80 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="p-4 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.18)] flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
           {anyPaymentConfigured ? (
             <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
@@ -442,12 +442,12 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
             return (
               <div
                 key={plan.id}
-                className={`p-6 rounded-xl bg-[#111114] border flex flex-col justify-between gap-6 ${
+                className={`p-6 rounded-xl flex flex-col justify-between gap-6 transition-all ${
                   isPro
-                    ? 'border-violet-500/70 shadow-lg shadow-violet-950/20'
+                    ? 'border-[#FF2020] shadow-[0_0_35px_rgba(255,32,32,0.22)] bg-gradient-to-b from-[#1F1414] to-[#171313]'
                     : isCurrent
-                      ? 'border-emerald-500/60'
-                      : 'border-zinc-800/80'
+                      ? 'bg-[#171313] border-emerald-500/60'
+                      : 'bg-[#171313] border-[rgba(255,50,50,0.18)] hover:border-[rgba(255,50,50,0.35)]'
                 }`}
               >
                 <div className="space-y-5">
@@ -456,7 +456,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                       <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
                         {plan.tier}
                       </span>
-                      <h2 className="font-display text-xl font-semibold text-zinc-50 mt-0.5">
+                      <h2 className="font-display text-xl font-semibold text-white mt-0.5">
                         {plan.name}
                       </h2>
                     </div>
@@ -465,7 +465,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                         Current Plan
                       </span>
                     ) : isPro ? (
-                      <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-violet-500/15 text-violet-300 border border-violet-500/30 shrink-0">
+                      <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-red-500/20 text-red-200 border border-red-500/40 shrink-0 shadow-sm">
                         Most Popular
                       </span>
                     ) : null}
@@ -475,10 +475,10 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                     {plan.tagline}
                   </p>
 
-                  <div className="pb-5 border-b border-zinc-800/80">
+                  <div className="pb-5 border-b border-[rgba(255,50,50,0.12)]">
                     {plan.isCustomPricing ? (
                       <div>
-                        <div className="font-display text-3xl font-bold text-zinc-50">
+                        <div className="font-display text-3xl font-bold text-white">
                           Custom
                         </div>
                         <div className="text-xs text-zinc-500 mt-1">
@@ -488,7 +488,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                     ) : (
                       <div>
                         <div className="flex items-baseline gap-1.5">
-                          <span className="font-display text-3xl font-bold text-zinc-50 tabular-nums">
+                          <span className="font-display text-3xl font-bold text-white tabular-nums">
                             {formatCurrencyCents(displayCents, plan.currency)}
                           </span>
                           <span className="text-xs text-zinc-500">/ month</span>
@@ -506,7 +506,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
 
                   <ul className="space-y-2.5 text-xs text-zinc-300">
                     <li className="flex items-center gap-2">
-                      <Check className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                      <Check className="w-3.5 h-3.5 text-red-400 shrink-0" />
                       <span>
                         <strong className="text-zinc-100 tabular-nums">
                           {plan.monthlyAiCredits.toLocaleString()}
@@ -515,20 +515,20 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                       </span>
                     </li>
                     <li className="flex items-center gap-2">
-                      <Check className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                      <Check className="w-3.5 h-3.5 text-red-400 shrink-0" />
                       <span>
                         Up to <strong className="text-zinc-100">{plan.maxProjects}</strong> projects
                       </span>
                     </li>
                     <li className="flex items-center gap-2">
-                      <Check className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                      <Check className="w-3.5 h-3.5 text-red-400 shrink-0" />
                       <span>
                         <strong className="text-zinc-100">{plan.cloudExecutionMinutes}</strong>{' '}
                         cloud sandbox min / mo
                       </span>
                     </li>
                     <li className="flex items-center gap-2">
-                      <Check className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                      <Check className="w-3.5 h-3.5 text-red-400 shrink-0" />
                       <span>
                         <strong className="text-zinc-100">
                           {plan.storageLimitMb >= 1024
@@ -539,7 +539,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                       </span>
                     </li>
                     <li className="flex items-center gap-2">
-                      <Check className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                      <Check className="w-3.5 h-3.5 text-red-400 shrink-0" />
                       <span>
                         AI: {plan.allowedAiProviders.map((p) => p.toUpperCase()).join(', ')}
                       </span>
@@ -583,8 +583,8 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                     isCurrent && (plan.id === 'free' || currentSub?.billingCycle === billingCycle)
                       ? 'bg-zinc-900 border border-emerald-500/40 text-emerald-300 cursor-default'
                       : isPro
-                        ? 'text-white bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500'
-                        : 'text-zinc-100 bg-[#09090B] border border-zinc-800 hover:border-zinc-700 hover:bg-zinc-900'
+                        ? 'btn-red-gradient text-white shadow-[0_0_20px_rgba(255,32,32,0.35)]'
+                        : 'text-zinc-100 bg-[#080808] border border-[rgba(255,50,50,0.2)] hover:border-red-500/50 hover:bg-[#1a1111]'
                   }`}
                 >
                   {isBusy ? (

@@ -66,16 +66,17 @@ export function TerminalPanel({
       lineHeight: 1.45,
       convertEol: true,
       theme: {
-        background: '#09090B',
+        background: '#080808',
         foreground: '#E4E4E7',
-        cursor: '#A78BFA',
-        selectionBackground: 'rgba(139, 92, 246, 0.3)',
-        black: '#18181B',
-        red: '#FB7185',
+        cursor: '#FF2020',
+        cursorAccent: '#080808',
+        selectionBackground: 'rgba(255, 32, 32, 0.3)',
+        black: '#171313',
+        red: '#FF4D4D',
         green: '#34D399',
         yellow: '#FBBF24',
-        blue: '#60A5FA',
-        magenta: '#C084FC',
+        blue: '#FF3B30',
+        magenta: '#DC143C',
         cyan: '#22D3EE',
         white: '#F4F4F5',
       },
@@ -86,9 +87,9 @@ export function TerminalPanel({
     term.open(containerRef.current);
     fitAddon.fit();
 
-    term.writeln('\x1b[38;5;141mProjectForge Cloud Terminal (xterm.js)\x1b[0m');
+    term.writeln('\x1b[38;5;196mProjectForge Cloud Terminal (xterm.js)\x1b[0m');
     term.writeln('\x1b[90mPermitted commands: npm install, npm run dev|build|lint, npx tsc --noEmit, ls, pwd\x1b[0m');
-    term.write('\x1b[38;5;75m$\x1b[0m ');
+    term.write('\x1b[38;5;196m$\x1b[0m ');
 
     const disposeData = term.onData((data) => {
       if (data === '\r') {
@@ -98,7 +99,7 @@ export function TerminalPanel({
         if (cmd === 'clear') {
           term.clear();
           onClearLogsRef.current();
-          term.write('\x1b[38;5;75m$\x1b[0m ');
+          term.write('\x1b[38;5;196m$\x1b[0m ');
           return;
         }
         if (cmd) {
@@ -106,7 +107,7 @@ export function TerminalPanel({
           historyIndexRef.current = -1;
           onRunCommandRef.current(cmd);
         } else {
-          term.write('\x1b[38;5;75m$\x1b[0m ');
+          term.write('\x1b[38;5;196m$\x1b[0m ');
         }
       } else if (data === '\u007F') {
         if (inputBufferRef.current.length > 0) {
@@ -118,7 +119,7 @@ export function TerminalPanel({
           const nextIdx = Math.min(historyIndexRef.current + 1, historyRef.current.length - 1);
           historyIndexRef.current = nextIdx;
           const nextCmd = historyRef.current[nextIdx];
-          term.write(`\r\x1b[K\x1b[38;5;75m$\x1b[0m ${nextCmd}`);
+          term.write(`\r\x1b[K\x1b[38;5;196m$\x1b[0m ${nextCmd}`);
           inputBufferRef.current = nextCmd;
         }
       } else if (data >= ' ' && data !== '\u007F') {
@@ -165,36 +166,36 @@ export function TerminalPanel({
       const lines = entry.text.replace(/\r?\n$/, '').split(/\r?\n/);
       for (const line of lines) {
         if (entry.stream === 'stderr') {
-          term.writeln(`\x1b[38;5;203m${line}\x1b[0m`);
+          term.writeln(`\x1b[38;5;196m${line}\x1b[0m`);
         } else if (entry.stream === 'system') {
-          term.writeln(`\x1b[38;5;141m${line}\x1b[0m`);
+          term.writeln(`\x1b[38;5;203m${line}\x1b[0m`);
         } else if (entry.stream === 'input') {
-          term.writeln(`\x1b[38;5;75m$\x1b[0m ${line}`);
+          term.writeln(`\x1b[38;5;196m$\x1b[0m ${line}`);
         } else {
           term.writeln(line);
         }
       }
     }
-    term.write('\x1b[38;5;75m$\x1b[0m ');
+    term.write('\x1b[38;5;196m$\x1b[0m ');
     writtenCountRef.current = logs.length;
   }, [logs]);
 
   const handleClearClick = () => {
     xtermRef.current?.clear();
     onClearLogs();
-    xtermRef.current?.write('\x1b[38;5;75m$\x1b[0m ');
+    xtermRef.current?.write('\x1b[38;5;196m$\x1b[0m ');
   };
 
   return (
     <section
       aria-label="Cloud execution terminal"
-      className="h-60 border-t border-zinc-800/90 bg-[#09090B] flex flex-col shrink-0"
+      className="h-60 border-t border-[rgba(255,50,50,0.18)] bg-[#080808] flex flex-col shrink-0"
     >
       {/* Terminal Header */}
-      <div className="px-3.5 py-2 bg-[#0C0C0F] border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
+      <div className="px-3.5 py-2 bg-[#101010] border-b border-[rgba(255,50,50,0.15)] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-3">
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-200">
-            <TerminalSquare className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+            <TerminalSquare className="w-3.5 h-3.5 text-[#FF2020]" aria-hidden="true" />
             <span>Terminal</span>
           </span>
 
@@ -205,7 +206,7 @@ export function TerminalPanel({
                 type="button"
                 disabled={isExecuting}
                 onClick={() => onRunCommand(cmd)}
-                className="px-2 py-0.5 text-[11px] font-mono text-zinc-300 bg-[#111114] border border-zinc-800 hover:border-zinc-700 rounded transition-colors disabled:opacity-40"
+                className="px-2 py-0.5 text-[11px] font-mono text-zinc-300 bg-[#171313] border border-[rgba(255,50,50,0.15)] hover:border-red-500/40 hover:text-red-300 rounded transition-colors disabled:opacity-40"
               >
                 {cmd}
               </button>
@@ -229,12 +230,12 @@ export function TerminalPanel({
               onChange={(e) => setCommandInput(e.target.value)}
               placeholder="Run permitted command..."
               aria-label="Terminal command input"
-              className="w-44 sm:w-56 px-2.5 py-1 text-[11px] font-mono rounded bg-[#09090B] border border-zinc-800 text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
+              className="w-44 sm:w-56 px-2.5 py-1 text-[11px] font-mono rounded bg-[#080808] border border-[rgba(255,50,50,0.2)] text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:ring-1 focus:ring-red-500"
             />
             <button
               type="submit"
               disabled={!commandInput.trim() || isExecuting}
-              className="px-2.5 py-1 text-[11px] font-medium text-zinc-200 bg-[#111114] border border-zinc-800 hover:border-zinc-700 rounded disabled:opacity-40"
+              className="btn-red-gradient px-2.5 py-1 text-[11px] font-medium text-white rounded disabled:opacity-40 shadow-sm"
             >
               Run
             </button>
@@ -246,7 +247,7 @@ export function TerminalPanel({
             disabled={workspaceStatus === 'starting' || workspaceStatus === 'installing'}
             title="Restart cloud workspace"
             aria-label="Restart cloud workspace"
-            className="p-1.5 text-zinc-400 hover:text-zinc-100 rounded hover:bg-zinc-800/70 disabled:opacity-40"
+            className="p-1.5 text-zinc-400 hover:text-red-300 rounded hover:bg-[#171313] disabled:opacity-40 transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
@@ -256,7 +257,7 @@ export function TerminalPanel({
             onClick={handleClearClick}
             title="Clear terminal"
             aria-label="Clear terminal"
-            className="p-1.5 text-zinc-400 hover:text-zinc-100 rounded hover:bg-zinc-800/70"
+            className="p-1.5 text-zinc-400 hover:text-red-300 rounded hover:bg-[#171313] transition-colors"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -266,7 +267,7 @@ export function TerminalPanel({
             onClick={onClose}
             title="Close terminal"
             aria-label="Close terminal"
-            className="p-1.5 text-zinc-400 hover:text-zinc-100 rounded hover:bg-zinc-800/70"
+            className="p-1.5 text-zinc-400 hover:text-red-300 rounded hover:bg-[#171313] transition-colors"
           >
             <X className="w-3.5 h-3.5" />
           </button>

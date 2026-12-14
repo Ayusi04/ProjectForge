@@ -599,7 +599,7 @@ export function GitHubPage({
             <button
               type="button"
               onClick={() => setConnectModalOpen(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg text-white bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 transition-all whitespace-nowrap"
+              className="btn-red-gradient inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg text-white transition-all whitespace-nowrap shadow-[0_0_20px_rgba(255,32,32,0.35)]"
             >
               <Github className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Connect GitHub Account</span>
@@ -610,9 +610,9 @@ export function GitHubPage({
 
       {/* Unconfigured / Disconnected Banner */}
       {!authStatus.connected && (
-        <div className="p-5 rounded-xl bg-[#111114] border border-zinc-800/80 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="p-5 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.2)] flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
-            <h2 className="font-display text-sm font-semibold text-zinc-100">
+            <h2 className="font-display text-sm font-semibold text-white">
               {authStatus.configured
                 ? 'GitHub OAuth Ready · Account Not Connected'
                 : 'GitHub OAuth: Not Configured'}
@@ -626,7 +626,7 @@ export function GitHubPage({
           <button
             type="button"
             onClick={() => setConnectModalOpen(true)}
-            className="px-4 py-2 text-xs font-medium text-violet-200 bg-violet-500/15 border border-violet-500/40 rounded-lg hover:bg-violet-500/25 whitespace-nowrap shrink-0"
+            className="px-4 py-2 text-xs font-medium text-red-200 bg-red-500/20 border border-red-500/40 rounded-lg hover:bg-red-500/30 whitespace-nowrap shrink-0 transition-colors shadow-sm"
           >
             {authStatus.configured ? 'Connect GitHub' : 'OAuth Setup Instructions'}
           </button>
@@ -785,7 +785,7 @@ export function GitHubPage({
                     type="button"
                     disabled={isSyncing}
                     onClick={() => void handleOpenSyncReview('push')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500"
+                    className="btn-red-gradient inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white rounded-lg shadow-sm"
                   >
                     <ArrowUpFromLine className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Commit &amp; Push</span>
@@ -794,7 +794,7 @@ export function GitHubPage({
               </div>
 
               {/* Sub-tabs */}
-              <div className="flex items-center gap-1 p-1 rounded-lg bg-[#09090B] border border-zinc-800 overflow-x-auto">
+              <div className="flex items-center gap-1 p-1 rounded-lg bg-[#080808] border border-[rgba(255,50,50,0.18)] overflow-x-auto">
                 {(
                   [
                     { id: 'sync', label: 'Project Sync & Changes' },
@@ -809,7 +809,7 @@ export function GitHubPage({
                     onClick={() => setActiveTab(t.id)}
                     className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap transition-colors ${
                       activeTab === t.id
-                        ? 'bg-zinc-800 text-zinc-100'
+                        ? 'bg-red-500/20 text-red-100 border border-red-500/40 shadow-sm'
                         : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
@@ -820,15 +820,15 @@ export function GitHubPage({
             </div>
 
             {loadingDetail && (
-              <div className="p-4 rounded-xl bg-[#111114] border border-zinc-800/80 text-xs text-zinc-400 flex items-center gap-2">
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-400" aria-hidden="true" />
+              <div className="p-4 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.18)] text-xs text-zinc-400 flex items-center gap-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-red-400" aria-hidden="true" />
                 <span>Loading repository metadata from GitHub...</span>
               </div>
             )}
 
             {/* TAB 1: PROJECT SYNCHRONIZATION */}
             {activeTab === 'sync' && (
-              <div className="p-5 rounded-xl bg-[#111114] border border-zinc-800/80 space-y-5">
+              <div className="p-5 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.18)] space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="text-sm font-medium text-zinc-100">
@@ -839,7 +839,7 @@ export function GitHubPage({
                       and push commits.
                     </p>
                   </div>
-                  <span className="text-xs font-mono text-violet-300">{syncStatusLabel}</span>
+                  <span className="text-xs font-mono text-red-400">{syncStatusLabel}</span>
                 </div>
 
                 {linkedProject ? (

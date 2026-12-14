@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ArrowLeft, Eye, EyeOff, Info } from 'lucide-react';
 import { BrandMark } from '../components/ui/BrandMark';
+import { AnimatedRedBackground } from '../components/layout/AnimatedRedBackground';
 
 interface AuthPageProps {
   mode: 'login' | 'register';
@@ -40,34 +41,36 @@ export function AuthPage({
   };
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-zinc-100 flex flex-col justify-between px-6 py-8">
-      <div className="max-w-7xl w-full mx-auto flex items-center justify-between">
+    <div className="relative min-h-screen bg-[#080808] text-zinc-100 flex flex-col justify-between px-6 py-8 overflow-x-hidden">
+      <AnimatedRedBackground />
+
+      <div className="relative z-10 max-w-7xl w-full mx-auto flex items-center justify-between">
         <BrandMark onClick={onBackToLanding} />
         <button
           type="button"
           onClick={onBackToLanding}
-          className="inline-flex items-center gap-1.5 text-sm text-zinc-400 hover:text-zinc-100 transition-colors"
+          className="inline-flex items-center gap-1.5 text-sm text-zinc-400 hover:text-red-300 transition-colors"
         >
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
           <span>Back to Home</span>
         </button>
       </div>
 
-      <div className="w-full max-w-md mx-auto my-10">
-        <div className="p-8 rounded-xl bg-[#111114] border border-zinc-800/90">
-          <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50">
+      <div className="relative z-10 w-full max-w-md mx-auto my-10">
+        <div className="p-8 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.2)] shadow-[0_0_40px_rgba(255,32,32,0.15)]">
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-white">
             {mode === 'login' ? 'Sign in to ProjectForge AI' : 'Create your workspace'}
           </h1>
           <p className="text-sm text-zinc-400 mt-2">
             {mode === 'login'
               ? 'Access your AI builder workspaces, schemas, and deployment previews.'
-              : 'Your ideas. Your AI. Your development environment.'}
+              : 'Your ideas. Your AI. Your development universe.'}
           </p>
 
           <button
             type="button"
             onClick={() => setGoogleNotice(true)}
-            className="w-full mt-6 py-2.5 px-4 rounded-lg bg-[#09090B] border border-zinc-800 hover:border-zinc-700 text-sm font-medium text-zinc-200 flex items-center justify-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+            className="w-full mt-6 py-2.5 px-4 rounded-lg bg-[#080808] border border-[rgba(255,50,50,0.2)] hover:border-red-500/50 hover:bg-[#1a1111] text-sm font-medium text-zinc-200 flex items-center justify-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 shadow-sm"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
               <path
@@ -91,8 +94,8 @@ export function AuthPage({
           </button>
 
           {googleNotice && (
-            <div className="mt-3 p-3 rounded-lg bg-blue-500/10 border border-blue-500/20 text-xs text-blue-200 flex items-start gap-2">
-              <Info className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="mt-3 p-3 rounded-lg bg-red-950/40 border border-red-500/30 text-xs text-red-200 flex items-start gap-2">
+              <Info className="w-4 h-4 text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-2">
                 <p>
                   Google OAuth UI preview active. Connect your OAuth client to authenticate live, or
@@ -101,7 +104,7 @@ export function AuthPage({
                 <button
                   type="button"
                   onClick={() => onAuthenticate('Daniel Vance', 'daniel@northstarlabs.dev')}
-                  className="font-medium text-blue-300 underline underline-offset-4 hover:text-blue-200"
+                  className="font-medium text-red-300 underline underline-offset-4 hover:text-red-200"
                 >
                   Enter Workspace Preview
                 </button>
@@ -111,10 +114,10 @@ export function AuthPage({
 
           <div className="relative my-6">
             <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-zinc-800/80" />
+              <div className="w-full border-t border-[rgba(255,50,50,0.15)]" />
             </div>
             <div className="relative flex justify-center text-xs">
-              <span className="px-3 bg-[#111114] text-zinc-500">or continue with email</span>
+              <span className="px-3 bg-[#171313] text-zinc-500">or continue with email</span>
             </div>
           </div>
 
@@ -130,7 +133,7 @@ export function AuthPage({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Daniel Vance"
-                  className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-violet-500 focus:ring-1 focus:ring-violet-500"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#080808] border border-[rgba(255,50,50,0.2)] text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500"
                 />
               </div>
             )}
@@ -145,7 +148,7 @@ export function AuthPage({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@company.dev"
-                className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-violet-500 focus:ring-1 focus:ring-violet-500"
+                className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#080808] border border-[rgba(255,50,50,0.2)] text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500"
               />
             </div>
 
@@ -160,13 +163,13 @@ export function AuthPage({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter password"
-                  className="w-full pl-3.5 pr-10 py-2.5 text-sm rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-violet-500 focus:ring-1 focus:ring-violet-500"
+                  className="w-full pl-3.5 pr-10 py-2.5 text-sm rounded-lg bg-[#080808] border border-[rgba(255,50,50,0.2)] text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-200 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-200 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -177,7 +180,7 @@ export function AuthPage({
 
             <button
               type="submit"
-              className="w-full py-2.5 px-4 text-sm font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+              className="btn-red-gradient w-full py-2.5 px-4 text-sm font-medium text-white rounded-lg transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 shadow-[0_0_20px_rgba(255,32,32,0.35)]"
             >
               {mode === 'login' ? 'Sign In' : 'Create Account'}
             </button>
@@ -191,7 +194,7 @@ export function AuthPage({
                 setError('');
                 onSwitchMode(mode === 'login' ? 'register' : 'login');
               }}
-              className="text-violet-400 hover:text-violet-300 font-medium"
+              className="text-red-400 hover:text-red-300 font-medium transition-colors"
             >
               {mode === 'login' ? 'Create an account' : 'Sign in'}
             </button>
@@ -199,7 +202,7 @@ export function AuthPage({
         </div>
       </div>
 
-      <p className="text-xs text-zinc-500 text-center">
+      <p className="relative z-10 text-xs text-zinc-500 text-center">
         Frontend authentication preview — local session stored in browser storage.
       </p>
     </div>

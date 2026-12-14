@@ -111,18 +111,18 @@ export function CenterPreviewPanel({
   return (
     <section
       aria-label="Live application preview"
-      className="flex flex-col h-full bg-[#09090B] min-h-0"
+      className="flex flex-col h-full bg-[#080808] min-h-0"
     >
       {/* Preview Toolbar */}
-      <div className="px-3.5 py-2.5 border-b border-zinc-800/80 bg-[#0D0D10] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+      <div className="px-3.5 py-2.5 border-b border-[rgba(255,50,50,0.15)] bg-[#101010] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
         {/* Viewport Controls */}
-        <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#09090B] border border-zinc-800/80">
+        <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#080808] border border-[rgba(255,50,50,0.15)]">
           <button
             type="button"
             onClick={() => setViewport('desktop')}
             aria-label="Desktop preview"
             className={`p-1.5 rounded-md transition-colors ${
-              viewport === 'desktop' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+              viewport === 'desktop' ? 'bg-red-500/20 text-red-200 border border-red-500/40 shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
             <Monitor className="w-3.5 h-3.5" />
@@ -132,7 +132,7 @@ export function CenterPreviewPanel({
             onClick={() => setViewport('tablet')}
             aria-label="Tablet preview"
             className={`p-1.5 rounded-md transition-colors ${
-              viewport === 'tablet' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+              viewport === 'tablet' ? 'bg-red-500/20 text-red-200 border border-red-500/40 shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
             <Tablet className="w-3.5 h-3.5" />
@@ -142,7 +142,7 @@ export function CenterPreviewPanel({
             onClick={() => setViewport('mobile')}
             aria-label="Mobile preview"
             className={`p-1.5 rounded-md transition-colors ${
-              viewport === 'mobile' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+              viewport === 'mobile' ? 'bg-red-500/20 text-red-200 border border-red-500/40 shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
             <Smartphone className="w-3.5 h-3.5" />
@@ -150,7 +150,7 @@ export function CenterPreviewPanel({
         </div>
 
         {/* Preview URL */}
-        <div className="flex-1 min-w-[120px] max-w-md px-3 py-1 rounded-md bg-[#09090B] border border-zinc-800/80 text-xs font-mono text-zinc-400 truncate flex items-center justify-between gap-2">
+        <div className="flex-1 min-w-[120px] max-w-md px-3 py-1 rounded-md bg-[#080808] border border-[rgba(255,50,50,0.15)] text-xs font-mono text-zinc-400 truncate flex items-center justify-between gap-2">
           <span className="truncate">{activeUrl}</span>
           {previewMode === 'sandbox' && entryPath && (
             <span className="text-[10px] text-zinc-500 shrink-0 hidden sm:inline">
@@ -161,13 +161,13 @@ export function CenterPreviewPanel({
 
         {/* Preview Mode Toggle, Refresh & Fullscreen */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <div className="flex items-center p-0.5 rounded-md bg-[#09090B] border border-zinc-800">
+          <div className="flex items-center p-0.5 rounded-md bg-[#080808] border border-[rgba(255,50,50,0.15)]">
             <button
               type="button"
               onClick={() => setPreviewMode('sandbox')}
-              className={`px-2 py-1 text-[10px] font-medium rounded ${
+              className={`px-2 py-1 text-[10px] font-medium rounded transition-colors ${
                 previewMode === 'sandbox'
-                  ? 'bg-zinc-800 text-zinc-100'
+                  ? 'bg-red-500/20 text-red-200 border border-red-500/40 shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -176,9 +176,9 @@ export function CenterPreviewPanel({
             <button
               type="button"
               onClick={() => setPreviewMode('cloud')}
-              className={`px-2 py-1 text-[10px] font-medium rounded ${
+              className={`px-2 py-1 text-[10px] font-medium rounded transition-colors ${
                 previewMode === 'cloud'
-                  ? 'bg-zinc-800 text-zinc-100'
+                  ? 'bg-red-500/20 text-red-200 border border-red-500/40 shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -191,15 +191,15 @@ export function CenterPreviewPanel({
             onClick={() => setManualSeed((s) => s + 1)}
             aria-label="Refresh preview"
             title="Refresh preview"
-            className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/70 transition-colors"
+            className="p-1.5 rounded-md text-zinc-400 hover:text-red-300 hover:bg-[#171313] transition-colors"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isBundling ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${isBundling ? 'animate-spin text-red-400' : ''}`} />
           </button>
           <button
             type="button"
             onClick={onToggleFullscreen}
             aria-label={isFullscreen ? 'Exit fullscreen preview' : 'Fullscreen preview'}
-            className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/70 transition-colors"
+            className="p-1.5 rounded-md text-zinc-400 hover:text-red-300 hover:bg-[#171313] transition-colors"
           >
             {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
           </button>
@@ -207,10 +207,10 @@ export function CenterPreviewPanel({
       </div>
 
       {/* Mode Info Bar */}
-      <div className="px-3.5 py-1.5 border-b border-zinc-800/60 bg-[#0B0B0E] flex items-center justify-between gap-2 text-[11px] text-zinc-500 shrink-0">
+      <div className="px-3.5 py-1.5 border-b border-[rgba(255,50,50,0.12)] bg-[#0C0C0F] flex items-center justify-between gap-2 text-[11px] text-zinc-500 shrink-0">
         {previewMode === 'cloud' ? (
           <span className="inline-flex items-center gap-1.5">
-            <Cloud className="w-3.5 h-3.5 text-blue-400/80" aria-hidden="true" />
+            <Cloud className="w-3.5 h-3.5 text-red-400/80" aria-hidden="true" />
             <span>
               {cloudStatus === 'running' && cloudSession?.previewUrl
                 ? `Cloud container active (${cloudSession.providerId.toUpperCase()})`
@@ -224,7 +224,7 @@ export function CenterPreviewPanel({
           </span>
         )}
         {isBundling && previewMode === 'sandbox' && (
-          <span className="inline-flex items-center gap-1.5 text-violet-400">
+          <span className="inline-flex items-center gap-1.5 text-red-400">
             <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
             <span>Bundling...</span>
           </span>
@@ -245,9 +245,9 @@ export function CenterPreviewPanel({
       )}
 
       {/* Viewport Canvas */}
-      <div className="flex-1 overflow-auto p-3 md:p-5 flex justify-center items-stretch bg-[#070709] min-h-0">
+      <div className="flex-1 overflow-auto p-3 md:p-5 flex justify-center items-stretch bg-[#080808] min-h-0">
         <div
-          className={`${frameWidthClass} h-full min-h-[380px] rounded-xl bg-[#09090B] border border-zinc-800/90 overflow-hidden shadow-xl transition-all duration-150 flex flex-col`}
+          className={`${frameWidthClass} h-full min-h-[380px] rounded-xl bg-[#080808] border border-[rgba(255,50,50,0.18)] overflow-hidden shadow-[0_0_35px_rgba(255,32,32,0.06)] transition-all duration-150 flex flex-col`}
         >
           {previewMode === 'cloud' ? (
             cloudStatus === 'running' && cloudSession?.previewUrl ? (
@@ -256,7 +256,7 @@ export function CenterPreviewPanel({
                 title={`Cloud Preview for ${project.name}`}
                 src={cloudSession.previewUrl}
                 sandbox="allow-scripts allow-forms allow-popups"
-                className="w-full h-full flex-1 border-0 bg-[#09090B]"
+                className="w-full h-full flex-1 border-0 bg-[#080808]"
               />
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
@@ -276,7 +276,7 @@ export function CenterPreviewPanel({
                 <button
                   type="button"
                   onClick={() => setPreviewMode('sandbox')}
-                  className="px-3 py-1.5 text-xs font-medium text-zinc-200 bg-[#111114] border border-zinc-800 hover:border-zinc-700 rounded-md transition-colors"
+                  className="px-3 py-1.5 text-xs font-medium text-zinc-200 bg-[#171313] border border-[rgba(255,50,50,0.2)] hover:border-red-500/50 hover:text-red-300 rounded-md transition-colors"
                 >
                   Switch to React Sandbox
                 </button>
@@ -284,7 +284,7 @@ export function CenterPreviewPanel({
             )
           ) : isBundling && !bundleHtml ? (
             <div className="flex-1 flex flex-col items-center justify-center gap-3 text-xs text-zinc-400 p-8">
-              <Loader2 className="w-5 h-5 text-violet-400 animate-spin" aria-hidden="true" />
+              <Loader2 className="w-5 h-5 text-red-500 animate-spin" aria-hidden="true" />
               <span>Bundling workspace React components...</span>
             </div>
           ) : bundleHtml ? (

@@ -69,50 +69,53 @@ export function ProjectCard({
     techBadges.push('Tailwind v4');
   }
 
-  // Visual thumbnail themes based on previewVariant or project name
+  // Cinematic dark-red thumbnail gradients
   const getThumbnailGradient = () => {
     if (project.previewVariant === 'commerce') {
-      return 'from-blue-900/40 via-[#18181B] to-slate-900/60';
+      return 'from-[#3A0A0A] via-[#1A0B0B] to-[#101010]';
     }
     if (project.previewVariant === 'telemetry') {
-      return 'from-violet-900/40 via-[#18181B] to-indigo-900/60';
+      return 'from-[#420A10] via-[#171313] to-[#0E0505]';
     }
-    return 'from-purple-950/40 via-[#18181B] to-emerald-950/30';
+    return 'from-[#2B0808] via-[#171313] to-[#120505]';
   };
 
   return (
-    <div className="group relative rounded-xl bg-[#18181B] border border-zinc-800/80 hover:border-zinc-700/90 transition-all duration-200 flex flex-col justify-between overflow-hidden shadow-lg shadow-black/20 hover:shadow-violet-950/10">
+    <div className="group relative rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.15)] hover:border-[rgba(255,32,32,0.45)] transition-all duration-300 flex flex-col justify-between overflow-hidden shadow-lg shadow-black/40 hover:shadow-[0_0_30px_rgba(255,32,32,0.18)] hover:-translate-y-0.5">
       <div>
-        {/* Project Thumbnail / Visual Mockup Header */}
+        {/* Project Thumbnail with subtle animated red lighting */}
         <div
           onClick={() => onOpenProject(project.id)}
-          className={`aspect-[16/9] w-full bg-gradient-to-br ${getThumbnailGradient()} p-4 relative cursor-pointer border-b border-zinc-800/70 overflow-hidden flex flex-col justify-between`}
+          className={`aspect-[16/9] w-full bg-gradient-to-br ${getThumbnailGradient()} p-4 relative cursor-pointer border-b border-[rgba(255,50,50,0.12)] overflow-hidden flex flex-col justify-between`}
         >
-          {/* Subtle grid pattern background */}
-          <div className="absolute inset-0 opacity-15 bg-[radial-gradient(#8B5CF6_1px,transparent_1px)] [background-size:12px_12px] pointer-events-none" />
+          {/* Subtle red dot matrix */}
+          <div className="absolute inset-0 opacity-20 bg-[radial-gradient(#FF2020_1px,transparent_1px)] [background-size:12px_12px] pointer-events-none" />
+
+          {/* Ambient red glow blob inside card thumbnail */}
+          <div className="absolute -top-10 -right-10 w-32 h-32 rounded-full bg-[#FF2020]/15 blur-xl pointer-events-none group-hover:bg-[#FF2020]/25 transition-all duration-300" />
 
           {/* Top badges within thumbnail */}
           <div className="relative z-10 flex items-center justify-between gap-2">
-            <span className="font-mono text-[10px] tracking-wide text-zinc-400 bg-[#09090B]/80 backdrop-blur-sm px-2 py-0.5 rounded border border-zinc-800/80">
+            <span className="font-mono text-[10px] tracking-wide text-zinc-300 bg-[#080808]/85 backdrop-blur-md px-2 py-0.5 rounded border border-[rgba(255,50,50,0.25)] shadow">
               {project.framework}
             </span>
             <StatusBadge status={project.status} />
           </div>
 
-          {/* Simulated mini IDE / wireframe preview in thumbnail */}
-          <div className="relative z-10 rounded-md bg-[#09090B]/90 border border-zinc-800/90 p-2.5 backdrop-blur-md shadow-md space-y-1.5 transition-transform duration-200 group-hover:scale-[1.02]">
-            <div className="flex items-center justify-between text-[11px] text-zinc-400">
-              <span className="font-mono text-zinc-300 font-medium truncate max-w-[160px]">
+          {/* Simulated mini IDE code frame */}
+          <div className="relative z-10 rounded-lg bg-[#080808]/90 border border-[rgba(255,50,50,0.25)] p-2.5 backdrop-blur-md shadow-md space-y-1.5 transition-transform duration-300 group-hover:scale-[1.02]">
+            <div className="flex items-center justify-between text-[11px] text-zinc-300">
+              <span className="font-mono font-medium truncate max-w-[160px] text-zinc-200">
                 {project.files[0]?.name || 'App.tsx'}
               </span>
-              <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+              <span className="font-mono text-[10px] text-[#A1A1AA] tabular-nums">
                 {project.files.length} files
               </span>
             </div>
             <div className="space-y-1">
-              <div className="h-1.5 bg-violet-500/40 rounded w-4/5" />
-              <div className="h-1.5 bg-blue-500/30 rounded w-3/5" />
-              <div className="h-1.5 bg-zinc-700/30 rounded w-1/2" />
+              <div className="h-1.5 bg-gradient-to-r from-[#FF2020]/60 to-[#DC143C]/40 rounded w-4/5" />
+              <div className="h-1.5 bg-gradient-to-r from-[#DC143C]/40 to-[#8B0000]/30 rounded w-3/5" />
+              <div className="h-1.5 bg-zinc-800/60 rounded w-1/2" />
             </div>
           </div>
         </div>
@@ -123,11 +126,11 @@ export function ProjectCard({
             <div className="min-w-0 flex-1">
               <h3
                 onClick={() => onOpenProject(project.id)}
-                className="font-display text-base font-semibold text-zinc-100 hover:text-violet-300 transition-colors cursor-pointer truncate"
+                className="font-display text-base font-semibold text-white hover:text-[#FF4D4D] transition-colors cursor-pointer truncate"
               >
                 {project.name}
               </h3>
-              <p className="text-xs text-zinc-400 mt-1 line-clamp-2 leading-relaxed">
+              <p className="text-xs text-[#A1A1AA] mt-1 line-clamp-2 leading-relaxed">
                 {project.description}
               </p>
             </div>
@@ -142,7 +145,7 @@ export function ProjectCard({
                 }}
                 aria-label={`Open options for ${project.name}`}
                 aria-expanded={menuOpen}
-                className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                className="p-1.5 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-[rgba(255,32,32,0.1)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF2020]"
               >
                 <MoreVertical className="w-4 h-4" />
               </button>
@@ -150,7 +153,7 @@ export function ProjectCard({
               {menuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 top-8 w-48 rounded-xl bg-[#111114] border border-zinc-800 shadow-2xl py-1.5 z-40 text-xs divide-y divide-zinc-800/80 animate-in fade-in-50 zoom-in-95 duration-100"
+                  className="absolute right-0 top-8 w-48 rounded-xl bg-[#101010] border border-[rgba(255,50,50,0.25)] shadow-2xl py-1.5 z-40 text-xs divide-y divide-[rgba(255,50,50,0.15)] animate-in fade-in-50 zoom-in-95 duration-100"
                 >
                   <div className="py-1">
                     <button
@@ -159,9 +162,9 @@ export function ProjectCard({
                         setMenuOpen(false);
                         onOpenProject(project.id);
                       }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 text-zinc-200 hover:bg-zinc-800/80 hover:text-white transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-zinc-200 hover:bg-[rgba(255,32,32,0.12)] hover:text-[#FF4D4D] transition-colors text-left"
                     >
-                      <Code2 className="w-3.5 h-3.5 text-violet-400" />
+                      <Code2 className="w-3.5 h-3.5 text-[#FF2020]" />
                       <span>Open in AI Builder</span>
                     </button>
                     {onNavigateToGitHub && (
@@ -171,7 +174,7 @@ export function ProjectCard({
                           setMenuOpen(false);
                           onNavigateToGitHub();
                         }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 text-zinc-300 hover:bg-zinc-800/80 hover:text-white transition-colors text-left"
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-zinc-300 hover:bg-[rgba(255,32,32,0.12)] hover:text-white transition-colors text-left"
                       >
                         <FolderGit2 className="w-3.5 h-3.5 text-zinc-400" />
                         <span>GitHub Repository</span>
@@ -184,7 +187,7 @@ export function ProjectCard({
                           setMenuOpen(false);
                           onNavigateToDatabase();
                         }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 text-zinc-300 hover:bg-zinc-800/80 hover:text-white transition-colors text-left"
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-zinc-300 hover:bg-[rgba(255,32,32,0.12)] hover:text-white transition-colors text-left"
                       >
                         <Database className="w-3.5 h-3.5 text-emerald-400" />
                         <span>Database Studio</span>
@@ -197,9 +200,9 @@ export function ProjectCard({
                           setMenuOpen(false);
                           onNavigateToDeployments();
                         }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 text-zinc-300 hover:bg-zinc-800/80 hover:text-white transition-colors text-left"
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-zinc-300 hover:bg-[rgba(255,32,32,0.12)] hover:text-white transition-colors text-left"
                       >
-                        <Rocket className="w-3.5 h-3.5 text-blue-400" />
+                        <Rocket className="w-3.5 h-3.5 text-[#FF4D4D]" />
                         <span>Stage Deployment</span>
                       </button>
                     )}
@@ -215,7 +218,7 @@ export function ProjectCard({
                         }
                         showFeedback(`Cloned workspace "${project.name}"`);
                       }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 text-zinc-300 hover:bg-zinc-800/80 hover:text-white transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-zinc-300 hover:bg-[rgba(255,32,32,0.12)] hover:text-white transition-colors text-left"
                     >
                       <Copy className="w-3.5 h-3.5 text-zinc-400" />
                       <span>Duplicate Project</span>
@@ -227,10 +230,10 @@ export function ProjectCard({
                         if (onDeleteProject) {
                           onDeleteProject(project.id);
                         } else {
-                          showFeedback('Project preserved in safety mode');
+                          showFeedback('Project preserved');
                         }
                       }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 text-rose-400 hover:bg-rose-500/10 transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-rose-400 hover:bg-rose-500/15 transition-colors text-left"
                     >
                       <Trash2 className="w-3.5 h-3.5 text-rose-400" />
                       <span>Delete Project</span>
@@ -246,7 +249,7 @@ export function ProjectCard({
             {techBadges.map((badge) => (
               <span
                 key={badge}
-                className="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#111114] border border-zinc-800/90 text-zinc-400"
+                className="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#101010] border border-[rgba(255,50,50,0.15)] text-[#A1A1AA]"
               >
                 {badge}
               </span>
@@ -256,16 +259,16 @@ export function ProjectCard({
       </div>
 
       {/* Card Footer */}
-      <div className="px-5 py-3.5 border-t border-zinc-800/80 bg-[#141417] flex items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-1.5 text-zinc-400 text-[11px] truncate">
-          <Clock className="w-3.5 h-3.5 text-zinc-400 shrink-0" aria-hidden="true" />
+      <div className="px-5 py-3.5 border-t border-[rgba(255,50,50,0.15)] bg-[#120E0E] flex items-center justify-between gap-3 text-xs">
+        <div className="flex items-center gap-1.5 text-[#A1A1AA] text-[11px] truncate">
+          <Clock className="w-3.5 h-3.5 text-[#FF2020]/70 shrink-0" aria-hidden="true" />
           <span className="truncate">{project.updatedAt}</span>
         </div>
 
         <button
           type="button"
           onClick={() => onOpenProject(project.id)}
-          className="inline-flex items-center gap-1 text-xs font-medium text-violet-400 hover:text-violet-300 transition-colors whitespace-nowrap shrink-0 group-hover:translate-x-0.5 transition-transform"
+          className="inline-flex items-center gap-1 text-xs font-semibold text-[#FF4D4D] hover:text-[#FF2020] transition-colors whitespace-nowrap shrink-0 group-hover:translate-x-0.5 transition-transform"
         >
           <span>Open Workspace</span>
           <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -274,7 +277,7 @@ export function ProjectCard({
 
       {/* Action Notification Toast */}
       {actionNotice && (
-        <div className="absolute bottom-2 left-2 right-2 p-2 rounded-lg bg-violet-950/90 border border-violet-500/50 text-[11px] text-violet-200 text-center shadow-lg animate-in fade-in duration-150 z-20">
+        <div className="absolute bottom-2 left-2 right-2 p-2 rounded-lg bg-[#2A0505]/95 border border-[#FF2020]/60 text-[11px] text-red-200 text-center shadow-lg animate-in fade-in duration-150 z-20">
           {actionNotice}
         </div>
       )}
