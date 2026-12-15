@@ -1,3 +1,5 @@
+import { apiFetch, requestDatabaseApproval } from './apiClient';
+
 export interface SqlExecutionResponse {
   ok: boolean;
   columns: string[];
@@ -12,7 +14,7 @@ export interface SqlExecutionResponse {
 
 export async function formatSqlStatement(sql: string): Promise<string> {
   try {
-    const res = await fetch('/api/database/sql/format', {
+    const res = await apiFetch('/api/database/sql/format', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sql }),
@@ -30,10 +32,26 @@ export async function executeSqlStatement(
   approvedDestructive = false
 ): Promise<SqlExecutionResponse> {
   try {
-    const res = await fetch('/api/database/sql/execute', {
+    let approvalToken: string | undefined;
+    if (approvedDestructive) {
+      const confirmation = await requestDatabaseApproval('sql.execute', { sql });
+      if (!confirmation.token) {
+        return {
+          ok: false,
+          columns: [],
+          rows: [],
+          rowCount: 0,
+          durationMs: 0,
+          error: confirmation.error || 'Administrator confirmation is required.',
+          code: 'DESTRUCTIVE_APPROVAL_REQUIRED',
+        };
+      }
+      approvalToken = confirmation.token;
+    }
+    const res = await apiFetch('/api/database/sql/execute', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sql, approvedDestructive }),
+      body: JSON.stringify({ sql, approvalToken }),
     });
     const data = (await res.json().catch(() => ({}))) as Partial<SqlExecutionResponse>;
     if (!res.ok || !data.ok) {

@@ -1,130 +1,59 @@
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import type express from 'express';
-import {
-  ensureUserBillingAccount,
-  getBillingState,
-  type AdminRoleRecord,
-} from './billingStore.ts';
+import { createClient, type User } from '@supabase/supabase-js';
+import { ensureUserBillingAccount, type AdminRoleRecord } from './billingStore.ts';
+import { getSupabaseEnvFlags } from './supabaseService.ts';
 
-export const AUTH_SESSION_COOKIE = 'pf_user_session';
+let cachedUrl = '';
+let cachedPublicKey = '';
+let cachedClient: ReturnType<typeof createClient> | null = null;
 
-const globalAuth = globalThis as typeof globalThis & {
-  __pfSessionSecret?: string;
-};
+function getAuthClient() {
+  const { url } = getSupabaseEnvFlags();
+  const publicKey = process.env.SUPABASE_ANON_KEY?.trim() || process.env.SUPABASE_PUBLISHABLE_KEY?.trim() || '';
+  if (!url || !publicKey) return null;
 
-function getSessionSecret(): string {
-  const fromEnv = process.env['AUTH_SESSION_SECRET']?.trim();
-  if (fromEnv && fromEnv.length >= 16) return fromEnv;
-  if (globalAuth.__pfSessionSecret) return globalAuth.__pfSessionSecret;
-
-  const dataDir = path.resolve(process.cwd(), '.data');
-  const secretFile = path.join(dataDir, 'auth-secret.txt');
-  try {
-    if (fs.existsSync(secretFile)) {
-      const saved = fs.readFileSync(secretFile, 'utf8').trim();
-      if (saved.length >= 32) {
-        globalAuth.__pfSessionSecret = saved;
-        return saved;
-      }
-    }
-    if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
-    const generated = crypto.randomBytes(32).toString('hex');
-    fs.writeFileSync(secretFile, generated, { mode: 0o600 });
-    globalAuth.__pfSessionSecret = generated;
-    return generated;
-  } catch {
-    globalAuth.__pfSessionSecret = crypto.randomBytes(32).toString('hex');
-    return globalAuth.__pfSessionSecret;
+  if (!cachedClient || cachedUrl !== url || cachedPublicKey !== publicKey) {
+    cachedUrl = url;
+    cachedPublicKey = publicKey;
+    cachedClient = createClient(url, publicKey, {
+      auth: {
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+        persistSession: false,
+      },
+    });
   }
+  return cachedClient;
 }
 
-interface SessionPayload {
-  userId: string;
-  email: string;
-  exp: number;
+export function getBearerAccessToken(req: express.Request): string | null {
+  const authorization = req.headers.authorization;
+  if (!authorization?.startsWith('Bearer ')) return null;
+  const token = authorization.slice(7).trim();
+  return token.length > 0 && token.length <= 8192 ? token : null;
 }
 
-export function signUserSessionToken(userId: string, email: string): string {
-  const payload: SessionPayload = {
-    userId,
-    email: email.toLowerCase(),
-    exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
-  };
-  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const sig = crypto
-    .createHmac('sha256', getSessionSecret())
-    .update(encoded)
-    .digest('base64url');
-  return `${encoded}.${sig}`;
-}
-
-export function verifyUserSessionToken(token: string | undefined): SessionPayload | null {
-  if (!token || typeof token !== 'string') return null;
-  const parts = token.split('.');
-  if (parts.length !== 2) return null;
-  const [encoded, sig] = parts;
-  if (!encoded || !sig) return null;
-
-  const expectedSig = crypto
-    .createHmac('sha256', getSessionSecret())
-    .update(encoded)
-    .digest('base64url');
-
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    return null;
-  }
+export async function getAuthenticatedUser(req: express.Request): Promise<User | null> {
+  const token = getBearerAccessToken(req);
+  const client = getAuthClient();
+  if (!token || !client) return null;
 
   try {
-    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SessionPayload;
-    if (!parsed.userId || !parsed.email || typeof parsed.exp !== 'number') return null;
-    if (Date.now() > parsed.exp) return null;
-    return parsed;
+    const { data, error } = await client.auth.getUser(token);
+    return error ? null : data.user;
   } catch {
     return null;
   }
 }
 
-export function getAuthenticatedUser(req: express.Request): AdminRoleRecord | null {
-  const token = req.cookies?.[AUTH_SESSION_COOKIE] as string | undefined;
-  const payload = verifyUserSessionToken(token);
-  if (!payload) return null;
-
-  const state = getBillingState();
-  const found = state.adminRoles.find(
-    (r) => r.userId === payload.userId || r.email.toLowerCase() === payload.email.toLowerCase()
-  );
-  if (found) return found;
-  return ensureUserBillingAccount(payload.email);
-}
-
-/**
- * Resolves the current authenticated user, or falls back to the workspace's
- * non-privileged default user for non-admin workspace usage metering when
- * a first-time browser preview hasn't yet signed the session cookie.
- * NEVER use this helper for admin routes.
- */
-export function resolveWorkspaceUser(req: express.Request): AdminRoleRecord {
-  const authed = getAuthenticatedUser(req);
-  if (authed) return authed;
-  return ensureUserBillingAccount('daniel@northstarlabs.dev', 'Daniel Vance');
-}
-
-export function isAdminRole(user: AdminRoleRecord | null | undefined): boolean {
-  return Boolean(user && (user.role === 'admin' || user.role === 'super_admin'));
-}
-
-export function requireAuthenticatedUser(
+export async function requireAuthenticatedUser(
   req: express.Request,
   res: express.Response
-): AdminRoleRecord | null {
-  const user = getAuthenticatedUser(req);
+): Promise<User | null> {
+  const user = await getAuthenticatedUser(req);
   if (!user) {
     res.status(401).json({
-      error: 'Authentication required. Sign in to access this endpoint.',
+      error: 'Authentication required. Sign in with a verified Supabase session.',
       code: 'AUTH_REQUIRED',
     });
     return null;
@@ -132,18 +61,57 @@ export function requireAuthenticatedUser(
   return user;
 }
 
-export function requireAdminSession(
+export function isAdminRole(user: AdminRoleRecord | null | undefined): boolean {
+  return Boolean(user && (user.role === 'admin' || user.role === 'super_admin'));
+}
+
+export function isDatabaseAdmin(user: User): boolean {
+  const metadata = user.app_metadata as { role?: unknown; roles?: unknown } | undefined;
+  const roles = Array.isArray(metadata?.roles) ? metadata.roles : [];
+  return metadata?.role === 'admin' || metadata?.role === 'super_admin' ||
+    roles.includes('admin') || roles.includes('super_admin');
+}
+
+export async function requireAdminSession(
   req: express.Request,
   res: express.Response
-): AdminRoleRecord | null {
-  const user = requireAuthenticatedUser(req, res);
+): Promise<AdminRoleRecord | null> {
+  const user = await requireAuthenticatedUser(req, res);
   if (!user) return null;
-  if (!isAdminRole(user)) {
+  if (!isDatabaseAdmin(user)) {
     res.status(403).json({
-      error: 'Administrator privileges required. Regular users cannot access admin controls.',
+      error: 'Administrator privileges are required for database administration.',
       code: 'FORBIDDEN_ADMIN_ONLY',
     });
     return null;
   }
-  return user;
+
+  const metadata = user.app_metadata as { role?: unknown; roles?: unknown } | undefined;
+  const roles = Array.isArray(metadata?.roles) ? metadata.roles : [];
+  const role = metadata?.role === 'super_admin' || roles.includes('super_admin') ? 'super_admin' : 'admin';
+  return {
+    userId: user.id,
+    email: user.email ?? '',
+    displayName: String(user.user_metadata?.display_name ?? user.user_metadata?.full_name ?? user.email ?? 'Administrator'),
+    role,
+    grantedBy: null,
+    createdAt: user.created_at,
+    updatedAt: user.updated_at ?? user.created_at,
+  };
+}
+
+export async function resolveWorkspaceUser(
+  req: express.Request,
+  res: express.Response
+): Promise<AdminRoleRecord | null> {
+  const user = await requireAuthenticatedUser(req, res);
+  if (!user) return null;
+  const email = user.email?.trim().toLowerCase();
+  if (!email) {
+    res.status(403).json({ error: 'A verified email address is required.', code: 'EMAIL_REQUIRED' });
+    return null;
+  }
+  const displayName = String(user.user_metadata?.display_name ?? user.user_metadata?.full_name ?? '');
+  const account = ensureUserBillingAccount(email, displayName || undefined);
+  return { ...account, role: 'user', grantedBy: null };
 }

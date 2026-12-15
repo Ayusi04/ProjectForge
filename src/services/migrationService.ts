@@ -1,4 +1,5 @@
 import type { DatabaseColumn, DatabaseTable } from '../types';
+import { apiFetch, requestDatabaseApproval } from './apiClient';
 
 export interface AiGeneratedSchemaProposal {
   ok: boolean;
@@ -25,7 +26,7 @@ export async function generateAiSchemaMigration(params: {
   existingTables: DatabaseTable[];
 }): Promise<AiGeneratedSchemaProposal> {
   try {
-    const res = await fetch('/api/database/ai/generate', {
+    const res = await apiFetch('/api/database/ai/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -69,10 +70,21 @@ export async function applyLiveDatabaseMigration(params: {
   destructiveStatements?: string[];
 }> {
   try {
-    const res = await fetch('/api/database/migrations/apply', {
+    let approvalToken: string | undefined;
+    if (params.approvedDestructive) {
+      const confirmation = await requestDatabaseApproval('migration.apply', {
+        name: params.name,
+        sql: params.sql,
+      });
+      if (!confirmation.token) {
+        return { ok: false, error: confirmation.error, code: 'DESTRUCTIVE_APPROVAL_REQUIRED' };
+      }
+      approvalToken = confirmation.token;
+    }
+    const res = await apiFetch('/api/database/migrations/apply', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
+      body: JSON.stringify({ name: params.name, sql: params.sql, approvalToken }),
     });
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean;

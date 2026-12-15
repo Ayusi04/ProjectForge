@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import crypto from 'node:crypto';
 import cookieParser from 'cookie-parser';
 import express from 'express';
@@ -91,16 +91,14 @@ import {
   updateUserAdminRole,
 } from './server/services/adminService.ts';
 import {
-  AUTH_SESSION_COOKIE,
   getAuthenticatedUser,
   isAdminRole,
+  isDatabaseAdmin,
   requireAdminSession,
   resolveWorkspaceUser,
-  signUserSessionToken,
 } from './server/services/authSession.ts';
 import { getUserBillingOverview } from './server/services/billingService.ts';
 import {
-  ensureUserBillingAccount,
   syncBillingToPostgresIfConfigured,
   type AdminRoleType,
   type BillingCycle,
@@ -132,8 +130,87 @@ import {
   syncProjectMetrics,
 } from './server/services/usageService.ts';
 
+dotenv.config({ path: path.resolve(process.cwd(), '.env.development.local'), quiet: true });
+dotenv.config({ quiet: true });
+
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
+const DESTRUCTIVE_APPROVAL_TTL_MS = 60_000;
+const destructiveApprovals = new Map<string, { userId: string; fingerprint: string; expiresAt: number }>();
+const DESTRUCTIVE_OPERATIONS = new Set([
+  'sql.execute',
+  'migration.apply',
+  'table.drop',
+  'row.delete',
+  'auth.user.delete',
+  'storage.file.delete',
+]);
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([key]) => key !== 'approvalToken' && key !== 'approved' && key !== 'approvedDestructive')
+      .sort(([a], [b]) => a.localeCompare(b));
+    return `{${entries.map(([key, child]) => `${JSON.stringify(key)}:${stableJson(child)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+function approvalFingerprint(operation: string, payload: unknown): string {
+  return crypto.createHash('sha256').update(`${operation}:${stableJson(payload)}`).digest('hex');
+}
+
+function issueDestructiveApproval(userId: string, operation: string, payload: unknown): string {
+  const now = Date.now();
+  for (const [token, entry] of destructiveApprovals) {
+    if (entry.expiresAt <= now) destructiveApprovals.delete(token);
+  }
+  if (destructiveApprovals.size >= 10_000) {
+    const oldest = destructiveApprovals.keys().next().value;
+    if (oldest) destructiveApprovals.delete(oldest);
+  }
+  const token = crypto.randomBytes(32).toString('base64url');
+  destructiveApprovals.set(token, {
+    userId,
+    fingerprint: approvalFingerprint(operation, payload),
+    expiresAt: now + DESTRUCTIVE_APPROVAL_TTL_MS,
+  });
+  return token;
+}
+
+function consumeDestructiveApproval(
+  token: unknown,
+  userId: string,
+  operation: string,
+  payload: unknown
+): boolean {
+  if (typeof token !== 'string') return false;
+  const approval = destructiveApprovals.get(token);
+  destructiveApprovals.delete(token);
+  return Boolean(
+    approval && approval.userId === userId && approval.expiresAt > Date.now() &&
+    approval.fingerprint === approvalFingerprint(operation, payload)
+  );
+}
+
+function requireDestructiveApproval(
+  req: express.Request,
+  res: express.Response,
+  operation: string,
+  payload: unknown
+): boolean {
+  const administrator = res.locals.databaseAdministrator as { userId: string } | undefined;
+  const body = req.body as { approvalToken?: unknown };
+  if (administrator && consumeDestructiveApproval(body?.approvalToken, administrator.userId, operation, payload)) {
+    return true;
+  }
+  res.status(409).json({
+    error: 'Request a new, operation-specific administrator confirmation before retrying.',
+    code: 'DESTRUCTIVE_APPROVAL_REQUIRED',
+  });
+  return false;
+}
 
 async function startServer() {
   const app = express();
@@ -155,6 +232,31 @@ async function startServer() {
     });
     next();
   });
+
+  app.use('/api/database', async (req, res, next) => {
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !requireAllowedOrigin(req, res)) return;
+    const administrator = await requireAdminSession(req, res);
+    if (!administrator) return;
+    res.locals.databaseAdministrator = administrator;
+    next();
+  });
+
+  const attachWorkspaceUser: express.RequestHandler = async (req, res, next) => {
+    const workspaceUser = await resolveWorkspaceUser(req, res);
+    if (!workspaceUser) return;
+    res.locals.workspaceUser = workspaceUser;
+    next();
+  };
+  app.use('/api/ai/chat', attachWorkspaceUser);
+  app.use('/api/cloud/workspaces', attachWorkspaceUser);
+  app.use([
+    '/api/billing/overview',
+    '/api/billing/subscription',
+    '/api/billing/checkout',
+    '/api/billing/verify-payment',
+    '/api/billing/invoices',
+    '/api/usage',
+  ], attachWorkspaceUser);
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
@@ -184,7 +286,7 @@ async function startServer() {
       return;
     }
 
-    const wsUser = resolveWorkspaceUser(req);
+    const wsUser = res.locals.workspaceUser;
     const providerId = body.modelId.startsWith('gpt-')
       ? 'openai'
       : body.modelId.startsWith('claude-')
@@ -300,7 +402,7 @@ async function startServer() {
       return;
     }
 
-    const wsUser = resolveWorkspaceUser(req);
+    const wsUser = res.locals.workspaceUser;
     try {
       assertCanUseCloud(wsUser.userId);
       const workspace = await startCloudWorkspace({
@@ -359,7 +461,7 @@ async function startServer() {
       return;
     }
 
-    const wsUser = resolveWorkspaceUser(req);
+    const wsUser = res.locals.workspaceUser;
     try {
       assertCanUseCloud(wsUser.userId);
     } catch (limitErr) {
@@ -437,6 +539,22 @@ async function startServer() {
   });
 
   // --- Backend & Database Management System Routes ---
+
+  app.post('/api/database/destructive-confirmations', (req, res) => {
+    const administrator = res.locals.databaseAdministrator as { userId: string } | undefined;
+    const body = req.body as { operation?: string; payload?: unknown };
+    if (!administrator || !body?.operation || !DESTRUCTIVE_OPERATIONS.has(body.operation)) {
+      res.status(400).json({ error: 'A supported database operation is required.', code: 'INVALID_APPROVAL_REQUEST' });
+      return;
+    }
+    if (!body.payload || typeof body.payload !== 'object' || Array.isArray(body.payload)) {
+      res.status(400).json({ error: 'A specific operation payload is required.', code: 'INVALID_APPROVAL_REQUEST' });
+      return;
+    }
+    const token = issueDestructiveApproval(administrator.userId, body.operation, body.payload);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ token, expiresInMs: DESTRUCTIVE_APPROVAL_TTL_MS });
+  });
 
   app.get('/api/database/status', async (_req, res) => {
     const status = await supabaseProviderAdapter.getStatus();
@@ -527,12 +645,14 @@ async function startServer() {
   });
 
   app.post('/api/database/tables/drop', async (req, res) => {
-    const body = req.body as { schema?: string; tableName?: string; approved?: boolean };
+    const body = req.body as { schema?: string; tableName?: string; approvalToken?: string };
+    const operationPayload = { schema: body.schema, tableName: body.tableName };
+    if (!requireDestructiveApproval(req, res, 'table.drop', operationPayload)) return;
     try {
       const result = await executeLiveDropTable(
         body.schema || 'public',
         body.tableName || '',
-        Boolean(body.approved)
+        true
       );
       res.json({ ok: true, ...result });
     } catch (err) {
@@ -608,15 +728,22 @@ async function startServer() {
       tableName?: string;
       pkColumn?: string;
       pkValue?: string | number;
-      approved?: boolean;
+      approvalToken?: string;
     };
+    const operationPayload = {
+      schema: body.schema,
+      tableName: body.tableName,
+      pkColumn: body.pkColumn,
+      pkValue: body.pkValue,
+    };
+    if (!requireDestructiveApproval(req, res, 'row.delete', operationPayload)) return;
     try {
       const result = await executeLiveDeleteRow(
         body.schema || 'public',
         body.tableName || '',
         body.pkColumn || 'id',
         body.pkValue ?? '',
-        Boolean(body.approved)
+        true
       );
       res.json({ ok: true, ...result });
     } catch (err) {
@@ -636,9 +763,12 @@ async function startServer() {
   });
 
   app.post('/api/database/sql/execute', async (req, res) => {
-    const body = req.body as { sql?: string; approvedDestructive?: boolean };
+    const body = req.body as { sql?: string; approvalToken?: string };
+    const sql = body?.sql || '';
+    const safety = analyzeSqlSafety(sql);
+    if (safety.isDestructive && !requireDestructiveApproval(req, res, 'sql.execute', { sql })) return;
     try {
-      const result = await executeLiveSql(body?.sql || '', Boolean(body?.approvedDestructive));
+      const result = await executeLiveSql(sql, safety.isDestructive);
       res.json({ ok: true, ...result });
     } catch (err) {
       const e = err as Error & {
@@ -692,16 +822,19 @@ async function startServer() {
   });
 
   app.post('/api/database/migrations/apply', async (req, res) => {
-    const body = req.body as { name?: string; sql?: string; approvedDestructive?: boolean };
+    const body = req.body as { name?: string; sql?: string; approvalToken?: string };
     if (!body?.sql?.trim()) {
       res.status(400).json({ error: 'Migration SQL is required.' });
       return;
     }
+    const name = body.name || `migration_${Date.now()}`;
+    const safety = analyzeSqlSafety(body.sql);
+    if (safety.isDestructive && !requireDestructiveApproval(req, res, 'migration.apply', { name, sql: body.sql })) return;
     try {
       const result = await applyLiveMigration({
-        name: body.name || `migration_${Date.now()}`,
+        name,
         sql: body.sql,
-        approvedDestructive: Boolean(body.approvedDestructive),
+        approvedDestructive: safety.isDestructive,
       });
       res.json({ ok: true, ...result });
     } catch (err) {
@@ -756,9 +889,11 @@ async function startServer() {
   });
 
   app.post('/api/database/auth/users/delete', async (req, res) => {
-    const body = req.body as { userId?: string; approved?: boolean };
+    const body = req.body as { userId?: string; approvalToken?: string };
+    const operationPayload = { userId: body.userId };
+    if (!requireDestructiveApproval(req, res, 'auth.user.delete', operationPayload)) return;
     try {
-      const result = await deleteSupabaseUser(body.userId || '', Boolean(body.approved));
+      const result = await deleteSupabaseUser(body.userId || '', true);
       res.json({ ok: true, ...result });
     } catch (err) {
       const e = err as Error & { status?: number; code?: string };
@@ -824,12 +959,14 @@ async function startServer() {
   });
 
   app.post('/api/database/storage/delete', async (req, res) => {
-    const body = req.body as { bucket?: string; fileName?: string; approved?: boolean };
+    const body = req.body as { bucket?: string; fileName?: string; approvalToken?: string };
+    const operationPayload = { bucket: body.bucket, fileName: body.fileName };
+    if (!requireDestructiveApproval(req, res, 'storage.file.delete', operationPayload)) return;
     try {
       const result = await deleteBucketObject(
         body.bucket || '',
         body.fileName || '',
-        Boolean(body.approved)
+        true
       );
       res.json({ ok: true, ...result });
     } catch (err) {
@@ -962,10 +1099,14 @@ async function startServer() {
     res.json({ url: `${GITHUB_AUTHORIZE_URL}?${params.toString()}` });
   });
 
-  app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
+  app.get(['/auth/callback', '/auth/callback/'], async (req, res, next) => {
+    const state = typeof req.query['state'] === 'string' ? req.query['state'] : undefined;
+    if (!state) {
+      next();
+      return;
+    }
     const error = typeof req.query['error'] === 'string' ? req.query['error'] : undefined;
     const code = typeof req.query['code'] === 'string' ? req.query['code'] : undefined;
-    const state = typeof req.query['state'] === 'string' ? req.query['state'] : undefined;
     const stateNonce = req.cookies?.[STATE_COOKIE_NAME] as string | undefined;
 
     res.clearCookie(STATE_COOKIE_NAME, STATE_COOKIE_BASE);
@@ -1257,54 +1398,39 @@ async function startServer() {
 
   // --- User Session & RBAC Routes ---
 
-  app.get('/api/auth/session', (req, res) => {
-    const user = getAuthenticatedUser(req);
-    if (!user) {
-      res.json({ authenticated: false, user: null });
+  app.get('/api/auth/session', async (req, res) => {
+    res.clearCookie('pf_user_session', BASE_COOKIE_OPTIONS);
+    const user = await getAuthenticatedUser(req);
+    if (!user?.email) {
+      res.status(401).json({ authenticated: false, user: null, error: 'A valid Supabase session is required.' });
       return;
     }
+
+    const isAdmin = isDatabaseAdmin(user);
+    const metadata = user.app_metadata as { role?: unknown; roles?: unknown } | undefined;
+    const roles = Array.isArray(metadata?.roles) ? metadata.roles : [];
+    const role = metadata?.role === 'super_admin' || roles.includes('super_admin')
+      ? 'super_admin'
+      : isAdmin ? 'admin' : 'user';
+
     res.json({
       authenticated: true,
       user: {
-        userId: user.userId,
+        userId: user.id,
         email: user.email,
-        displayName: user.displayName,
-        role: user.role,
-        isAdmin: isAdminRole(user),
+        displayName: String(user.user_metadata?.display_name ?? user.user_metadata?.full_name ?? user.email),
+        role,
+        isAdmin,
       },
     });
   });
 
-  app.post('/api/auth/session', (req, res) => {
-    if (!requireAllowedOrigin(req, res)) return;
-    const body = req.body as { email?: string; name?: string };
-    const email = body?.email?.trim().toLowerCase();
-    if (!email || !email.includes('@')) {
-      res.status(400).json({ error: 'Valid email address is required.' });
-      return;
-    }
-    const account = ensureUserBillingAccount(email, body?.name);
-    const token = signUserSessionToken(account.userId, account.email);
-    res.cookie(AUTH_SESSION_COOKIE, token, {
-      ...BASE_COOKIE_OPTIONS,
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
-    res.json({
-      authenticated: true,
-      user: {
-        userId: account.userId,
-        email: account.email,
-        displayName: account.displayName,
-        role: account.role,
-        isAdmin: isAdminRole(account),
-      },
-    });
+  app.all('/api/auth/session', (_req, res) => {
+    res.status(405).json({ error: 'Session creation is handled only by Supabase Auth.' });
   });
 
-  app.post('/api/auth/logout', (req, res) => {
-    if (!requireAllowedOrigin(req, res)) return;
-    res.clearCookie(AUTH_SESSION_COOKIE, BASE_COOKIE_OPTIONS);
-    res.json({ ok: true });
+  app.all('/api/auth/logout', (_req, res) => {
+    res.status(405).json({ error: 'Sign out through the Supabase Auth client.' });
   });
 
   // --- SaaS Billing, Subscriptions, Usage Metering & Payment Routes ---
@@ -1317,7 +1443,7 @@ async function startServer() {
   });
 
   app.get('/api/billing/overview', (req, res) => {
-    const wsUser = resolveWorkspaceUser(req);
+    const wsUser = res.locals.workspaceUser;
     const overview = getUserBillingOverview(wsUser.userId, wsUser.email);
     res.json({
       ...overview,
@@ -1333,14 +1459,14 @@ async function startServer() {
 
   app.post('/api/billing/subscription/downgrade-free', (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
-    const wsUser = resolveWorkspaceUser(req);
+    const wsUser = res.locals.workspaceUser;
     const subscription = downgradeToFreePlan(wsUser.userId, wsUser.email);
     res.json({ ok: true, subscription });
   });
 
   app.post('/api/billing/subscription/cancel', (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
-    const wsUser = resolveWorkspaceUser(req);
+    const wsUser = res.locals.workspaceUser;
     const body = req.body as { immediate?: boolean };
     try {
       const subscription = cancelUserSubscription({
@@ -1357,7 +1483,7 @@ async function startServer() {
 
   app.post('/api/billing/subscription/renew', (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
-    const wsUser = resolveWorkspaceUser(req);
+    const wsUser = res.locals.workspaceUser;
     try {
       const subscription = renewUserSubscription(wsUser.userId, wsUser.email);
       res.json({ ok: true, subscription });
@@ -1369,7 +1495,7 @@ async function startServer() {
 
   app.post('/api/billing/checkout', async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
-    const wsUser = resolveWorkspaceUser(req);
+    const wsUser = res.locals.workspaceUser;
     const body = req.body as {
       planId?: PlanId;
       billingCycle?: BillingCycle;
@@ -1403,7 +1529,7 @@ async function startServer() {
 
   app.post('/api/billing/verify-payment', async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
-    const wsUser = resolveWorkspaceUser(req);
+    const wsUser = res.locals.workspaceUser;
     const body = req.body as {
       provider?: PaymentProviderId;
       orderOrSessionId?: string;
@@ -1430,7 +1556,7 @@ async function startServer() {
   });
 
   app.get('/api/billing/invoices/:invoiceId', (req, res) => {
-    const wsUser = resolveWorkspaceUser(req);
+    const wsUser = res.locals.workspaceUser;
     const invoice = getInvoiceByIdForUser(req.params.invoiceId, wsUser.userId, isAdminRole(wsUser));
     if (!invoice) {
       res.status(404).json({ error: 'Invoice not found.' });
@@ -1441,7 +1567,7 @@ async function startServer() {
 
   app.post('/api/usage/sync-metrics', (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
-    const wsUser = resolveWorkspaceUser(req);
+    const wsUser = res.locals.workspaceUser;
     const body = req.body as { projectCount?: number; storageMb?: number };
     const usage = syncProjectMetrics({
       userId: wsUser.userId,
@@ -1453,7 +1579,7 @@ async function startServer() {
 
   app.post('/api/usage/check-project', (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
-    const wsUser = resolveWorkspaceUser(req);
+    const wsUser = res.locals.workspaceUser;
     const body = req.body as { currentCount?: number };
     try {
       assertCanCreateProject(wsUser.userId, Number(body?.currentCount ?? 0));
@@ -1466,7 +1592,7 @@ async function startServer() {
 
   app.post('/api/usage/record-deployment', (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
-    const wsUser = resolveWorkspaceUser(req);
+    const wsUser = res.locals.workspaceUser;
     try {
       const usage = assertAndRecordDeployment(wsUser.userId);
       res.json({ ok: true, usage });
@@ -1507,21 +1633,21 @@ async function startServer() {
 
   // --- Administrator-Only Routes (Strict RBAC) ---
 
-  app.get('/api/admin/overview', (req, res) => {
-    const admin = requireAdminSession(req, res);
+  app.get('/api/admin/overview', async (req, res) => {
+    const admin = await requireAdminSession(req, res);
     if (!admin) return;
     res.json(getAdminAnalyticsOverview());
   });
 
-  app.get('/api/admin/users', (req, res) => {
-    const admin = requireAdminSession(req, res);
+  app.get('/api/admin/users', async (req, res) => {
+    const admin = await requireAdminSession(req, res);
     if (!admin) return;
     res.json({ users: listUsersForAdmin() });
   });
 
-  app.post('/api/admin/users/:userId/role', (req, res) => {
+  app.post('/api/admin/users/:userId/role', async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
-    const admin = requireAdminSession(req, res);
+    const admin = await requireAdminSession(req, res);
     if (!admin) return;
     const body = req.body as { role?: AdminRoleType };
     if (!body?.role || !['user', 'admin', 'super_admin'].includes(body.role)) {
@@ -1542,9 +1668,9 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/users/:userId/credits', (req, res) => {
+  app.post('/api/admin/users/:userId/credits', async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
-    const admin = requireAdminSession(req, res);
+    const admin = await requireAdminSession(req, res);
     if (!admin) return;
     const body = req.body as { delta?: number; reason?: string };
     try {
@@ -1561,9 +1687,9 @@ async function startServer() {
     }
   });
 
-  app.patch('/api/admin/plans/:planId', (req, res) => {
+  app.patch('/api/admin/plans/:planId', async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
-    const admin = requireAdminSession(req, res);
+    const admin = await requireAdminSession(req, res);
     if (!admin) return;
     try {
       const plan = updatePlanLimitsByAdmin(
@@ -1579,7 +1705,7 @@ async function startServer() {
 
   app.post('/api/admin/payments/:paymentId/refund', async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
-    const admin = requireAdminSession(req, res);
+    const admin = await requireAdminSession(req, res);
     if (!admin) return;
     const body = req.body as { reason?: string };
     try {

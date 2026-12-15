@@ -1,4 +1,5 @@
 import type { DatabaseUserRecord } from '../types';
+import { apiFetch, requestDatabaseApproval } from './apiClient';
 
 export async function fetchLiveAuthUsers(): Promise<{
   ok: boolean;
@@ -7,7 +8,7 @@ export async function fetchLiveAuthUsers(): Promise<{
   code?: string;
 }> {
   try {
-    const res = await fetch('/api/database/auth/users');
+    const res = await apiFetch('/api/database/auth/users');
     const data = (await res.json().catch(() => ({}))) as {
       users?: DatabaseUserRecord[];
       error?: string;
@@ -31,7 +32,7 @@ export async function createLiveAuthUser(params: {
   password: string;
 }): Promise<{ ok: boolean; user?: DatabaseUserRecord; error?: string; code?: string }> {
   try {
-    const res = await fetch('/api/database/auth/users', {
+    const res = await apiFetch('/api/database/auth/users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...params, emailConfirm: true }),
@@ -59,7 +60,7 @@ export async function resetLiveAuthUserPassword(
   newPassword: string
 ): Promise<{ ok: boolean; error?: string; code?: string }> {
   try {
-    const res = await fetch('/api/database/auth/users/password', {
+    const res = await apiFetch('/api/database/auth/users/password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ userId, newPassword }),
@@ -83,10 +84,13 @@ export async function deleteLiveAuthUser(
   approved: boolean
 ): Promise<{ ok: boolean; error?: string; code?: string }> {
   try {
-    const res = await fetch('/api/database/auth/users/delete', {
+    if (!approved) return { ok: false, error: 'Explicit confirmation is required.', code: 'DESTRUCTIVE_APPROVAL_REQUIRED' };
+    const confirmation = await requestDatabaseApproval('auth.user.delete', { userId });
+    if (!confirmation.token) return { ok: false, error: confirmation.error, code: 'DESTRUCTIVE_APPROVAL_REQUIRED' };
+    const res = await apiFetch('/api/database/auth/users/delete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId, approved }),
+      body: JSON.stringify({ userId, approvalToken: confirmation.token }),
     });
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean;

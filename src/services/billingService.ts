@@ -1,3 +1,5 @@
+import { apiFetch } from './apiClient';
+import { getSupabaseAuthClient } from './supabaseAuthClient';
 import type {
   AdminOverviewResponse,
   AdminRoleType,
@@ -27,7 +29,7 @@ export interface ApiResult<T> {
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
   try {
-    const res = await fetch(url, {
+    const res = await apiFetch(url, {
       credentials: 'include',
       ...init,
       headers: {
@@ -84,18 +86,18 @@ export async function fetchAuthSession(): Promise<
   return requestJson('/api/auth/session');
 }
 
-export async function syncServerAuthSession(
-  email: string,
-  name?: string
-): Promise<ApiResult<{ authenticated: boolean; user: ServerSessionUser }>> {
-  return requestJson('/api/auth/session', {
-    method: 'POST',
-    body: JSON.stringify({ email, name }),
-  });
-}
-
 export async function logoutServerAuthSession(): Promise<ApiResult<{ ok: boolean }>> {
-  return requestJson('/api/auth/logout', { method: 'POST' });
+  try {
+    const { error } = await getSupabaseAuthClient().auth.signOut();
+    if (error) return { ok: false, status: 401, error: 'Unable to securely end the Supabase session.' };
+    return { ok: true, status: 200, data: { ok: true } };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      error: err instanceof Error ? err.message : 'Unable to end the Supabase session.',
+    };
+  }
 }
 
 // --- Plans, Subscriptions & Checkout ---
