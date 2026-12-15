@@ -13,11 +13,20 @@ import {
   Rocket,
   Trash2,
 } from 'lucide-react';
-import { triggerPreviewDeployment } from '../services/deploymentService';
 import type { DeploymentRecord, DomainRecord, EnvVariable, Project } from '../types';
 import { StatusBadge } from '../components/ui/StatusBadge';
 
 type DeployTab = 'history' | 'logs' | 'env' | 'domains';
+
+type DeploymentTriggerInput =
+  | DeploymentRecord
+  | {
+      projectId: string;
+      projectName?: string;
+      environment: 'Production' | 'Preview';
+      branch?: string;
+      mode?: 'vercel' | 'sandbox';
+    };
 
 interface DeploymentsPageProps {
   projects: Project[];
@@ -25,10 +34,17 @@ interface DeploymentsPageProps {
   envVars: EnvVariable[];
   domains: DomainRecord[];
   initialTab?: DeployTab;
-  onAddDeployment: (record: DeploymentRecord) => void;
-  onAddEnvVar: (item: Omit<EnvVariable, 'id' | 'updatedAt'>) => void;
-  onDeleteEnvVar: (id: string) => void;
-  onAddDomain: (domain: string, projectName: string) => void;
+  onAddDeployment: (
+    record: DeploymentTriggerInput
+  ) => Promise<{ ok: boolean; deployment?: DeploymentRecord; error?: string }> | void;
+  onAddEnvVar: (
+    item: Omit<EnvVariable, 'id' | 'updatedAt'> & { projectId?: string }
+  ) => Promise<{ ok: boolean; envVar?: EnvVariable; error?: string }> | void;
+  onDeleteEnvVar: (id: string) => Promise<{ ok: boolean; error?: string }> | void;
+  onAddDomain: (
+    domain: string,
+    projectNameOrId: string
+  ) => Promise<{ ok: boolean; domain?: DomainRecord; error?: string }> | void;
 }
 
 export function DeploymentsPage({
@@ -46,7 +62,12 @@ export function DeploymentsPage({
   const [selectedDeploymentId, setSelectedDeploymentId] = useState<string>(
     deployments[0]?.id ?? ''
   );
+  const [selectedProjectId, setSelectedProjectId] = useState<string>(projects[0]?.id ?? '');
   const [isTriggering, setIsTriggering] = useState(false);
+  const [isSavingEnv, setIsSavingEnv] = useState(false);
+  const [deletingEnvId, setDeletingEnvId] = useState<string | null>(null);
+  const [isSavingDomain, setIsSavingDomain] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [newEnvKey, setNewEnvKey] = useState('');
@@ -54,7 +75,7 @@ export function DeploymentsPage({
   const [newEnvScope, setNewEnvScope] = useState<'Production' | 'Preview' | 'All'>('Production');
 
   const [newDomain, setNewDomain] = useState('');
-  const [domainProject, setDomainProject] = useState(projects[0]?.name ?? 'LedgerFlow Treasury');
+  const [domainProject, setDomainProject] = useState(projects[0]?.id ?? '');
 
   useEffect(() => {
     if (initialTab) {
@@ -62,42 +83,110 @@ export function DeploymentsPage({
     }
   }, [initialTab]);
 
+  useEffect(() => {
+    if (projects.length === 0) return;
+    if (!projects.some((p) => p.id === selectedProjectId)) {
+      setSelectedProjectId(projects[0].id);
+    }
+    if (!projects.some((p) => p.id === domainProject || p.name === domainProject)) {
+      setDomainProject(projects[0].id);
+    }
+  }, [projects, selectedProjectId, domainProject]);
+
   const activeDeployment =
     deployments.find((d) => d.id === selectedDeploymentId) ?? deployments[0];
+  const targetProject =
+    projects.find((p) => p.id === selectedProjectId) ?? projects[0];
 
   const liveDeploymentsCount = deployments.filter((d) => d.status === 'Live').length;
   const verifiedDomainsCount = domains.filter((d) => d.sslStatus === 'Verified').length;
 
   const handleStageDeploy = async () => {
-    if (!projects[0]) return;
+    if (!targetProject) {
+      setActionError('Create or select a project before staging a deployment.');
+      return;
+    }
     setIsTriggering(true);
+    setActionError(null);
     try {
-      const record = await triggerPreviewDeployment(projects[0], 'Preview');
-      onAddDeployment(record);
-      setSelectedDeploymentId(record.id);
+      const res = await onAddDeployment({
+        projectId: targetProject.id,
+        projectName: targetProject.name,
+        environment: 'Preview',
+        branch: targetProject.branch,
+      });
+      if (res && !res.ok) {
+        setActionError(res.error || 'Failed to stage preview deployment.');
+        return;
+      }
+      if (res?.deployment) {
+        setSelectedDeploymentId(res.deployment.id);
+      }
       setActiveTab('logs');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to stage preview deployment.');
     } finally {
       setIsTriggering(false);
     }
   };
 
-  const handleAddEnv = (e: FormEvent) => {
+  const handleAddEnv = async (e: FormEvent) => {
     e.preventDefault();
     if (!newEnvKey.trim() || !newEnvVal.trim()) return;
-    onAddEnvVar({
-      key: newEnvKey.trim().toUpperCase().replace(/\s+/g, '_'),
-      value: newEnvVal.trim(),
-      environment: newEnvScope,
-    });
-    setNewEnvKey('');
-    setNewEnvVal('');
+    setIsSavingEnv(true);
+    setActionError(null);
+    try {
+      const res = await onAddEnvVar({
+        projectId: targetProject?.id,
+        key: newEnvKey.trim().toUpperCase().replace(/\s+/g, '_'),
+        value: newEnvVal.trim(),
+        environment: newEnvScope,
+      });
+      if (res && !res.ok) {
+        setActionError(res.error || 'Failed to save environment variable.');
+        return;
+      }
+      setNewEnvKey('');
+      setNewEnvVal('');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to save environment variable.');
+    } finally {
+      setIsSavingEnv(false);
+    }
   };
 
-  const handleAddDomain = (e: FormEvent) => {
+  const handleDeleteEnv = async (id: string) => {
+    setDeletingEnvId(id);
+    setActionError(null);
+    try {
+      const res = await onDeleteEnvVar(id);
+      if (res && !res.ok) {
+        setActionError(res.error || 'Failed to delete environment variable.');
+      }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to delete environment variable.');
+    } finally {
+      setDeletingEnvId(null);
+    }
+  };
+
+  const handleAddDomain = async (e: FormEvent) => {
     e.preventDefault();
     if (!newDomain.trim()) return;
-    onAddDomain(newDomain.trim(), domainProject);
-    setNewDomain('');
+    setIsSavingDomain(true);
+    setActionError(null);
+    try {
+      const res = await onAddDomain(newDomain.trim(), domainProject || targetProject?.id || '');
+      if (res && !res.ok) {
+        setActionError(res.error || 'Failed to attach domain.');
+        return;
+      }
+      setNewDomain('');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to attach domain.');
+    } finally {
+      setIsSavingDomain(false);
+    }
   };
 
   return (
@@ -209,12 +298,50 @@ export function DeploymentsPage({
         </div>
       </div>
 
-      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#42B9FF]/10 border border-[#42B9FF]/25 text-xs text-sky-200">
-        <Info className="w-3.5 h-3.5 text-[#42B9FF] shrink-0" aria-hidden="true" />
-        <span>
-          Sandbox deployment console · Connect Cloud Run, Vercel, or Cloudflare to run live builds
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#42B9FF]/10 border border-[#42B9FF]/25 text-xs text-sky-200">
+          <Info className="w-3.5 h-3.5 text-[#42B9FF] shrink-0" aria-hidden="true" />
+          <span>
+            Sandbox deployment console · Connect Cloud Run, Vercel, or Cloudflare to run live builds
+          </span>
+        </div>
+
+        {projects.length > 0 && (
+          <div className="flex items-center gap-2">
+            <label htmlFor="deploy-target-project" className="text-xs text-[#B6A8D9]">
+              Project:
+            </label>
+            <select
+              id="deploy-target-project"
+              value={targetProject?.id ?? ''}
+              onChange={(e) => setSelectedProjectId(e.target.value)}
+              className="px-3 py-1.5 text-xs rounded-xl bg-[#080817] border border-white/[0.1] text-white focus:outline-none focus:border-[#8257FF]"
+            >
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
+
+      {actionError && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-xl bg-[#211638]/90 border border-[#8257FF]/45 text-xs text-[#DDD6FE] flex items-center justify-between gap-3"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="text-[11px] font-medium text-[#42B9FF] hover:text-white shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex items-center gap-1 p-1 rounded-xl bg-[#17102B]/85 border border-white/[0.08] overflow-x-auto">
@@ -409,10 +536,15 @@ export function DeploymentsPage({
             <div className="md:col-span-2">
               <button
                 type="submit"
-                className="btn-purple-gradient w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white rounded-xl"
+                disabled={isSavingEnv || !newEnvKey.trim() || !newEnvVal.trim()}
+                className="btn-purple-gradient w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white rounded-xl disabled:opacity-60"
               >
-                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Add</span>
+                {isSavingEnv ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span>{isSavingEnv ? 'Saving...' : 'Add'}</span>
               </button>
             </div>
           </form>
@@ -430,6 +562,7 @@ export function DeploymentsPage({
               <tbody className="divide-y divide-white/[0.06]">
                 {envVars.map((item) => {
                   const revealed = !!revealedIds[item.id];
+                  const isDeleting = deletingEnvId === item.id;
                   return (
                     <tr key={item.id} className="hover:bg-white/[0.03] transition-colors">
                       <td className="px-5 py-3.5 font-mono text-white">{item.key}</td>
@@ -451,11 +584,16 @@ export function DeploymentsPage({
                           </button>
                           <button
                             type="button"
+                            disabled={isDeleting}
                             aria-label={`Delete ${item.key}`}
-                            onClick={() => onDeleteEnvVar(item.id)}
-                            className="p-1.5 text-[#B6A8D9] hover:text-[#C4B5FD] rounded-lg"
+                            onClick={() => void handleDeleteEnv(item.id)}
+                            className="p-1.5 text-[#B6A8D9] hover:text-[#C4B5FD] rounded-lg disabled:opacity-50"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            {isDeleting ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5" />
+                            )}
                           </button>
                         </div>
                       </td>
@@ -490,17 +628,22 @@ export function DeploymentsPage({
               className="px-3 py-2 text-xs rounded-xl bg-[#080817] border border-white/[0.1] text-white focus:outline-none focus:border-[#8257FF]"
             >
               {projects.map((p) => (
-                <option key={p.id} value={p.name}>
+                <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
               ))}
             </select>
             <button
               type="submit"
-              className="btn-purple-gradient inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white rounded-xl whitespace-nowrap"
+              disabled={isSavingDomain || !newDomain.trim()}
+              className="btn-purple-gradient inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white rounded-xl whitespace-nowrap disabled:opacity-60"
             >
-              <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Attach Domain</span>
+              {isSavingDomain ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>{isSavingDomain ? 'Attaching...' : 'Attach Domain'}</span>
             </button>
           </form>
 

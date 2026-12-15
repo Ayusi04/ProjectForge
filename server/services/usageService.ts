@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import {
-  commitBillingState,
-  getBillingState,
+  getBillingRepository,
   getCurrentPeriodKey,
   type SubscriptionPlanRecord,
   type UsageRecord,
@@ -35,42 +34,44 @@ export interface UsageSummaryReport {
   warnings: UsageWarning[];
 }
 
-export function getOrCreateMonthlyUsage(userId: string, periodKey = getCurrentPeriodKey()): UsageRecord {
-  const state = getBillingState();
-  let record = state.usageRecords.find((u) => u.userId === userId && u.periodKey === periodKey);
-  if (!record) {
-    record = {
-      id: `usg_${crypto.randomUUID()}`,
-      userId,
-      periodKey,
-      aiTokens: 0,
-      aiGenerations: 0,
-      aiProviderUsage: {},
-      cloudExecutionMinutes: 0,
-      workspaceHours: 0,
-      storageMb: 0,
-      deploymentsCount: 0,
-      projectCount: 0,
-      updatedAt: new Date().toISOString(),
-    };
-    state.usageRecords.push(record);
-    commitBillingState();
-  }
-  return record;
+export async function getOrCreateMonthlyUsage(
+  userId: string,
+  periodKey = getCurrentPeriodKey()
+): Promise<UsageRecord> {
+  const repo = getBillingRepository();
+  const existing = await repo.getUsageRecord(userId, periodKey);
+  if (existing) return existing;
+
+  return repo.insertOrGetUsageRecord({
+    id: crypto.randomUUID(),
+    userId,
+    periodKey,
+    aiTokens: 0,
+    aiGenerations: 0,
+    aiProviderUsage: {},
+    cloudExecutionMinutes: 0,
+    workspaceHours: 0,
+    storageMb: 0,
+    deploymentsCount: 0,
+    projectCount: 0,
+    updatedAt: new Date().toISOString(),
+  });
 }
 
-export function getUsageHistory(userId: string): UsageRecord[] {
-  const state = getBillingState();
-  return state.usageRecords
-    .filter((u) => u.userId === userId)
-    .sort((a, b) => (a.periodKey < b.periodKey ? 1 : -1));
+export async function getUsageHistory(userId: string): Promise<UsageRecord[]> {
+  return getBillingRepository().listUsageRecords(userId);
 }
 
-export function getUsageSummaryWithWarnings(userId: string, userEmail = ''): UsageSummaryReport {
-  const sub = getActiveSubscription(userId, userEmail);
-  const plan = getPlanById(sub.planId);
-  const usage = getOrCreateMonthlyUsage(userId);
-  const credits = getUserCreditBalance(userId);
+export async function getUsageSummaryWithWarnings(
+  userId: string,
+  userEmail = ''
+): Promise<UsageSummaryReport> {
+  const sub = await getActiveSubscription(userId, userEmail);
+  const [plan, usage, credits] = await Promise.all([
+    getPlanById(sub.planId),
+    getOrCreateMonthlyUsage(userId),
+    getUserCreditBalance(userId),
+  ]);
 
   const usedCredits = Math.max(0, credits.monthlyAllowance - credits.balance);
   const pct = (used: number, limit: number) =>
@@ -123,9 +124,13 @@ export function getUsageSummaryWithWarnings(userId: string, userEmail = ''): Usa
   };
 }
 
-export function assertCanUseAi(userId: string, modelId: string, providerId: string): void {
-  const sub = getActiveSubscription(userId);
-  const plan = getPlanById(sub.planId);
+export async function assertCanUseAi(
+  userId: string,
+  modelId: string,
+  providerId: string
+): Promise<void> {
+  const sub = await getActiveSubscription(userId);
+  const plan = await getPlanById(sub.planId);
 
   if (!plan.allowedAiProviders.includes(providerId)) {
     throw Object.assign(
@@ -149,7 +154,7 @@ export function assertCanUseAi(userId: string, modelId: string, providerId: stri
     );
   }
 
-  const credits = getUserCreditBalance(userId);
+  const credits = await getUserCreditBalance(userId);
   if (credits.balance < 1) {
     throw Object.assign(
       new Error(
@@ -160,48 +165,56 @@ export function assertCanUseAi(userId: string, modelId: string, providerId: stri
   }
 }
 
-export function recordAiUsage(params: {
+export async function recordAiUsage(params: {
   userId: string;
   modelId: string;
   providerId: string;
   inputChars: number;
   outputChars: number;
-}) {
-  const usage = getOrCreateMonthlyUsage(params.userId);
+}): Promise<{ estimatedTokens: number; creditsDeducted: number }> {
+  const repo = getBillingRepository();
+  const usage = await getOrCreateMonthlyUsage(params.userId);
   const estimatedTokens = Math.max(25, Math.ceil((params.inputChars + params.outputChars) / 4));
   const creditsCost = Math.max(1, Math.min(20, Math.ceil(estimatedTokens / 500)));
 
-  usage.aiTokens += estimatedTokens;
-  usage.aiGenerations += 1;
   const prevProvider = usage.aiProviderUsage[params.providerId] ?? { tokens: 0, generations: 0 };
-  usage.aiProviderUsage[params.providerId] = {
-    tokens: prevProvider.tokens + estimatedTokens,
-    generations: prevProvider.generations + 1,
+  const nextProviderUsage = {
+    ...usage.aiProviderUsage,
+    [params.providerId]: {
+      tokens: prevProvider.tokens + estimatedTokens,
+      generations: prevProvider.generations + 1,
+    },
   };
-  usage.updatedAt = new Date().toISOString();
+
+  await repo.updateUsageRecord(usage.id, {
+    aiTokens: usage.aiTokens + estimatedTokens,
+    aiGenerations: usage.aiGenerations + 1,
+    aiProviderUsage: nextProviderUsage,
+    updatedAt: new Date().toISOString(),
+  });
 
   // Deduct credits safely (cap deduction at available balance if a single stream slightly exceeded remaining credits)
-  const current = getUserCreditBalance(params.userId);
+  const current = await getUserCreditBalance(params.userId);
   const actualDeduct = Math.min(current.balance, creditsCost);
   if (actualDeduct > 0) {
-    consumeCredits({
+    await consumeCredits({
       userId: params.userId,
       amount: actualDeduct,
       kind: 'ai_usage',
       referenceId: params.modelId,
       description: `AI generation via ${params.modelId} (~${estimatedTokens} tokens)`,
     });
-  } else {
-    commitBillingState();
   }
 
   return { estimatedTokens, creditsDeducted: actualDeduct };
 }
 
-export function assertCanUseCloud(userId: string): void {
-  const sub = getActiveSubscription(userId);
-  const plan = getPlanById(sub.planId);
-  const usage = getOrCreateMonthlyUsage(userId);
+export async function assertCanUseCloud(userId: string): Promise<void> {
+  const sub = await getActiveSubscription(userId);
+  const [plan, usage] = await Promise.all([
+    getPlanById(sub.planId),
+    getOrCreateMonthlyUsage(userId),
+  ]);
 
   if (usage.cloudExecutionMinutes >= plan.cloudExecutionMinutes) {
     throw Object.assign(
@@ -213,24 +226,37 @@ export function assertCanUseCloud(userId: string): void {
   }
 }
 
-export function recordCloudUsage(userId: string, minutes: number, workspaceHoursDelta = 0): void {
-  const usage = getOrCreateMonthlyUsage(userId);
+export async function recordCloudUsage(
+  userId: string,
+  minutes: number,
+  workspaceHoursDelta = 0
+): Promise<void> {
+  const repo = getBillingRepository();
+  const usage = await getOrCreateMonthlyUsage(userId);
   const safeMinutes = Math.max(0.1, Number(minutes.toFixed(2)));
-  usage.cloudExecutionMinutes = Number((usage.cloudExecutionMinutes + safeMinutes).toFixed(2));
-  usage.workspaceHours = Number(
+  const nextMinutes = Number((usage.cloudExecutionMinutes + safeMinutes).toFixed(2));
+  const nextHours = Number(
     (usage.workspaceHours + (workspaceHoursDelta > 0 ? workspaceHoursDelta : safeMinutes / 60)).toFixed(2)
   );
-  usage.updatedAt = new Date().toISOString();
-  commitBillingState();
+  await repo.updateUsageRecord(usage.id, {
+    cloudExecutionMinutes: nextMinutes,
+    workspaceHours: nextHours,
+    updatedAt: new Date().toISOString(),
+  });
 }
 
-export function assertCanCreateProject(userId: string, currentCount: number): void {
-  const sub = getActiveSubscription(userId);
-  const plan = getPlanById(sub.planId);
-  const usage = getOrCreateMonthlyUsage(userId);
-  usage.projectCount = Math.max(0, Math.floor(currentCount));
-  usage.updatedAt = new Date().toISOString();
-  commitBillingState();
+export async function assertCanCreateProject(userId: string, currentCount: number): Promise<void> {
+  const repo = getBillingRepository();
+  const sub = await getActiveSubscription(userId);
+  const [plan, usage] = await Promise.all([
+    getPlanById(sub.planId),
+    getOrCreateMonthlyUsage(userId),
+  ]);
+
+  await repo.updateUsageRecord(usage.id, {
+    projectCount: Math.max(0, Math.floor(currentCount)),
+    updatedAt: new Date().toISOString(),
+  });
 
   if (currentCount >= plan.maxProjects) {
     throw Object.assign(
@@ -242,27 +268,32 @@ export function assertCanCreateProject(userId: string, currentCount: number): vo
   }
 }
 
-export function syncProjectMetrics(params: {
+export async function syncProjectMetrics(params: {
   userId: string;
   projectCount?: number;
   storageMb?: number;
-}): UsageRecord {
-  const usage = getOrCreateMonthlyUsage(params.userId);
+}): Promise<UsageRecord> {
+  const repo = getBillingRepository();
+  const usage = await getOrCreateMonthlyUsage(params.userId);
+  const patch: Partial<UsageRecord> = {
+    updatedAt: new Date().toISOString(),
+  };
   if (typeof params.projectCount === 'number' && Number.isFinite(params.projectCount)) {
-    usage.projectCount = Math.max(0, Math.floor(params.projectCount));
+    patch.projectCount = Math.max(0, Math.floor(params.projectCount));
   }
   if (typeof params.storageMb === 'number' && Number.isFinite(params.storageMb)) {
-    usage.storageMb = Math.max(0, Number(params.storageMb.toFixed(2)));
+    patch.storageMb = Math.max(0, Number(params.storageMb.toFixed(2)));
   }
-  usage.updatedAt = new Date().toISOString();
-  commitBillingState();
-  return usage;
+  return repo.updateUsageRecord(usage.id, patch);
 }
 
-export function assertAndRecordDeployment(userId: string): UsageRecord {
-  const sub = getActiveSubscription(userId);
-  const plan = getPlanById(sub.planId);
-  const usage = getOrCreateMonthlyUsage(userId);
+export async function assertAndRecordDeployment(userId: string): Promise<UsageRecord> {
+  const repo = getBillingRepository();
+  const sub = await getActiveSubscription(userId);
+  const [plan, usage] = await Promise.all([
+    getPlanById(sub.planId),
+    getOrCreateMonthlyUsage(userId),
+  ]);
 
   if (usage.deploymentsCount >= plan.maxDeploymentsPerMonth) {
     throw Object.assign(
@@ -273,8 +304,8 @@ export function assertAndRecordDeployment(userId: string): UsageRecord {
     );
   }
 
-  usage.deploymentsCount += 1;
-  usage.updatedAt = new Date().toISOString();
-  commitBillingState();
-  return usage;
+  return repo.updateUsageRecord(usage.id, {
+    deploymentsCount: usage.deploymentsCount + 1,
+    updatedAt: new Date().toISOString(),
+  });
 }

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type express from 'express';
 import { isServerlessRuntime } from '../config/runtime.ts';
+import { getSupabaseAdminClient, getSupabaseEnvFlags } from './supabaseService.ts';
 
 export interface SecurityEventRecord {
   id: string;
@@ -119,7 +120,6 @@ export function createRateLimiter(options?: { windowMs?: number; maxRequests?: n
 
 export function sanitizePromptInput(input: string): string {
   if (typeof input !== 'string') return '';
-  // Strip control characters or suspicious prompt injection boundary tokens if needed
   return input.slice(0, 50000);
 }
 
@@ -135,22 +135,59 @@ export function assertSafeFilePath(filePath: string): boolean {
 const DESTRUCTIVE_CHALLENGE_TTL_MS = 2 * 60 * 1000;
 const MAX_CHALLENGES = 500;
 
-interface DestructiveChallengeEntry {
+export interface DestructiveChallengeEntry {
+  nonce: string;
   userId: string;
   action: string;
   targetHash: string;
-  expiresAt: number;
+  expiresAtIso: string;
+  consumedAtIso: string | null;
+}
+
+export interface DestructiveChallengeRepository {
+  insertChallenge(entry: {
+    nonce: string;
+    userId: string;
+    action: string;
+    targetHash: string;
+    expiresAtIso: string;
+  }): Promise<void>;
+  findChallenge(nonce: string): Promise<DestructiveChallengeEntry | null>;
+  consumeChallengeAtomic(
+    nonce: string,
+    userId: string,
+    nowIso: string
+  ): Promise<DestructiveChallengeEntry | null>;
 }
 
 const globalChallengeStore = globalThis as typeof globalThis & {
   __pfDestructiveChallengeKey?: string;
-  __pfDestructiveChallenges?: Map<string, DestructiveChallengeEntry>;
+  __pfDestructiveChallenges?: Map<
+    string,
+    { userId: string; action: string; targetHash: string; expiresAt: number }
+  >;
+  __pfDestructiveChallengeTestRepo?: DestructiveChallengeRepository | null;
 };
+
+export function setDestructiveChallengeRepoForTests(
+  repo: DestructiveChallengeRepository | null
+): void {
+  globalChallengeStore.__pfDestructiveChallengeTestRepo = repo;
+}
 
 function getChallengeHmacKey(): string {
   const fromEnv =
     process.env['ENCRYPTION_SECRET']?.trim() || process.env['AUTH_SESSION_SECRET']?.trim();
   if (fromEnv && fromEnv.length >= 16) return fromEnv;
+
+  const serviceRole = process.env['SUPABASE_SERVICE_ROLE_KEY']?.trim();
+  if (serviceRole && serviceRole.length >= 16) {
+    return crypto
+      .createHmac('sha256', serviceRole)
+      .update('pf:destructive_challenge_hmac:v1')
+      .digest('hex');
+  }
+
   if (!globalChallengeStore.__pfDestructiveChallengeKey) {
     globalChallengeStore.__pfDestructiveChallengeKey = crypto.randomBytes(32).toString('hex');
   }
@@ -161,47 +198,131 @@ function hashChallengeTarget(target: string): string {
   return crypto.createHash('sha256').update(target, 'utf8').digest('hex');
 }
 
-export function issueDestructiveChallenge(params: {
+function isSupabaseChallengeDbConfigured(): boolean {
+  const flags = getSupabaseEnvFlags();
+  return Boolean(flags.urlConfigured && flags.serviceRoleConfigured);
+}
+
+const supabaseChallengeRepo: DestructiveChallengeRepository = {
+  async insertChallenge({ nonce, userId, action, targetHash, expiresAtIso }) {
+    const client = getSupabaseAdminClient();
+    const nowIso = new Date().toISOString();
+    await client.from('destructive_challenges').delete().lt('expires_at', nowIso);
+    const { error } = await client.from('destructive_challenges').insert({
+      nonce,
+      user_id: userId,
+      action,
+      target_hash: targetHash,
+      expires_at: expiresAtIso,
+    });
+    if (error) {
+      throw Object.assign(
+        new Error(`Failed to persist destructive confirmation challenge: ${error.message}`),
+        { status: 500, code: 'CHALLENGE_DB_ERROR' }
+      );
+    }
+  },
+
+  async findChallenge(nonce) {
+    const client = getSupabaseAdminClient();
+    const { data, error } = await client
+      .from('destructive_challenges')
+      .select('nonce, user_id, action, target_hash, expires_at, consumed_at')
+      .eq('nonce', nonce)
+      .maybeSingle();
+    if (error || !data) return null;
+    return {
+      nonce: String(data.nonce),
+      userId: String(data.user_id),
+      action: String(data.action),
+      targetHash: String(data.target_hash),
+      expiresAtIso: String(data.expires_at),
+      consumedAtIso: data.consumed_at ? String(data.consumed_at) : null,
+    };
+  },
+
+  async consumeChallengeAtomic(nonce, userId, nowIso) {
+    const client = getSupabaseAdminClient();
+    const { data, error } = await client
+      .from('destructive_challenges')
+      .update({ consumed_at: nowIso })
+      .eq('nonce', nonce)
+      .eq('user_id', userId)
+      .is('consumed_at', null)
+      .select('nonce, user_id, action, target_hash, expires_at, consumed_at')
+      .maybeSingle();
+    if (error || !data) return null;
+    return {
+      nonce: String(data.nonce),
+      userId: String(data.user_id),
+      action: String(data.action),
+      targetHash: String(data.target_hash),
+      expiresAtIso: String(data.expires_at),
+      consumedAtIso: data.consumed_at ? String(data.consumed_at) : nowIso,
+    };
+  },
+};
+
+function getActiveChallengeRepo(): DestructiveChallengeRepository | null {
+  if (globalChallengeStore.__pfDestructiveChallengeTestRepo) {
+    return globalChallengeStore.__pfDestructiveChallengeTestRepo;
+  }
+  return isSupabaseChallengeDbConfigured() ? supabaseChallengeRepo : null;
+}
+
+export async function issueDestructiveChallenge(params: {
   userId: string;
   action: string;
   target: string;
-}): { challengeToken: string; expiresAt: string } {
-  const store = (globalChallengeStore.__pfDestructiveChallenges ??= new Map());
+}): Promise<{ challengeToken: string; expiresAt: string }> {
   const now = Date.now();
-  for (const [key, entry] of store.entries()) {
-    if (entry.expiresAt <= now) store.delete(key);
-  }
-  while (store.size >= MAX_CHALLENGES) {
-    const oldest = store.keys().next().value;
-    if (!oldest) break;
-    store.delete(oldest);
-  }
-
   const nonce = crypto.randomBytes(24).toString('hex');
   const targetHash = hashChallengeTarget(params.target);
   const expiresAt = now + DESTRUCTIVE_CHALLENGE_TTL_MS;
+  const expiresAtIso = new Date(expiresAt).toISOString();
 
-  store.set(nonce, {
-    userId: params.userId,
-    action: params.action,
-    targetHash,
-    expiresAt,
-  });
+  const repo = getActiveChallengeRepo();
+  if (repo) {
+    await repo.insertChallenge({
+      nonce,
+      userId: params.userId,
+      action: params.action,
+      targetHash,
+      expiresAtIso,
+    });
+  } else {
+    const store = (globalChallengeStore.__pfDestructiveChallenges ??= new Map());
+    for (const [key, entry] of store.entries()) {
+      if (entry.expiresAt <= now) store.delete(key);
+    }
+    while (store.size >= MAX_CHALLENGES) {
+      const oldest = store.keys().next().value;
+      if (!oldest) break;
+      store.delete(oldest);
+    }
+
+    store.set(nonce, {
+      userId: params.userId,
+      action: params.action,
+      targetHash,
+      expiresAt,
+    });
+  }
 
   const payload = `${nonce}.${params.userId}.${params.action}.${targetHash}`;
   const sig = crypto.createHmac('sha256', getChallengeHmacKey()).update(payload).digest('base64url');
   return {
     challengeToken: `${nonce}.${sig}`,
-    expiresAt: new Date(expiresAt).toISOString(),
+    expiresAt: expiresAtIso,
   };
 }
 
-export function consumeDestructiveChallenge(params: {
+export async function consumeDestructiveChallenge(params: {
   challengeToken: string | undefined;
   userId: string;
   action: string;
   target: string;
-}): { ok: true } | { ok: false; reason: string } {
+}): Promise<{ ok: true } | { ok: false; reason: string }> {
   if (!params.challengeToken || typeof params.challengeToken !== 'string') {
     return {
       ok: false,
@@ -214,29 +335,77 @@ export function consumeDestructiveChallenge(params: {
     return { ok: false, reason: 'Malformed destructive confirmation token.' };
   }
 
-  const store = globalChallengeStore.__pfDestructiveChallenges;
-  const entry = store?.get(nonce);
-  if (!entry) {
-    return { ok: false, reason: 'Destructive confirmation challenge not found or already used.' };
+  const repo = getActiveChallengeRepo();
+  let matchedUserId: string;
+  let matchedAction: string;
+  let matchedTargetHash: string;
+  let matchedExpiresAtMs: number;
+
+  if (repo) {
+    const existing = await repo.findChallenge(nonce);
+    if (!existing || existing.consumedAtIso !== null) {
+      return {
+        ok: false,
+        reason: 'Destructive confirmation challenge not found or already used.',
+      };
+    }
+
+    if (existing.userId !== params.userId) {
+      return {
+        ok: false,
+        reason: 'Destructive confirmation token belongs to a different user.',
+      };
+    }
+
+    const consumed = await repo.consumeChallengeAtomic(
+      nonce,
+      params.userId,
+      new Date().toISOString()
+    );
+    if (!consumed) {
+      return {
+        ok: false,
+        reason: 'Destructive confirmation challenge not found or already used.',
+      };
+    }
+
+    matchedUserId = consumed.userId;
+    matchedAction = consumed.action;
+    matchedTargetHash = consumed.targetHash;
+    matchedExpiresAtMs = Date.parse(consumed.expiresAtIso);
+  } else {
+    const store = globalChallengeStore.__pfDestructiveChallenges;
+    const entry = store?.get(nonce);
+    if (!entry) {
+      return { ok: false, reason: 'Destructive confirmation challenge not found or already used.' };
+    }
+
+    if (entry.userId !== params.userId) {
+      return { ok: false, reason: 'Destructive confirmation token belongs to a different user.' };
+    }
+
+    // Consume single-use token
+    store?.delete(nonce);
+
+    matchedUserId = entry.userId;
+    matchedAction = entry.action;
+    matchedTargetHash = entry.targetHash;
+    matchedExpiresAtMs = entry.expiresAt;
   }
 
-  if (entry.userId !== params.userId) {
-    return { ok: false, reason: 'Destructive confirmation token belongs to a different user.' };
-  }
-
-  // Consume single-use token
-  store?.delete(nonce);
-
-  if (entry.expiresAt <= Date.now()) {
+  if (!Number.isFinite(matchedExpiresAtMs) || matchedExpiresAtMs <= Date.now()) {
     return { ok: false, reason: 'Destructive confirmation token has expired.' };
   }
 
   const expectedTargetHash = hashChallengeTarget(params.target);
-  if (entry.action !== params.action || entry.targetHash !== expectedTargetHash) {
-    return { ok: false, reason: 'Destructive confirmation token does not match requested operation.' };
+  if (matchedAction !== params.action || matchedTargetHash !== expectedTargetHash) {
+    return {
+      ok: false,
+      reason: 'Destructive confirmation token does not match requested operation.',
+    };
   }
 
-  const payload = `${nonce}.${params.userId}.${params.action}.${expectedTargetHash}`;
+  const payload = `${nonce}.${matchedUserId}.${params.action}.${expectedTargetHash}`;
   const expectedSig = crypto
     .createHmac('sha256', getChallengeHmacKey())
     .update(payload)
@@ -250,4 +419,3 @@ export function consumeDestructiveChallenge(params: {
 
   return { ok: true };
 }
-

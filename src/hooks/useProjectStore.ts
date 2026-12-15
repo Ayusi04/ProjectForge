@@ -1852,42 +1852,224 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
     [isAuthenticated]
   );
 
-  const addDeployment = useCallback((record: DeploymentRecord) => {
-    setState((prev) => ({
-      ...prev,
-      deployments: [record, ...prev.deployments],
-    }));
-  }, []);
+  const addDeployment = useCallback(
+    async (
+      input:
+        | DeploymentRecord
+        | {
+            projectId: string;
+            projectName?: string;
+            environment: 'Production' | 'Preview';
+            branch?: string;
+            mode?: 'vercel' | 'sandbox';
+          }
+    ): Promise<{ ok: boolean; deployment?: DeploymentRecord; error?: string }> => {
+      const targetProject = stateRef.current.projects.find((p) => p.id === input.projectId);
+      const branch = input.branch || targetProject?.branch || 'main';
 
-  const addEnvVar = useCallback((item: Omit<EnvVariable, 'id' | 'updatedAt'>) => {
-    setState((prev) => ({
-      ...prev,
-      envVars: [{ ...item, id: `env_${Date.now()}`, updatedAt: 'Just now' }, ...prev.envVars],
-    }));
-  }, []);
+      if (isAuthenticated) {
+        setWorkspaceSaving(true);
+        setWorkspaceError(null);
+        try {
+          const saved = await triggerDeploymentApi({
+            projectId: input.projectId,
+            environment: input.environment,
+            branch,
+            mode: 'mode' in input ? input.mode : undefined,
+          });
+          setState((prev) => ({
+            ...prev,
+            deployments: [saved, ...prev.deployments.filter((d) => d.id !== saved.id)],
+          }));
+          return { ok: true, deployment: saved };
+        } catch (err) {
+          const message =
+            err instanceof Error ? err.message : 'Failed to trigger deployment.';
+          setWorkspaceError(message);
+          return { ok: false, error: message };
+        } finally {
+          setWorkspaceSaving(false);
+        }
+      }
 
-  const deleteEnvVar = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      envVars: prev.envVars.filter((v) => v.id !== id),
-    }));
-  }, []);
+      const localRecord: DeploymentRecord =
+        'logs' in input
+          ? input
+          : {
+              id: `dep_${Date.now()}`,
+              projectId: input.projectId,
+              projectName: input.projectName || targetProject?.name || 'Workspace Project',
+              environment: input.environment,
+              branch,
+              commitSha: Math.random().toString(16).slice(2, 9),
+              status: 'Queued',
+              duration: '0.0s',
+              url: targetProject?.previewUrl || '',
+              createdAt: 'Just now',
+              logs: [
+                `[${new Date().toTimeString().slice(0, 8)}] Queued ${input.environment.toLowerCase()} preview manifest`,
+              ],
+            };
 
-  const addDomain = useCallback((domain: string, projectName: string) => {
-    setState((prev) => ({
-      ...prev,
-      domains: [
-        {
-          id: `dom_${Date.now()}`,
-          domain: domain.trim(),
-          projectName,
-          sslStatus: 'Pending DNS',
-          target: 'cname.projectforge.dev',
-        },
-        ...prev.domains,
-      ],
-    }));
-  }, []);
+      setState((prev) => ({
+        ...prev,
+        deployments: [localRecord, ...prev.deployments],
+      }));
+      return { ok: true, deployment: localRecord };
+    },
+    [isAuthenticated]
+  );
+
+  const addEnvVar = useCallback(
+    async (
+      item: Omit<EnvVariable, 'id' | 'updatedAt'> & { projectId?: string }
+    ): Promise<{ ok: boolean; envVar?: EnvVariable; error?: string }> => {
+      const resolvedProjectId =
+        item.projectId ||
+        stateRef.current.activeProjectId ||
+        stateRef.current.projects[0]?.id ||
+        '';
+
+      if (isAuthenticated) {
+        if (!resolvedProjectId) {
+          const message = 'Create or select a project before adding environment variables.';
+          setWorkspaceError(message);
+          return { ok: false, error: message };
+        }
+        setWorkspaceSaving(true);
+        setWorkspaceError(null);
+        try {
+          const saved = await upsertEnvVarApi(resolvedProjectId, {
+            key: item.key,
+            value: item.value,
+            environment: item.environment,
+            isSecret: item.isSecret ?? true,
+          });
+          setState((prev) => ({
+            ...prev,
+            envVars: [saved, ...prev.envVars.filter((v) => v.id !== saved.id)],
+          }));
+          return { ok: true, envVar: saved };
+        } catch (err) {
+          const message =
+            err instanceof Error ? err.message : 'Failed to save environment variable.';
+          setWorkspaceError(message);
+          return { ok: false, error: message };
+        } finally {
+          setWorkspaceSaving(false);
+        }
+      }
+
+      const localEnv: EnvVariable = {
+        ...item,
+        projectId: resolvedProjectId || undefined,
+        id: `env_${Date.now()}`,
+        updatedAt: 'Just now',
+      };
+      setState((prev) => ({
+        ...prev,
+        envVars: [localEnv, ...prev.envVars],
+      }));
+      return { ok: true, envVar: localEnv };
+    },
+    [isAuthenticated]
+  );
+
+  const deleteEnvVar = useCallback(
+    async (id: string): Promise<{ ok: boolean; error?: string }> => {
+      if (isAuthenticated) {
+        const target = stateRef.current.envVars.find((v) => v.id === id);
+        const projectId =
+          target?.projectId ||
+          stateRef.current.activeProjectId ||
+          stateRef.current.projects[0]?.id ||
+          '';
+        if (!projectId) {
+          const message = 'Unable to resolve parent project for environment variable deletion.';
+          setWorkspaceError(message);
+          return { ok: false, error: message };
+        }
+        setWorkspaceSaving(true);
+        setWorkspaceError(null);
+        try {
+          await deleteEnvVarApi(projectId, id);
+          setState((prev) => ({
+            ...prev,
+            envVars: prev.envVars.filter((v) => v.id !== id),
+          }));
+          return { ok: true };
+        } catch (err) {
+          const message =
+            err instanceof Error ? err.message : 'Failed to delete environment variable.';
+          setWorkspaceError(message);
+          return { ok: false, error: message };
+        } finally {
+          setWorkspaceSaving(false);
+        }
+      }
+
+      setState((prev) => ({
+        ...prev,
+        envVars: prev.envVars.filter((v) => v.id !== id),
+      }));
+      return { ok: true };
+    },
+    [isAuthenticated]
+  );
+
+  const addDomain = useCallback(
+    async (
+      domain: string,
+      projectNameOrId: string
+    ): Promise<{ ok: boolean; domain?: DomainRecord; error?: string }> => {
+      const matchedProject =
+        stateRef.current.projects.find(
+          (p) => p.id === projectNameOrId || p.name === projectNameOrId
+        ) ??
+        stateRef.current.projects.find((p) => p.id === stateRef.current.activeProjectId) ??
+        stateRef.current.projects[0];
+
+      if (isAuthenticated) {
+        if (!matchedProject?.id) {
+          const message = 'Create or select a project before attaching a custom domain.';
+          setWorkspaceError(message);
+          return { ok: false, error: message };
+        }
+        setWorkspaceSaving(true);
+        setWorkspaceError(null);
+        try {
+          const saved = await addDomainApi(matchedProject.id, domain.trim());
+          setState((prev) => ({
+            ...prev,
+            domains: [saved, ...prev.domains.filter((d) => d.id !== saved.id)],
+          }));
+          return { ok: true, domain: saved };
+        } catch (err) {
+          const message =
+            err instanceof Error ? err.message : 'Failed to attach custom domain.';
+          setWorkspaceError(message);
+          return { ok: false, error: message };
+        } finally {
+          setWorkspaceSaving(false);
+        }
+      }
+
+      const localDom: DomainRecord = {
+        id: `dom_${Date.now()}`,
+        projectId: matchedProject?.id,
+        domain: domain.trim(),
+        projectName: matchedProject?.name || projectNameOrId,
+        sslStatus: 'Pending DNS',
+        target: 'cname.projectforge.dev',
+      };
+      setState((prev) => ({
+        ...prev,
+        domains: [localDom, ...prev.domains],
+      }));
+      return { ok: true, domain: localDom };
+    },
+    [isAuthenticated]
+  );
 
   const toggleAuthProvider = useCallback((providerId: string) => {
     setState((prev) => ({

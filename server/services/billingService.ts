@@ -8,15 +8,25 @@ import {
 } from './subscriptionService.ts';
 import { getUsageHistory, getUsageSummaryWithWarnings } from './usageService.ts';
 
-export function getUserBillingOverview(userId: string, userEmail: string) {
-  const subscription = getActiveSubscription(userId, userEmail);
-  const plans = getAllPlans();
-  const usageSummary = getUsageSummaryWithWarnings(userId, userEmail);
-  const subscriptionHistory = getSubscriptionHistory(userId);
-  const payments = getUserPayments(userId);
-  const invoices = getUserInvoices(userId);
-  const creditHistory = getCreditHistory(userId);
-  const usageHistory = getUsageHistory(userId);
+export async function getUserBillingOverview(userId: string, userEmail: string) {
+  const subscription = await getActiveSubscription(userId, userEmail);
+  const [
+    plans,
+    usageSummary,
+    subscriptionHistory,
+    payments,
+    invoices,
+    creditHistory,
+    usageHistory,
+  ] = await Promise.all([
+    getAllPlans(),
+    getUsageSummaryWithWarnings(userId, userEmail),
+    getSubscriptionHistory(userId),
+    getUserPayments(userId),
+    getUserInvoices(userId),
+    getCreditHistory(userId),
+    getUsageHistory(userId),
+  ]);
   const paymentProviders = getPaymentProvidersStatus();
 
   return {

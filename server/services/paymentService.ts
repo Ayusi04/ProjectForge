@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import {
-  commitBillingState,
-  getBillingState,
+  getBillingRepository,
   type BillingCycle,
   type InvoiceRecord,
   type PaymentProviderId,
@@ -438,7 +437,7 @@ export async function initiateCheckout(params: {
   billingCycle: BillingCycle;
   provider: PaymentProviderId;
 }): Promise<CheckoutInitiationResult> {
-  const plan = getPlanById(params.planId);
+  const plan = await getPlanById(params.planId);
   if (plan.id === 'free') {
     throw Object.assign(new Error('Free plan does not require checkout. Use switch-to-free instead.'), {
       status: 400,
@@ -455,7 +454,7 @@ export async function initiateCheckout(params: {
 
   assertProviderConfigured(params.provider);
 
-  const paymentRecordId = `pay_${crypto.randomUUID()}`;
+  const paymentRecordId = crypto.randomUUID();
   const adapter = ADAPTERS[params.provider];
   const result = await adapter.createCheckout({
     userId: params.userId,
@@ -468,8 +467,7 @@ export async function initiateCheckout(params: {
     paymentRecordId,
   });
 
-  const state = getBillingState();
-  state.payments.unshift({
+  await getBillingRepository().insertPayment({
     id: paymentRecordId,
     userId: params.userId,
     userEmail: params.userEmail,
@@ -488,7 +486,6 @@ export async function initiateCheckout(params: {
     verifiedAt: null,
     createdAt: new Date().toISOString(),
   });
-  commitBillingState();
 
   return result;
 }
@@ -496,32 +493,29 @@ export async function initiateCheckout(params: {
 /**
  * Idempotent fulfillment called strictly after server-side payment verification or verified webhook.
  */
-function fulfillVerifiedPayment(params: {
+async function fulfillVerifiedPayment(params: {
   payment: PaymentRecord;
   providerPaymentId: string;
   eventId?: string;
-}): { payment: PaymentRecord; subscription: UserSubscriptionRecord; invoice: InvoiceRecord } {
-  const state = getBillingState();
-  const plan = getPlanById(params.payment.planId);
+}): Promise<{ payment: PaymentRecord; subscription: UserSubscriptionRecord; invoice: InvoiceRecord }> {
+  const repo = getBillingRepository();
+  const plan = await getPlanById(params.payment.planId);
 
   // Idempotency guard: if already succeeded, return existing subscription & invoice
   if (params.payment.status === 'succeeded' && params.payment.subscriptionId) {
-    const existingSub = state.userSubscriptions.find((s) => s.id === params.payment.subscriptionId)!;
-    const existingInv = issueInvoiceForPayment({
-      payment: params.payment,
-      subscription: existingSub,
-      plan,
-    });
-    return { payment: params.payment, subscription: existingSub, invoice: existingInv };
+    const existingSub = await repo.getSubscriptionById(params.payment.subscriptionId);
+    if (existingSub) {
+      const existingInv = await issueInvoiceForPayment({
+        payment: params.payment,
+        subscription: existingSub,
+        plan,
+      });
+      return { payment: params.payment, subscription: existingSub, invoice: existingInv };
+    }
   }
 
   const nowIso = new Date().toISOString();
-  params.payment.status = 'succeeded';
-  params.payment.providerPaymentId = params.providerPaymentId;
-  params.payment.verifiedAt = nowIso;
-  params.payment.failureReason = null;
-
-  const sub = activatePaidOrVerifiedSubscription({
+  const sub = await activatePaidOrVerifiedSubscription({
     userId: params.payment.userId,
     userEmail: params.payment.userEmail,
     planId: params.payment.planId,
@@ -529,23 +523,30 @@ function fulfillVerifiedPayment(params: {
     provider: params.payment.provider,
     providerSubscriptionId: params.providerPaymentId,
   });
-  params.payment.subscriptionId = sub.id;
 
-  const invoice = issueInvoiceForPayment({
-    payment: params.payment,
+  const updatedPayment = await repo.updatePayment(params.payment.id, {
+    status: 'succeeded',
+    providerPaymentId: params.providerPaymentId,
+    verifiedAt: nowIso,
+    failureReason: null,
+    subscriptionId: sub.id,
+  });
+
+  const invoice = await issueInvoiceForPayment({
+    payment: updatedPayment,
     subscription: sub,
     plan,
   });
 
-  if (params.eventId && !state.billingEvents.some((e) => e.eventId === params.eventId)) {
-    state.billingEvents.unshift({
-      id: `evt_${crypto.randomUUID()}`,
-      provider: params.payment.provider,
+  if (params.eventId) {
+    await repo.insertBillingEventIdempotent({
+      id: crypto.randomUUID(),
+      provider: updatedPayment.provider,
       eventId: params.eventId,
       eventType: 'payment.verified',
-      userId: params.payment.userId,
+      userId: updatedPayment.userId,
       payload: {
-        paymentId: params.payment.id,
+        paymentId: updatedPayment.id,
         invoiceNumber: invoice.invoiceNumber,
         planId: plan.id,
       },
@@ -553,8 +554,7 @@ function fulfillVerifiedPayment(params: {
     });
   }
 
-  commitBillingState();
-  return { payment: params.payment, subscription: sub, invoice };
+  return { payment: updatedPayment, subscription: sub, invoice };
 }
 
 export async function verifyClientPaymentReturn(params: {
@@ -569,12 +569,8 @@ export async function verifyClientPaymentReturn(params: {
   invoice?: InvoiceRecord;
   reason?: string;
 }> {
-  const state = getBillingState();
-  const payment = state.payments.find(
-    (p) =>
-      p.provider === params.provider &&
-      (p.providerOrderOrSessionId === params.orderOrSessionId || p.id === params.orderOrSessionId)
-  );
+  const repo = getBillingRepository();
+  const payment = await repo.findPaymentByOrderOrSession(params.provider, params.orderOrSessionId);
 
   if (!payment) {
     throw Object.assign(new Error('Payment session or order not found on server.'), {
@@ -590,7 +586,7 @@ export async function verifyClientPaymentReturn(params: {
   }
 
   if (payment.status === 'succeeded') {
-    const fulfilled = fulfillVerifiedPayment({
+    const fulfilled = await fulfillVerifiedPayment({
       payment,
       providerPaymentId: payment.providerPaymentId || payment.providerOrderOrSessionId,
     });
@@ -601,13 +597,14 @@ export async function verifyClientPaymentReturn(params: {
   const check = await adapter.verifyReturnPayment({ payment, payload: params.payload });
 
   if (!check.verified) {
-    payment.status = 'failed';
-    payment.failureReason = check.reason || 'Payment verification failed.';
-    commitBillingState();
-    return { verified: false, payment, reason: payment.failureReason };
+    const failedPayment = await repo.updatePayment(payment.id, {
+      status: 'failed',
+      failureReason: check.reason || 'Payment verification failed.',
+    });
+    return { verified: false, payment: failedPayment, reason: failedPayment.failureReason || undefined };
   }
 
-  const fulfilled = fulfillVerifiedPayment({
+  const fulfilled = await fulfillVerifiedPayment({
     payment,
     providerPaymentId: check.providerPaymentId,
   });
@@ -662,8 +659,9 @@ export async function handleStripeWebhook(rawBody: Buffer, sigHeader: string | u
     data?: { object?: Record<string, unknown> };
   };
 
-  const state = getBillingState();
-  if (state.billingEvents.some((e) => e.eventId === event.id)) {
+  const repo = getBillingRepository();
+  const existingEvent = await repo.getBillingEventByEventId(event.id);
+  if (existingEvent) {
     return { ok: true, idempotent: true, eventId: event.id };
   }
 
@@ -672,52 +670,56 @@ export async function handleStripeWebhook(rawBody: Buffer, sigHeader: string | u
   const paymentIntent =
     typeof obj['payment_intent'] === 'string' ? obj['payment_intent'] : sessionId;
 
+  let affectedUserId: string | null = null;
+
   if (event.type === 'checkout.session.completed') {
-    const payment = state.payments.find(
-      (p) => p.provider === 'stripe' && p.providerOrderOrSessionId === sessionId
-    );
+    const payment = await repo.findPaymentByOrderOrSession('stripe', sessionId);
     if (payment) {
-      fulfillVerifiedPayment({ payment, providerPaymentId: paymentIntent, eventId: event.id });
+      affectedUserId = payment.userId;
+      await fulfillVerifiedPayment({
+        payment,
+        providerPaymentId: paymentIntent,
+        eventId: event.id,
+      });
     }
   } else if (
     event.type === 'checkout.session.expired' ||
     event.type === 'payment_intent.payment_failed'
   ) {
-    const payment = state.payments.find(
-      (p) =>
-        p.provider === 'stripe' &&
-        (p.providerOrderOrSessionId === sessionId || p.providerPaymentId === paymentIntent)
-    );
+    const payment =
+      (sessionId ? await repo.findPaymentByOrderOrSession('stripe', sessionId) : null) ??
+      (paymentIntent ? await repo.findPaymentByProviderPaymentId('stripe', paymentIntent) : null);
     if (payment && payment.status !== 'succeeded') {
-      payment.status = 'failed';
-      payment.failureReason = `Stripe event: ${event.type}`;
+      affectedUserId = payment.userId;
+      await repo.updatePayment(payment.id, {
+        status: 'failed',
+        failureReason: `Stripe event: ${event.type}`,
+      });
     }
   } else if (event.type === 'charge.refunded') {
-    const payment = state.payments.find(
-      (p) => p.provider === 'stripe' && p.providerPaymentId === paymentIntent
-    );
+    const payment = await repo.findPaymentByProviderPaymentId('stripe', paymentIntent);
     if (payment) {
-      payment.status = 'refunded';
-      payment.refundedAmountCents = payment.amountCents;
-      payment.refundedAt = new Date().toISOString();
-      markInvoiceRefunded(payment.id);
-      downgradeToFreePlan(payment.userId, payment.userEmail);
+      affectedUserId = payment.userId;
+      await repo.updatePayment(payment.id, {
+        status: 'refunded',
+        refundedAmountCents: payment.amountCents,
+        refundedAt: new Date().toISOString(),
+      });
+      await markInvoiceRefunded(payment.id);
+      await downgradeToFreePlan(payment.userId, payment.userEmail);
     }
   }
 
-  if (!state.billingEvents.some((e) => e.eventId === event.id)) {
-    state.billingEvents.unshift({
-      id: `evt_${crypto.randomUUID()}`,
-      provider: 'stripe',
-      eventId: event.id,
-      eventType: event.type,
-      userId: null,
-      payload: { objectId: sessionId },
-      processedAt: new Date().toISOString(),
-    });
-  }
+  await repo.insertBillingEventIdempotent({
+    id: crypto.randomUUID(),
+    provider: 'stripe',
+    eventId: event.id,
+    eventType: event.type,
+    userId: affectedUserId,
+    payload: { objectId: sessionId },
+    processedAt: new Date().toISOString(),
+  });
 
-  commitBillingState();
   return { ok: true, idempotent: false, eventId: event.id, type: event.type };
 }
 
@@ -753,51 +755,54 @@ export async function handleRazorpayWebhook(rawBody: Buffer, sigHeader: string |
   const paymentId = paymentEntity?.id || '';
   const eventId = `rzp_${payload.event}_${paymentId || orderId}`;
 
-  const state = getBillingState();
-  if (state.billingEvents.some((e) => e.eventId === eventId)) {
+  const repo = getBillingRepository();
+  const existingEvent = await repo.getBillingEventByEventId(eventId);
+  if (existingEvent) {
     return { ok: true, idempotent: true, eventId };
   }
 
-  const payment = state.payments.find(
-    (p) => p.provider === 'razorpay' && p.providerOrderOrSessionId === orderId
-  );
+  const payment = orderId ? await repo.findPaymentByOrderOrSession('razorpay', orderId) : null;
 
   if (
     (payload.event === 'payment.captured' || payload.event === 'order.paid') &&
     payment &&
     paymentId
   ) {
-    fulfillVerifiedPayment({ payment, providerPaymentId: paymentId, eventId });
+    await fulfillVerifiedPayment({ payment, providerPaymentId: paymentId, eventId });
   } else if (payload.event === 'payment.failed' && payment && payment.status !== 'succeeded') {
-    payment.status = 'failed';
-    payment.failureReason = paymentEntity?.error_description || 'Razorpay payment failed.';
-  } else if (payload.event === 'refund.processed' && payment) {
-    payment.status = 'refunded';
-    payment.refundedAmountCents = payment.amountCents;
-    payment.refundedAt = new Date().toISOString();
-    markInvoiceRefunded(payment.id);
-    downgradeToFreePlan(payment.userId, payment.userEmail);
-  }
-
-  if (!state.billingEvents.some((e) => e.eventId === eventId)) {
-    state.billingEvents.unshift({
-      id: `evt_${crypto.randomUUID()}`,
-      provider: 'razorpay',
-      eventId,
-      eventType: payload.event,
-      userId: payment?.userId ?? null,
-      payload: { orderId, paymentId },
-      processedAt: new Date().toISOString(),
+    await repo.updatePayment(payment.id, {
+      status: 'failed',
+      failureReason: paymentEntity?.error_description || 'Razorpay payment failed.',
     });
+  } else if (payload.event === 'refund.processed' && payment) {
+    await repo.updatePayment(payment.id, {
+      status: 'refunded',
+      refundedAmountCents: payment.amountCents,
+      refundedAt: new Date().toISOString(),
+    });
+    await markInvoiceRefunded(payment.id);
+    await downgradeToFreePlan(payment.userId, payment.userEmail);
   }
 
-  commitBillingState();
+  await repo.insertBillingEventIdempotent({
+    id: crypto.randomUUID(),
+    provider: 'razorpay',
+    eventId,
+    eventType: payload.event,
+    userId: payment?.userId ?? null,
+    payload: { orderId, paymentId },
+    processedAt: new Date().toISOString(),
+  });
+
   return { ok: true, idempotent: false, eventId, type: payload.event };
 }
 
-export async function issueRefundForPayment(paymentId: string, reason?: string): Promise<PaymentRecord> {
-  const state = getBillingState();
-  const payment = state.payments.find((p) => p.id === paymentId);
+export async function issueRefundForPayment(
+  paymentId: string,
+  reason?: string
+): Promise<PaymentRecord> {
+  const repo = getBillingRepository();
+  const payment = await repo.getPaymentById(paymentId);
   if (!payment) {
     throw Object.assign(new Error('Payment record not found.'), { status: 404 });
   }
@@ -810,16 +815,16 @@ export async function issueRefundForPayment(paymentId: string, reason?: string):
   const adapter = ADAPTERS[payment.provider];
   await adapter.refundPayment({ payment, reason });
 
-  payment.status = 'refunded';
-  payment.refundedAmountCents = payment.amountCents;
-  payment.refundedAt = new Date().toISOString();
-  markInvoiceRefunded(payment.id);
-  downgradeToFreePlan(payment.userId, payment.userEmail);
-  commitBillingState();
-  return payment;
+  const refunded = await repo.updatePayment(payment.id, {
+    status: 'refunded',
+    refundedAmountCents: payment.amountCents,
+    refundedAt: new Date().toISOString(),
+  });
+  await markInvoiceRefunded(refunded.id);
+  await downgradeToFreePlan(refunded.userId, refunded.userEmail);
+  return refunded;
 }
 
-export function getUserPayments(userId: string): PaymentRecord[] {
-  const state = getBillingState();
-  return state.payments.filter((p) => p.userId === userId);
+export async function getUserPayments(userId: string): Promise<PaymentRecord[]> {
+  return getBillingRepository().listPayments(userId, 100);
 }

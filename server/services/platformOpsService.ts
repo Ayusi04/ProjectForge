@@ -1359,7 +1359,7 @@ export function createPlatformOpsService(
         }
 
         // Check monthly deployment quota only after verifying provider availability
-        assertAndRecordDeployment(userId);
+        await assertAndRecordDeployment(userId);
 
         const files = await db.listFilesByProject(project.id, userId);
         if (files.length === 0) {
@@ -1496,7 +1496,7 @@ export function createPlatformOpsService(
       }
 
       // Sandbox preview manifest (honestly marked as non-live sandbox record, never faked as Live)
-      assertAndRecordDeployment(userId);
+      await assertAndRecordDeployment(userId);
       const files = await db.listFilesByProject(project.id, userId);
       const commitSha = crypto.randomBytes(4).toString('hex').slice(0, 7);
       const saved = await db.insertDeployment({

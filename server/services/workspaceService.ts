@@ -333,6 +333,7 @@ export interface WorkspaceDbAdapter {
       status: 'completed' | 'failed' | 'applied' | 'rejected';
       error_message: string | null;
       error_code: string | null;
+      created_at?: string;
     }>
   ): Promise<DbAiHistoryRow[]>;
 
@@ -1027,28 +1028,39 @@ export function createSupabaseWorkspaceDbAdapter(): WorkspaceDbAdapter {
         .from('project_settings')
         .select('*')
         .eq('user_id', userId);
-      const { data, error } =
-        projectId === null
-          ? await query.is('project_id', null).maybeSingle<DbProjectSettingsRow>()
-          : await query.eq('project_id', projectId).maybeSingle<DbProjectSettingsRow>();
+      if (projectId === null) {
+        const { data, error } = await query
+          .is('project_id', null)
+          .order('updated_at', { ascending: false })
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .returns<DbProjectSettingsRow[]>();
+        throwIfSupabaseError(error, 'Failed to load settings');
+        return data?.[0] ?? null;
+      }
+      const { data, error } = await query
+        .eq('project_id', projectId)
+        .maybeSingle<DbProjectSettingsRow>();
       throwIfSupabaseError(error, 'Failed to load settings');
       return data ?? null;
     },
 
     async upsertSettings(input) {
       if (input.project_id === null) {
+        const updatePatch = {
+          default_model_id: input.default_model_id,
+          ai_temperature: input.ai_temperature,
+          custom_system_prompt: input.custom_system_prompt,
+          build_command: input.build_command,
+          output_directory: input.output_directory,
+          editor_preferences: input.editor_preferences,
+        };
+
         const existing = await this.getSettingsForProject(null, input.user_id);
         if (existing) {
           const { data, error } = await client()
             .from('project_settings')
-            .update({
-              default_model_id: input.default_model_id,
-              ai_temperature: input.ai_temperature,
-              custom_system_prompt: input.custom_system_prompt,
-              build_command: input.build_command,
-              output_directory: input.output_directory,
-              editor_preferences: input.editor_preferences,
-            })
+            .update(updatePatch)
             .eq('id', existing.id)
             .eq('user_id', input.user_id)
             .select('*')
@@ -1056,13 +1068,34 @@ export function createSupabaseWorkspaceDbAdapter(): WorkspaceDbAdapter {
           throwIfSupabaseError(error, 'Failed to update user preferences');
           return requireSingleRow(data, 'Failed to update user preferences');
         }
-        const { data, error } = await client()
+
+        const { data: inserted, error: insertError } = await client()
           .from('project_settings')
           .insert(input)
           .select('*')
           .single<DbProjectSettingsRow>();
-        throwIfSupabaseError(error, 'Failed to save user preferences');
-        return requireSingleRow(data, 'Failed to save user preferences');
+
+        if (!insertError) {
+          return requireSingleRow(inserted, 'Failed to save user preferences');
+        }
+
+        if (insertError.code === '23505') {
+          const winner = await this.getSettingsForProject(null, input.user_id);
+          if (winner) {
+            const { data: retried, error: retryError } = await client()
+              .from('project_settings')
+              .update(updatePatch)
+              .eq('id', winner.id)
+              .eq('user_id', input.user_id)
+              .select('*')
+              .single<DbProjectSettingsRow>();
+            throwIfSupabaseError(retryError, 'Failed to update user preferences');
+            return requireSingleRow(retried, 'Failed to update user preferences');
+          }
+        }
+
+        throwIfSupabaseError(insertError, 'Failed to save user preferences');
+        throw httpError(500, 'DATABASE_ERROR', 'Failed to save user preferences.');
       }
 
       const { data, error } = await client()
@@ -1098,25 +1131,65 @@ export function createSupabaseWorkspaceDbAdapter(): WorkspaceDbAdapter {
     },
 
     async replaceProjectMessages(projectId, userId, messages) {
-      const { error: delError } = await client()
+      if (messages.length === 0) {
+        const { error: delError } = await client()
+          .from('ai_generation_history')
+          .delete()
+          .eq('project_id', projectId)
+          .eq('user_id', userId);
+        throwIfSupabaseError(delError, 'Failed to sync project messages');
+        return [];
+      }
+
+      const baseMs = Date.now();
+      const seenIds = new Set<string>();
+      const rows = messages.map((m, index) => {
+        const candidateId = typeof m.id === 'string' && isValidUuid(m.id) ? m.id.trim() : '';
+        const id = candidateId && !seenIds.has(candidateId) ? candidateId : crypto.randomUUID();
+        seenIds.add(id);
+        const createdAt =
+          typeof m.created_at === 'string' && m.created_at.trim()
+            ? m.created_at.trim()
+            : new Date(baseMs + index).toISOString();
+        return {
+          id,
+          project_id: projectId,
+          user_id: userId,
+          role: m.role,
+          content: m.content,
+          provider_id: m.provider_id ?? null,
+          model_id: m.model_id ?? null,
+          changed_files: m.changed_files ?? [],
+          pending_changes: m.pending_changes ?? null,
+          attachments: m.attachments ?? [],
+          tokens_input: m.tokens_input ?? 0,
+          tokens_output: m.tokens_output ?? 0,
+          credits_used: m.credits_used ?? 0,
+          status: m.status,
+          error_message: m.error_message ?? null,
+          error_code: m.error_code ?? null,
+          created_at: createdAt,
+        };
+      });
+
+      const { data: savedRows, error: upsertError } = await client()
+        .from('ai_generation_history')
+        .upsert(rows, { onConflict: 'id' })
+        .select('*')
+        .order('created_at', { ascending: true })
+        .returns<DbAiHistoryRow[]>();
+      throwIfSupabaseError(upsertError, 'Failed to save project messages');
+
+      const keepList = `(${rows.map((r) => r.id).join(',')})`;
+      const { error: pruneError } = await client()
         .from('ai_generation_history')
         .delete()
         .eq('project_id', projectId)
-        .eq('user_id', userId);
-      throwIfSupabaseError(delError, 'Failed to sync project messages');
-      if (messages.length === 0) return [];
-      const rows = messages.map((m) => ({
-        project_id: projectId,
-        user_id: userId,
-        ...m,
-      }));
-      const { data, error } = await client()
-        .from('ai_generation_history')
-        .insert(rows)
-        .select('*')
-        .returns<DbAiHistoryRow[]>();
-      throwIfSupabaseError(error, 'Failed to save project messages');
-      return data ?? [];
+        .eq('user_id', userId)
+        .not('id', 'in', keepList);
+      throwIfSupabaseError(pruneError, 'Failed to prune removed project messages');
+
+      return savedRows ?? [];
     },
 
     async logActivity(input) {
@@ -1385,7 +1458,7 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
       }
     ): Promise<WorkspaceProjectDto> {
       const existingProjects = await db.listProjectsByUser(authUser.userId);
-      assertCanCreateProject(authUser.userId, existingProjects.length);
+      await assertCanCreateProject(authUser.userId, existingProjects.length);
 
       await db.ensureProfile({
         userId: authUser.userId,
@@ -2248,9 +2321,11 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
         if (modelId.startsWith('claude-')) return 'anthropic';
         return 'gemini';
       };
+      const baseMs = Date.now();
+      const seenIds = new Set<string>();
       const formatted = trimmed
         .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object'))
-        .map((m) => {
+        .map((m, index) => {
           const role = m.role === 'user' ? ('user' as const) : ('assistant' as const);
           const pending =
             m.pendingChanges && typeof m.pendingChanges === 'object' && !Array.isArray(m.pendingChanges)
@@ -2270,8 +2345,11 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
             typeof m.providerId === 'string' && m.providerId.trim()
               ? m.providerId.trim().slice(0, 40)
               : inferProvider(modelId);
+          const candidateId = isValidUuid(m.id) ? String(m.id).trim() : '';
+          const id = candidateId && !seenIds.has(candidateId) ? candidateId : crypto.randomUUID();
+          seenIds.add(id);
           return {
-            ...(isValidUuid(m.id) ? { id: String(m.id).trim() } : {}),
+            id,
             role,
             content: typeof m.content === 'string' ? m.content.slice(0, 50000) : '',
             provider_id: providerId,
@@ -2296,6 +2374,7 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
             status,
             error_message: typeof m.error === 'string' ? m.error.slice(0, 500) : null,
             error_code: typeof m.errorCode === 'string' ? m.errorCode.slice(0, 80) : null,
+            created_at: new Date(baseMs + index).toISOString(),
           };
         });
 
@@ -2368,7 +2447,7 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
         }
 
         try {
-          assertCanCreateProject(authUser.userId, currentCount);
+          await assertCanCreateProject(authUser.userId, currentCount);
         } catch (quotaErr) {
           failedProjects.push({
             localId: localId || name,

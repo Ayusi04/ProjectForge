@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import {
-  commitBillingState,
-  getBillingState,
+  getBillingRepository,
   getDefaultPlans,
   type BillingCycle,
   type PaymentProviderId,
@@ -11,15 +10,13 @@ import {
 } from './billingStore.ts';
 import { grantPlanCredits } from './creditService.ts';
 
-export function getAllPlans(): SubscriptionPlanRecord[] {
-  const state = getBillingState();
-  return state.subscriptionPlans;
+export async function getAllPlans(): Promise<SubscriptionPlanRecord[]> {
+  return getBillingRepository().listPlans();
 }
 
-export function getPlanById(planId: string): SubscriptionPlanRecord {
-  const state = getBillingState();
-  const found = state.subscriptionPlans.find((p) => p.id === planId && p.isActive);
-  if (!found) {
+export async function getPlanById(planId: string): Promise<SubscriptionPlanRecord> {
+  const found = await getBillingRepository().getPlanById(planId);
+  if (!found || !found.isActive) {
     throw Object.assign(new Error(`Subscription plan "${planId}" not found or inactive.`), {
       status: 404,
       code: 'PLAN_NOT_FOUND',
@@ -28,16 +25,20 @@ export function getPlanById(planId: string): SubscriptionPlanRecord {
   return found;
 }
 
-export function getActiveSubscription(userId: string, userEmail = ''): UserSubscriptionRecord {
-  const state = getBillingState();
-  const active = state.userSubscriptions.find(
-    (s) => s.userId === userId && (s.status === 'active' || s.status === 'trialing')
-  );
+export async function getActiveSubscription(
+  userId: string,
+  userEmail = ''
+): Promise<UserSubscriptionRecord> {
+  const repo = getBillingRepository();
+  const active = await repo.getActiveSubscription(userId);
   if (active) return active;
 
   const now = new Date().toISOString();
-  const freeSub: UserSubscriptionRecord = {
-    id: `sub_${crypto.randomUUID()}`,
+  const plans = await repo.listPlans();
+  const freePlan = plans.find((p) => p.id === 'free') ?? getDefaultPlans()[0];
+
+  const freeSub = await repo.insertSubscription({
+    id: crypto.randomUUID(),
     userId,
     userEmail: userEmail || 'developer@projectforge.dev',
     planId: 'free',
@@ -51,50 +52,38 @@ export function getActiveSubscription(userId: string, userEmail = ''): UserSubsc
     canceledAt: null,
     createdAt: now,
     updatedAt: now,
-  };
-  state.userSubscriptions.unshift(freeSub);
-  const freePlan = state.subscriptionPlans.find((p) => p.id === 'free') ?? getDefaultPlans()[0];
-  grantPlanCredits(userId, freePlan.monthlyAiCredits, freeSub.id, 'Free plan activation');
-  commitBillingState();
+  });
+
+  await grantPlanCredits(userId, freePlan.monthlyAiCredits, freeSub.id, 'Free plan activation');
   return freeSub;
 }
 
-export function getSubscriptionHistory(userId: string): UserSubscriptionRecord[] {
-  const state = getBillingState();
-  return state.userSubscriptions
-    .filter((s) => s.userId === userId)
-    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+export async function getSubscriptionHistory(userId: string): Promise<UserSubscriptionRecord[]> {
+  return getBillingRepository().listSubscriptions(userId);
 }
 
 /**
  * Only called internally by verified payment fulfillment OR for Free plan downgrades.
  */
-export function activatePaidOrVerifiedSubscription(params: {
+export async function activatePaidOrVerifiedSubscription(params: {
   userId: string;
   userEmail: string;
   planId: PlanId;
   billingCycle: BillingCycle;
   provider: PaymentProviderId | 'internal';
   providerSubscriptionId?: string | null;
-}): UserSubscriptionRecord {
-  const state = getBillingState();
-  const plan = getPlanById(params.planId);
+}): Promise<UserSubscriptionRecord> {
+  const repo = getBillingRepository();
+  const plan = await getPlanById(params.planId);
   const now = new Date();
   const nowIso = now.toISOString();
   const durationDays = params.billingCycle === 'yearly' ? 365 : 30;
   const periodEndIso = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000).toISOString();
 
-  // Supersede previous active subscription
-  for (const sub of state.userSubscriptions) {
-    if (sub.userId === params.userId && sub.status === 'active') {
-      sub.status = 'canceled';
-      sub.canceledAt = nowIso;
-      sub.updatedAt = nowIso;
-    }
-  }
+  await repo.cancelActiveSubscriptions(params.userId, nowIso);
 
-  const nextSub: UserSubscriptionRecord = {
-    id: `sub_${crypto.randomUUID()}`,
+  const nextSub = await repo.insertSubscription({
+    id: crypto.randomUUID(),
     userId: params.userId,
     userEmail: params.userEmail,
     planId: plan.id,
@@ -108,20 +97,21 @@ export function activatePaidOrVerifiedSubscription(params: {
     canceledAt: null,
     createdAt: nowIso,
     updatedAt: nowIso,
-  };
+  });
 
-  state.userSubscriptions.unshift(nextSub);
-  grantPlanCredits(
+  await grantPlanCredits(
     params.userId,
     plan.monthlyAiCredits,
     nextSub.id,
     `${plan.name} (${params.billingCycle}) subscription activated`
   );
-  commitBillingState();
   return nextSub;
 }
 
-export function downgradeToFreePlan(userId: string, userEmail: string): UserSubscriptionRecord {
+export async function downgradeToFreePlan(
+  userId: string,
+  userEmail: string
+): Promise<UserSubscriptionRecord> {
   return activatePaidOrVerifiedSubscription({
     userId,
     userEmail,
@@ -131,13 +121,13 @@ export function downgradeToFreePlan(userId: string, userEmail: string): UserSubs
   });
 }
 
-export function cancelUserSubscription(params: {
+export async function cancelUserSubscription(params: {
   userId: string;
   userEmail: string;
   immediate?: boolean;
-}): UserSubscriptionRecord {
-  const state = getBillingState();
-  const active = getActiveSubscription(params.userId, params.userEmail);
+}): Promise<UserSubscriptionRecord> {
+  const repo = getBillingRepository();
+  const active = await getActiveSubscription(params.userId, params.userEmail);
   const nowIso = new Date().toISOString();
 
   if (active.planId === 'free') {
@@ -147,30 +137,35 @@ export function cancelUserSubscription(params: {
   }
 
   if (params.immediate) {
-    active.status = 'canceled';
-    active.canceledAt = nowIso;
-    active.updatedAt = nowIso;
-    commitBillingState();
+    await repo.updateSubscription(active.id, {
+      status: 'canceled',
+      canceledAt: nowIso,
+      updatedAt: nowIso,
+    });
     return downgradeToFreePlan(params.userId, params.userEmail);
   }
 
-  active.cancelAtPeriodEnd = true;
-  active.canceledAt = nowIso;
-  active.updatedAt = nowIso;
-  commitBillingState();
-  return active;
+  return repo.updateSubscription(active.id, {
+    cancelAtPeriodEnd: true,
+    canceledAt: nowIso,
+    updatedAt: nowIso,
+  });
 }
 
-export function renewUserSubscription(userId: string, userEmail: string): UserSubscriptionRecord {
-  const active = getActiveSubscription(userId, userEmail);
+export async function renewUserSubscription(
+  userId: string,
+  userEmail: string
+): Promise<UserSubscriptionRecord> {
+  const repo = getBillingRepository();
+  const active = await getActiveSubscription(userId, userEmail);
   const nowIso = new Date().toISOString();
 
   if (active.cancelAtPeriodEnd) {
-    active.cancelAtPeriodEnd = false;
-    active.canceledAt = null;
-    active.updatedAt = nowIso;
-    commitBillingState();
-    return active;
+    return repo.updateSubscription(active.id, {
+      cancelAtPeriodEnd: false,
+      canceledAt: null,
+      updatedAt: nowIso,
+    });
   }
 
   // Paid plan renewals require a verified checkout payment; Free plan extends its monthly window
@@ -182,11 +177,12 @@ export function renewUserSubscription(userId: string, userEmail: string): UserSu
   }
 
   const durationDays = 30;
-  active.currentPeriodStart = nowIso;
-  active.currentPeriodEnd = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000).toISOString();
-  active.updatedAt = nowIso;
-  const plan = getPlanById('free');
-  grantPlanCredits(userId, plan.monthlyAiCredits, active.id, 'Free plan monthly renewal');
-  commitBillingState();
-  return active;
+  const updated = await repo.updateSubscription(active.id, {
+    currentPeriodStart: nowIso,
+    currentPeriodEnd: new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000).toISOString(),
+    updatedAt: nowIso,
+  });
+  const plan = await getPlanById('free');
+  await grantPlanCredits(userId, plan.monthlyAiCredits, updated.id, 'Free plan monthly renewal');
+  return updated;
 }

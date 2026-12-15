@@ -2,12 +2,17 @@ import crypto from 'node:crypto';
 import type express from 'express';
 import {
   ensureUserBillingAccount,
-  getBillingState,
+  getBillingRepository,
   getConfiguredAdminEmails,
+  isValidUuid,
   type AdminRoleType,
 } from '../services/billingStore.ts';
 import { logSecurityEvent } from '../services/securityMiddleware.ts';
-import { getSupabaseAdminClient, getSupabaseEnvFlags, getSupabasePgPool } from '../services/supabaseService.ts';
+import {
+  getSupabaseAdminClient,
+  getSupabaseEnvFlags,
+  getSupabasePgPool,
+} from '../services/supabaseService.ts';
 
 export interface VerifiedTokenClaims {
   userId: string;
@@ -30,6 +35,16 @@ export interface AuthUser {
 export type TokenVerifier = (token: string) => Promise<VerifiedTokenClaims | null>;
 export type RoleResolver = (claims: VerifiedTokenClaims) => Promise<AdminRoleType | null>;
 
+export interface RevokedTokenRepository {
+  upsertRevokedToken(params: {
+    tokenHash: string;
+    userId: string | null;
+    expiresAtIso: string;
+    revokedAtIso: string;
+  }): Promise<void>;
+  findValidRevokedToken(tokenHash: string, nowIso: string): Promise<{ expiresAtIso: string } | null>;
+}
+
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
@@ -41,9 +56,14 @@ declare global {
 
 const globalAuthSecurity = globalThis as typeof globalThis & {
   __pfRevokedTokens?: Map<string, number>;
+  __pfRevokedTokenTestRepo?: RevokedTokenRepository | null;
 };
 
 const revokedTokens = (globalAuthSecurity.__pfRevokedTokens ??= new Map<string, number>());
+
+export function setRevokedTokenRepoForTests(repo: RevokedTokenRepository | null): void {
+  globalAuthSecurity.__pfRevokedTokenTestRepo = repo;
+}
 
 function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token, 'utf8').digest('hex');
@@ -58,20 +78,102 @@ function pruneRevokedTokens(): void {
   }
 }
 
-export function revokeAccessToken(token: string, expSeconds?: number): void {
-  if (!token) return;
-  pruneRevokedTokens();
-  const fallbackMs = Date.now() + 24 * 60 * 60 * 1000;
-  const expiresAt = typeof expSeconds === 'number' && Number.isFinite(expSeconds)
-    ? Math.max(Date.now() + 60_000, expSeconds * 1000)
-    : fallbackMs;
-  revokedTokens.set(hashToken(token), expiresAt);
+function isSupabaseRestConfigured(): boolean {
+  const flags = getSupabaseEnvFlags();
+  return Boolean(flags.urlConfigured && flags.serviceRoleConfigured);
 }
 
-export function isAccessTokenRevoked(token: string): boolean {
+const supabaseRevokedTokenRepo: RevokedTokenRepository = {
+  async upsertRevokedToken({ tokenHash, userId, expiresAtIso, revokedAtIso }) {
+    const client = getSupabaseAdminClient();
+    const nowIso = new Date().toISOString();
+    await client.from('revoked_access_tokens').delete().lt('expires_at', nowIso);
+    const { error } = await client.from('revoked_access_tokens').upsert(
+      {
+        token_hash: tokenHash,
+        user_id: userId && isValidUuid(userId) ? userId : null,
+        expires_at: expiresAtIso,
+        revoked_at: revokedAtIso,
+      },
+      { onConflict: 'token_hash' }
+    );
+    if (error) {
+      console.warn('[ProjectForge Auth] Failed to persist token revocation to DB:', error.message);
+    }
+  },
+
+  async findValidRevokedToken(tokenHash, nowIso) {
+    const client = getSupabaseAdminClient();
+    const { data, error } = await client
+      .from('revoked_access_tokens')
+      .select('expires_at')
+      .eq('token_hash', tokenHash)
+      .gt('expires_at', nowIso)
+      .maybeSingle();
+    if (error || !data) return null;
+    return { expiresAtIso: String(data.expires_at) };
+  },
+};
+
+function getActiveRevokedRepo(): RevokedTokenRepository | null {
+  if (globalAuthSecurity.__pfRevokedTokenTestRepo) {
+    return globalAuthSecurity.__pfRevokedTokenTestRepo;
+  }
+  return isSupabaseRestConfigured() ? supabaseRevokedTokenRepo : null;
+}
+
+export async function revokeAccessToken(
+  token: string,
+  expSeconds?: number,
+  userId?: string | null
+): Promise<void> {
+  if (!token) return;
   pruneRevokedTokens();
-  const expiresAt = revokedTokens.get(hashToken(token));
-  return Boolean(expiresAt && expiresAt > Date.now());
+  const now = Date.now();
+  const fallbackMs = now + 24 * 60 * 60 * 1000;
+  const expiresAt =
+    typeof expSeconds === 'number' && Number.isFinite(expSeconds)
+      ? Math.max(now + 60_000, expSeconds * 1000)
+      : fallbackMs;
+  const tokenHash = hashToken(token);
+  revokedTokens.set(tokenHash, expiresAt);
+
+  const repo = getActiveRevokedRepo();
+  if (repo) {
+    await repo.upsertRevokedToken({
+      tokenHash,
+      userId: userId ?? null,
+      expiresAtIso: new Date(expiresAt).toISOString(),
+      revokedAtIso: new Date(now).toISOString(),
+    });
+  }
+}
+
+export async function isAccessTokenRevoked(token: string): Promise<boolean> {
+  pruneRevokedTokens();
+  const tokenHash = hashToken(token);
+  const expiresAt = revokedTokens.get(tokenHash);
+  if (expiresAt && expiresAt > Date.now()) {
+    return true;
+  }
+
+  const repo = getActiveRevokedRepo();
+  if (repo) {
+    try {
+      const row = await repo.findValidRevokedToken(tokenHash, new Date().toISOString());
+      if (row) {
+        const parsedExp = Date.parse(row.expiresAtIso);
+        if (Number.isFinite(parsedExp) && parsedExp > Date.now()) {
+          revokedTokens.set(tokenHash, parsedExp);
+          return true;
+        }
+      }
+    } catch {
+      // Non-fatal fallback
+    }
+  }
+
+  return false;
 }
 
 export function extractBearerToken(req: express.Request): string | null {
@@ -129,33 +231,67 @@ export async function verifySupabaseJwtToken(token: string): Promise<VerifiedTok
 }
 
 async function lookupRoleInDatabase(userId: string): Promise<AdminRoleType | null> {
-  const { dbUrlConfigured } = getSupabaseEnvFlags();
-  if (!dbUrlConfigured) return null;
+  const flags = getSupabaseEnvFlags();
 
-  try {
-    const pool = getSupabasePgPool();
+  if (flags.urlConfigured && flags.serviceRoleConfigured) {
+    try {
+      const client = getSupabaseAdminClient();
+      const { data: profileRow } = await client
+        .from('user_profiles')
+        .select('app_role')
+        .eq('id', userId)
+        .maybeSingle();
+      const profileRole = profileRow?.app_role;
+      if (profileRole === 'super_admin' || profileRole === 'admin' || profileRole === 'user') {
+        if (profileRole !== 'user') return profileRole;
+      }
 
-    const profileRes = await pool.query<{ app_role: string }>(
-      `SELECT app_role FROM public.user_profiles WHERE id = $1 LIMIT 1`,
-      [userId]
-    ).catch(() => null);
-
-    const profileRole = profileRes?.rows[0]?.app_role;
-    if (profileRole === 'super_admin' || profileRole === 'admin' || profileRole === 'user') {
-      return profileRole;
+      const { data: adminRow } = await client
+        .from('admin_roles')
+        .select('role')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const adminRole = adminRow?.role;
+      if (adminRole === 'super_admin' || adminRole === 'admin' || adminRole === 'user') {
+        return adminRole;
+      }
+      if (profileRole === 'user') return 'user';
+    } catch {
+      // Fall through to PG pool or repo check
     }
+  }
 
-    const adminRes = await pool.query<{ role: string }>(
-      `SELECT role FROM public.admin_roles WHERE user_id = $1 LIMIT 1`,
-      [userId]
-    ).catch(() => null);
+  if (flags.dbUrlConfigured) {
+    try {
+      const pool = getSupabasePgPool();
 
-    const adminRole = adminRes?.rows[0]?.role;
-    if (adminRole === 'super_admin' || adminRole === 'admin' || adminRole === 'user') {
-      return adminRole;
+      const profileRes = await pool
+        .query<{ app_role: string }>(
+          `SELECT app_role FROM public.user_profiles WHERE id = $1 LIMIT 1`,
+          [userId]
+        )
+        .catch(() => null);
+
+      const profileRole = profileRes?.rows[0]?.app_role;
+      if (profileRole === 'super_admin' || profileRole === 'admin') {
+        return profileRole;
+      }
+
+      const adminRes = await pool
+        .query<{ role: string }>(
+          `SELECT role FROM public.admin_roles WHERE user_id = $1 LIMIT 1`,
+          [userId]
+        )
+        .catch(() => null);
+
+      const adminRole = adminRes?.rows[0]?.role;
+      if (adminRole === 'super_admin' || adminRole === 'admin' || adminRole === 'user') {
+        return adminRole;
+      }
+      if (profileRole === 'user') return 'user';
+    } catch {
+      // Non-fatal fallback to billingStore/env check if optional DB tables are not yet migrated
     }
-  } catch {
-    // Non-fatal fallback to billingStore/env check if optional DB tables are not yet migrated
   }
 
   return null;
@@ -177,10 +313,13 @@ export async function resolveServerUserRole(
     return dbRole;
   }
 
-  const state = getBillingState();
-  const existing = state.adminRoles.find((r) => r.userId === claims.userId);
-  if (existing && (existing.role === 'admin' || existing.role === 'super_admin')) {
-    return existing.role;
+  try {
+    const existing = await getBillingRepository().getAdminRole(claims.userId);
+    if (existing && (existing.role === 'admin' || existing.role === 'super_admin')) {
+      return existing.role;
+    }
+  } catch {
+    // Non-fatal fallback
   }
 
   if (claims.emailConfirmed && getConfiguredAdminEmails().has(claims.email.toLowerCase())) {
@@ -210,7 +349,7 @@ export function createAuthMiddlewares(options?: {
       );
     }
 
-    if (isAccessTokenRevoked(token)) {
+    if (await isAccessTokenRevoked(token)) {
       throw Object.assign(
         new Error('Session token has been revoked. Please sign in again.'),
         { status: 401, code: 'AUTH_TOKEN_REVOKED' }
@@ -241,7 +380,7 @@ export function createAuthMiddlewares(options?: {
     }
 
     const role = await resolveServerUserRole(claims, customRoleResolver);
-    const account = ensureUserBillingAccount({
+    const account = await ensureUserBillingAccount({
       userId: claims.userId,
       email: claims.email,
       displayName: claims.displayName,

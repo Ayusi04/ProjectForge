@@ -2,6 +2,8 @@
 -- Preserves existing 20261214_billing_schema.sql tables without modification or duplication.
 -- Designed for Supabase PostgreSQL with strict Row Level Security (RLS).
 
+BEGIN;
+
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- ============================================================================
@@ -72,9 +74,24 @@ RETURNS TRIGGER
 LANGUAGE plpgsql
 SET search_path = public
 AS $$
+DECLARE
+  v_jwt_role TEXT;
+  v_claims_raw TEXT;
 BEGIN
+  v_jwt_role := NULLIF(current_setting('request.jwt.claim.role', true), '');
+  IF v_jwt_role IS NULL THEN
+    v_claims_raw := NULLIF(current_setting('request.jwt.claims', true), '');
+    IF v_claims_raw IS NOT NULL THEN
+      BEGIN
+        v_jwt_role := NULLIF(v_claims_raw::jsonb ->> 'role', '');
+      EXCEPTION WHEN OTHERS THEN
+        v_jwt_role := NULL;
+      END;
+    END IF;
+  END IF;
+
   IF current_user NOT IN ('postgres', 'supabase_admin', 'service_role')
-     AND NULLIF(current_setting('request.jwt.claim.role', true), '') IS DISTINCT FROM 'service_role' THEN
+     AND v_jwt_role IS DISTINCT FROM 'service_role' THEN
     IF NEW.app_role IS DISTINCT FROM OLD.app_role
        OR NEW.plan_tier IS DISTINCT FROM OLD.plan_tier
        OR NEW.legacy_user_key IS DISTINCT FROM OLD.legacy_user_key
@@ -138,11 +155,76 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
-CREATE TRIGGER on_auth_user_created
-  AFTER INSERT ON auth.users
-  FOR EACH ROW
-  EXECUTE FUNCTION public.pf_handle_new_auth_user();
+-- Attach non-destructive trigger on auth.users without disturbing unrelated pre-existing triggers
+DO $$
+DECLARE
+  v_pf_proc OID;
+  v_existing_pf_trigger BOOLEAN;
+  v_generic_trigger_exists BOOLEAN;
+BEGIN
+  v_pf_proc := 'public.pf_handle_new_auth_user()'::regproc::oid;
+
+  SELECT EXISTS (
+    SELECT 1
+      FROM pg_trigger
+     WHERE tgrelid = 'auth.users'::regclass
+       AND NOT tgisinternal
+       AND tgfoid = v_pf_proc
+  ) INTO v_existing_pf_trigger;
+
+  IF NOT v_existing_pf_trigger THEN
+    SELECT EXISTS (
+      SELECT 1
+        FROM pg_trigger
+       WHERE tgrelid = 'auth.users'::regclass
+         AND NOT tgisinternal
+         AND tgname = 'on_auth_user_created'
+    ) INTO v_generic_trigger_exists;
+
+    IF v_generic_trigger_exists THEN
+      IF NOT EXISTS (
+        SELECT 1
+          FROM pg_trigger
+         WHERE tgrelid = 'auth.users'::regclass
+           AND NOT tgisinternal
+           AND tgname = 'on_auth_user_created_pf'
+      ) THEN
+        CREATE TRIGGER on_auth_user_created_pf
+          AFTER INSERT ON auth.users
+          FOR EACH ROW
+          EXECUTE FUNCTION public.pf_handle_new_auth_user();
+      END IF;
+    ELSE
+      CREATE TRIGGER on_auth_user_created
+        AFTER INSERT ON auth.users
+        FOR EACH ROW
+        EXECUTE FUNCTION public.pf_handle_new_auth_user();
+    END IF;
+  END IF;
+END;
+$$;
+
+-- Non-destructive backfill for pre-existing auth.users rows
+INSERT INTO public.user_profiles (
+  id,
+  email,
+  display_name,
+  avatar_url,
+  legacy_user_key
+)
+SELECT
+  u.id,
+  COALESCE(u.email, ''),
+  COALESCE(
+    NULLIF(btrim(u.raw_user_meta_data ->> 'full_name'), ''),
+    NULLIF(btrim(u.raw_user_meta_data ->> 'name'), ''),
+    NULLIF(split_part(COALESCE(u.email, ''), '@', 1), ''),
+    'Developer'
+  ),
+  NULLIF(btrim(u.raw_user_meta_data ->> 'avatar_url'), ''),
+  public.pf_compute_legacy_user_key(COALESCE(u.email, ''))
+FROM auth.users u
+ON CONFLICT (id) DO NOTHING;
 
 -- 2. projects
 CREATE TABLE IF NOT EXISTS public.projects (
@@ -231,6 +313,67 @@ CREATE TABLE IF NOT EXISTS public.project_settings (
 );
 
 CREATE INDEX IF NOT EXISTS idx_project_settings_user_id ON public.project_settings(user_id);
+
+-- Safely consolidate any pre-existing duplicate global (project_id IS NULL) preference rows
+-- by merging editor_preferences into the most recently updated survivor row before adding
+-- the partial unique index.
+DO $$
+DECLARE
+  v_dup_user UUID;
+  v_survivor_id UUID;
+  v_merged_prefs JSONB;
+  v_fallback_prompt TEXT;
+BEGIN
+  FOR v_dup_user IN
+    SELECT user_id
+      FROM public.project_settings
+     WHERE project_id IS NULL
+     GROUP BY user_id
+    HAVING COUNT(*) > 1
+  LOOP
+    SELECT id
+      INTO v_survivor_id
+      FROM public.project_settings
+     WHERE user_id = v_dup_user AND project_id IS NULL
+     ORDER BY updated_at DESC, created_at DESC, id DESC
+     LIMIT 1;
+
+    v_merged_prefs := '{}'::jsonb;
+    SELECT COALESCE(jsonb_object_agg(kv.key, kv.value), '{}'::jsonb)
+      INTO v_merged_prefs
+      FROM (
+        SELECT DISTINCT ON (entry.key) entry.key, entry.value
+          FROM public.project_settings ps
+          CROSS JOIN LATERAL jsonb_each(COALESCE(ps.editor_preferences, '{}'::jsonb)) AS entry(key, value)
+         WHERE ps.user_id = v_dup_user AND ps.project_id IS NULL
+         ORDER BY entry.key, ps.updated_at DESC, ps.created_at DESC, ps.id DESC
+      ) kv;
+
+    SELECT custom_system_prompt
+      INTO v_fallback_prompt
+      FROM public.project_settings
+     WHERE user_id = v_dup_user
+       AND project_id IS NULL
+       AND NULLIF(btrim(COALESCE(custom_system_prompt, '')), '') IS NOT NULL
+     ORDER BY updated_at DESC, created_at DESC, id DESC
+     LIMIT 1;
+
+    UPDATE public.project_settings
+       SET editor_preferences = COALESCE(v_merged_prefs, '{}'::jsonb),
+           custom_system_prompt = COALESCE(NULLIF(btrim(custom_system_prompt), ''), v_fallback_prompt)
+     WHERE id = v_survivor_id;
+
+    DELETE FROM public.project_settings
+     WHERE user_id = v_dup_user
+       AND project_id IS NULL
+       AND id <> v_survivor_id;
+  END LOOP;
+END;
+$$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_project_settings_user_global_unique
+  ON public.project_settings(user_id)
+  WHERE project_id IS NULL;
 
 DROP TRIGGER IF EXISTS trg_project_settings_updated_at ON public.project_settings;
 CREATE TRIGGER trg_project_settings_updated_at
@@ -389,12 +532,18 @@ CREATE TABLE IF NOT EXISTS public.github_integrations (
   last_synced_commit_sha TEXT,
   synced_file_shas JSONB NOT NULL DEFAULT '{}'::jsonb,
   last_synced_at TIMESTAMPTZ,
+  session_id_hash TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE public.github_integrations ADD COLUMN IF NOT EXISTS session_id_hash TEXT;
+
 CREATE INDEX IF NOT EXISTS idx_github_integrations_user_id
   ON public.github_integrations(user_id);
+CREATE INDEX IF NOT EXISTS idx_github_integrations_session_hash
+  ON public.github_integrations(session_id_hash)
+  WHERE session_id_hash IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_github_account_per_user
   ON public.github_integrations(user_id)
   WHERE project_id IS NULL;
@@ -463,6 +612,18 @@ DECLARE
   v_rows INTEGER := 0;
 BEGIN
   IF p_auth_user_id IS NULL OR p_email IS NULL OR btrim(p_email) = '' THEN
+    RETURN 0;
+  END IF;
+
+  -- Strict safety check: link legacy billing/admin records only when the auth.users row
+  -- owns the exact lowercase email AND has verified email confirmation.
+  IF NOT EXISTS (
+    SELECT 1
+      FROM auth.users u
+     WHERE u.id = p_auth_user_id
+       AND lower(btrim(COALESCE(u.email, ''))) = lower(btrim(p_email))
+       AND u.email_confirmed_at IS NOT NULL
+  ) THEN
     RETURN 0;
   END IF;
 
@@ -553,6 +714,38 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION public.pf_link_legacy_billing_records(UUID, TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.pf_link_legacy_billing_records(UUID, TEXT) FROM anon;
+REVOKE ALL ON FUNCTION public.pf_link_legacy_billing_records(UUID, TEXT) FROM authenticated;
+GRANT EXECUTE ON FUNCTION public.pf_link_legacy_billing_records(UUID, TEXT) TO service_role;
+
+-- 14. revoked_access_tokens (serverless-persistent JWT revocation store)
+CREATE TABLE IF NOT EXISTS public.revoked_access_tokens (
+  token_hash TEXT PRIMARY KEY,
+  user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  revoked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_revoked_access_tokens_expires_at
+  ON public.revoked_access_tokens(expires_at);
+
+-- 15. destructive_challenges (serverless-persistent single-use admin confirmation tokens)
+CREATE TABLE IF NOT EXISTS public.destructive_challenges (
+  nonce TEXT PRIMARY KEY,
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  action TEXT NOT NULL,
+  target_hash TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  consumed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_destructive_challenges_expires_at
+  ON public.destructive_challenges(expires_at);
+CREATE INDEX IF NOT EXISTS idx_destructive_challenges_user_id
+  ON public.destructive_challenges(user_id);
+
 -- ============================================================================
 -- 4. Row Level Security (RLS) Policies
 -- ============================================================================
@@ -570,6 +763,8 @@ ALTER TABLE public.api_configurations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.github_integrations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.oauth_states ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.user_activity_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.revoked_access_tokens ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.destructive_challenges ENABLE ROW LEVEL SECURITY;
 
 -- user_profiles: users can read and update only their own profile (privileged columns locked by trigger)
 DROP POLICY IF EXISTS "user_profiles_select_own" ON public.user_profiles;
@@ -800,3 +995,19 @@ DROP POLICY IF EXISTS "user_activity_logs_select_own" ON public.user_activity_lo
 CREATE POLICY "user_activity_logs_select_own"
   ON public.user_activity_logs FOR SELECT
   USING (auth.uid() = user_id);
+
+-- revoked_access_tokens: server service_role only (no client access policies)
+DROP POLICY IF EXISTS "revoked_access_tokens_deny_client" ON public.revoked_access_tokens;
+CREATE POLICY "revoked_access_tokens_deny_client"
+  ON public.revoked_access_tokens FOR ALL
+  USING (false)
+  WITH CHECK (false);
+
+-- destructive_challenges: server service_role only (no client access policies)
+DROP POLICY IF EXISTS "destructive_challenges_deny_client" ON public.destructive_challenges;
+CREATE POLICY "destructive_challenges_deny_client"
+  ON public.destructive_challenges FOR ALL
+  USING (false)
+  WITH CHECK (false);
+
+COMMIT;

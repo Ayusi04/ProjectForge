@@ -314,7 +314,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
         : 'gemini';
 
     try {
-      assertCanUseAi(wsUser.userId, body.modelId, providerId);
+      await assertCanUseAi(wsUser.userId, body.modelId, providerId);
     } catch (limitErr) {
       const e = limitErr as Error & { status?: number; code?: string };
       res.status(e.status || 402).json({
@@ -365,7 +365,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       let estimatedOutputTokens = Math.ceil(outputChars / 4);
       const estimatedInputTokens = Math.max(1, Math.ceil(promptTrimmed.length / 4));
       if (outputChars > 0) {
-        const usage = recordAiUsage({
+        const usage = await recordAiUsage({
           userId: wsUser.userId,
           modelId: body.modelId,
           providerId,
@@ -494,7 +494,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
     const wsUser = req.authUser!;
     try {
-      assertCanUseCloud(wsUser.userId);
+      await assertCanUseCloud(wsUser.userId);
       const workspace = await startCloudWorkspace({
         projectId: body.projectId,
         ownerUserId: wsUser.userId,
@@ -503,7 +503,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
         providerId: body.providerId === 'daytona' ? 'daytona' : 'e2b',
         files: body.files,
       });
-      recordCloudUsage(wsUser.userId, 1);
+      await recordCloudUsage(wsUser.userId, 1);
       res.json({ workspace });
     } catch (err) {
       const errObj = err as Error & { code?: string; status?: number; provider?: string; envVar?: string };
@@ -564,7 +564,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
     const wsUser = req.authUser!;
     try {
       getWorkspaceSnapshot(req.params.projectId, wsUser.userId);
-      assertCanUseCloud(wsUser.userId);
+      await assertCanUseCloud(wsUser.userId);
     } catch (limitErr) {
       const e = limitErr as Error & { status?: number; code?: string };
       res.status(e.status || 402).json({ error: e.message, code: e.code || 'CLOUD_LIMIT_EXCEEDED' });
@@ -593,7 +593,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
         },
       });
       const elapsedMinutes = Math.max(0.1, (Date.now() - startedAt) / 60000);
-      recordCloudUsage(wsUser.userId, elapsedMinutes);
+      await recordCloudUsage(wsUser.userId, elapsedMinutes);
       sendEvent('done', { exitCode: result.exitCode });
       res.end();
     } catch (err) {
@@ -662,7 +662,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
     return typeof bodyVal === 'string' && bodyVal.trim() ? bodyVal.trim() : undefined;
   };
 
-  app.post('/api/database/destructive-challenge', (req, res) => {
+  app.post('/api/database/destructive-challenge', async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
     const body = req.body as { action?: string; target?: string };
     const action = typeof body?.action === 'string' ? body.action.trim() : '';
@@ -671,12 +671,17 @@ export function createApp(options?: CreateAppOptions): express.Express {
       res.status(400).json({ error: 'Both action and target are required to issue confirmation.' });
       return;
     }
-    const challenge = issueDestructiveChallenge({
-      userId: req.authUser!.userId,
-      action,
-      target,
-    });
-    res.json({ ok: true, ...challenge });
+    try {
+      const challenge = await issueDestructiveChallenge({
+        userId: req.authUser!.userId,
+        action,
+        target,
+      });
+      res.json({ ok: true, ...challenge });
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 500).json({ error: e.message, code: e.code || 'CHALLENGE_ERROR' });
+    }
   });
 
   app.get('/api/database/status', async (_req, res) => {
@@ -776,7 +781,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
     const body = req.body as { schema?: string; tableName?: string; challengeToken?: string };
     const schema = body.schema || 'public';
     const tableName = body.tableName || '';
-    const challenge = consumeDestructiveChallenge({
+    const challenge = await consumeDestructiveChallenge({
       challengeToken: getChallengeTokenFromRequest(req),
       userId: req.authUser!.userId,
       action: 'tables.drop',
@@ -876,7 +881,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
     const tableName = body.tableName || '';
     const pkColumn = body.pkColumn || 'id';
     const pkValue = body.pkValue ?? '';
-    const challenge = consumeDestructiveChallenge({
+    const challenge = await consumeDestructiveChallenge({
       challengeToken: getChallengeTokenFromRequest(req),
       userId: req.authUser!.userId,
       action: 'tables.rows.delete',
@@ -918,7 +923,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
     const safety = analyzeSqlSafety(rawSql);
     let serverApproved = false;
     if (safety.isDestructive) {
-      const challenge = consumeDestructiveChallenge({
+      const challenge = await consumeDestructiveChallenge({
         challengeToken: getChallengeTokenFromRequest(req),
         userId: req.authUser!.userId,
         action: 'sql.execute',
@@ -1003,7 +1008,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
     const safety = analyzeSqlSafety(rawSql);
     let serverApproved = false;
     if (safety.isDestructive) {
-      const challenge = consumeDestructiveChallenge({
+      const challenge = await consumeDestructiveChallenge({
         challengeToken: getChallengeTokenFromRequest(req),
         userId: req.authUser!.userId,
         action: 'migrations.apply',
@@ -1085,7 +1090,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
     if (!requireAllowedOrigin(req, res)) return;
     const body = req.body as { userId?: string; challengeToken?: string };
     const targetUserId = (body.userId || '').trim();
-    const challenge = consumeDestructiveChallenge({
+    const challenge = await consumeDestructiveChallenge({
       challengeToken: getChallengeTokenFromRequest(req),
       userId: req.authUser!.userId,
       action: 'auth.users.delete',
@@ -1172,7 +1177,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
     const body = req.body as { bucket?: string; fileName?: string; challengeToken?: string };
     const bucket = body.bucket || '';
     const fileName = body.fileName || '';
-    const challenge = consumeDestructiveChallenge({
+    const challenge = await consumeDestructiveChallenge({
       challengeToken: getChallengeTokenFromRequest(req),
       userId: req.authUser!.userId,
       action: 'storage.delete',
@@ -1215,14 +1220,17 @@ export function createApp(options?: CreateAppOptions): express.Express {
     path: '/auth/callback',
   };
 
-  function requireGitHubToken(req: express.Request, res: express.Response): string | null {
+  async function requireGitHubToken(
+    req: express.Request,
+    res: express.Response
+  ): Promise<string | null> {
     const authUser = req.authUser;
     if (!authUser) {
       res.status(401).json({ error: 'Authentication required.', code: 'AUTH_REQUIRED' });
       return null;
     }
     const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-    const { entry, forbidden } = getSessionEntryForUser(sid, authUser.userId);
+    const { entry, forbidden } = await getSessionEntryForUser(sid, authUser.userId);
     if (forbidden) {
       res.status(403).json({
         error: 'Forbidden: GitHub session belongs to a different user.',
@@ -1242,11 +1250,11 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
   app.use('/api/github', requireAuth);
 
-  app.get('/api/github/auth/status', (req, res) => {
+  app.get('/api/github/auth/status', async (req, res) => {
     const clientIdConfigured = Boolean(process.env['GITHUB_CLIENT_ID']?.trim());
     const clientSecretConfigured = Boolean(process.env['GITHUB_CLIENT_SECRET']?.trim());
     const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-    const { entry: session } = getSessionEntryForUser(sid, req.authUser!.userId);
+    const { entry: session } = await getSessionEntryForUser(sid, req.authUser!.userId);
     res.json({
       configured: clientIdConfigured && clientSecretConfigured,
       clientIdConfigured,
@@ -1262,7 +1270,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
     const clientIdConfigured = Boolean(process.env['GITHUB_CLIENT_ID']?.trim());
     const clientSecretConfigured = Boolean(process.env['GITHUB_CLIENT_SECRET']?.trim());
     const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-    const { entry: session } = getSessionEntryForUser(sid, req.authUser!.userId);
+    const { entry: session } = await getSessionEntryForUser(sid, req.authUser!.userId);
 
     const vercelStatus = await platformOps
       .getVercelIntegrationStatus(req.authUser!.userId)
@@ -1288,7 +1296,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
     });
   });
 
-  app.get('/api/github/auth/url', (req, res) => {
+  app.get('/api/github/auth/url', async (req, res) => {
     const clientId = process.env['GITHUB_CLIENT_ID']?.trim();
     const clientSecret = process.env['GITHUB_CLIENT_SECRET']?.trim();
     if (!clientId || !clientSecret) {
@@ -1301,19 +1309,24 @@ export function createApp(options?: CreateAppOptions): express.Express {
       return;
     }
 
-    const { state, nonce } = createOAuthState(req.authUser!.userId);
-    res.cookie(STATE_COOKIE_NAME, nonce, {
-      ...STATE_COOKIE_BASE,
-      maxAge: 10 * 60 * 1000,
-    });
+    try {
+      const { state, nonce } = await createOAuthState(req.authUser!.userId);
+      res.cookie(STATE_COOKIE_NAME, nonce, {
+        ...STATE_COOKIE_BASE,
+        maxAge: 10 * 60 * 1000,
+      });
 
-    const params = new URLSearchParams({
-      client_id: clientId,
-      redirect_uri: getRedirectUri('/auth/callback', req),
-      scope: GITHUB_SCOPE,
-      state,
-    });
-    res.json({ url: `${GITHUB_AUTHORIZE_URL}?${params.toString()}` });
+      const params = new URLSearchParams({
+        client_id: clientId,
+        redirect_uri: getRedirectUri('/auth/callback', req),
+        scope: GITHUB_SCOPE,
+        state,
+      });
+      res.json({ url: `${GITHUB_AUTHORIZE_URL}?${params.toString()}` });
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status || 500).json({ error: e.message, code: e.code || 'OAUTH_STATE_ERROR' });
+    }
   });
 
   app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
@@ -1324,7 +1337,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
     res.clearCookie(STATE_COOKIE_NAME, STATE_COOKIE_BASE);
 
-    const consumed = consumeOAuthState(state, stateNonce);
+    const consumed = await consumeOAuthState(state, stateNonce);
     if (error || !code || !consumed.valid) {
       res.status(400).type('html').send(renderOAuthCallbackHtml(false, error || 'Invalid OAuth state'));
       return;
@@ -1356,7 +1369,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
       const ghUser = await fetchGitHubUser(tokenData.access_token);
       const sessionId = crypto.randomBytes(32).toString('hex');
-      saveSessionToken(sessionId, tokenData.access_token, ghUser, consumed.ownerUserId);
+      await saveSessionToken(sessionId, tokenData.access_token, ghUser, consumed.ownerUserId);
 
       res.cookie(SESSION_COOKIE_NAME, sessionId, {
         ...BASE_COOKIE_OPTIONS,
@@ -1377,10 +1390,10 @@ export function createApp(options?: CreateAppOptions): express.Express {
     }
   });
 
-  app.post('/api/github/auth/logout', (req, res) => {
+  app.post('/api/github/auth/logout', async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
     const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-    const { forbidden } = getSessionEntryForUser(sid, req.authUser!.userId);
+    const { forbidden } = await getSessionEntryForUser(sid, req.authUser!.userId);
     if (forbidden) {
       res.status(403).json({
         error: 'Forbidden: GitHub session belongs to a different user.',
@@ -1388,13 +1401,13 @@ export function createApp(options?: CreateAppOptions): express.Express {
       });
       return;
     }
-    deleteSessionToken(sid);
+    await deleteSessionToken(sid);
     res.clearCookie(SESSION_COOKIE_NAME, BASE_COOKIE_OPTIONS);
     res.json({ ok: true });
   });
 
   app.get('/api/github/repos', async (req, res) => {
-    const token = requireGitHubToken(req, res);
+    const token = await requireGitHubToken(req, res);
     if (!token) return;
     try {
       const repos = await listUserRepositories(token);
@@ -1407,7 +1420,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
   app.post('/api/github/repos', async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
-    const token = requireGitHubToken(req, res);
+    const token = await requireGitHubToken(req, res);
     if (!token) return;
     const body = req.body as { name?: string; description?: string; isPrivate?: boolean };
     try {
@@ -1426,7 +1439,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
   app.post('/api/github/repos/import', async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
-    const token = requireGitHubToken(req, res);
+    const token = await requireGitHubToken(req, res);
     if (!token) return;
     const body = req.body as { fullName?: string };
     try {
@@ -1439,7 +1452,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
   });
 
   app.get('/api/github/repos/:owner/:repo/branches', async (req, res) => {
-    const token = requireGitHubToken(req, res);
+    const token = await requireGitHubToken(req, res);
     if (!token) return;
     try {
       const branches = await listRepoBranches(token, req.params.owner, req.params.repo);
@@ -1452,7 +1465,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
   app.post('/api/github/repos/:owner/:repo/branches', async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
-    const token = requireGitHubToken(req, res);
+    const token = await requireGitHubToken(req, res);
     if (!token) return;
     const body = req.body as { branchName?: string; fromBranch?: string };
     try {
@@ -1472,7 +1485,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
   app.delete('/api/github/repos/:owner/:repo/branches/:branch', async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
-    const token = requireGitHubToken(req, res);
+    const token = await requireGitHubToken(req, res);
     if (!token) return;
     const approved = req.query['approved'] === 'true' || Boolean((req.body as { approved?: boolean })?.approved);
     try {
@@ -1492,7 +1505,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
   app.patch('/api/github/repos/:owner/:repo/default-branch', async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
-    const token = requireGitHubToken(req, res);
+    const token = await requireGitHubToken(req, res);
     if (!token) return;
     const body = req.body as { branch?: string };
     try {
@@ -1510,7 +1523,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
   });
 
   app.get('/api/github/repos/:owner/:repo/commits', async (req, res) => {
-    const token = requireGitHubToken(req, res);
+    const token = await requireGitHubToken(req, res);
     if (!token) return;
     const branch = typeof req.query['branch'] === 'string' ? req.query['branch'] : 'main';
     try {
@@ -1523,7 +1536,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
   });
 
   app.get('/api/github/repos/:owner/:repo/tree', async (req, res) => {
-    const token = requireGitHubToken(req, res);
+    const token = await requireGitHubToken(req, res);
     if (!token) return;
     const branch = typeof req.query['branch'] === 'string' ? req.query['branch'] : 'main';
     try {
@@ -1536,7 +1549,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
   });
 
   app.get('/api/github/repos/:owner/:repo/file', async (req, res) => {
-    const token = requireGitHubToken(req, res);
+    const token = await requireGitHubToken(req, res);
     if (!token) return;
     const filePath = typeof req.query['path'] === 'string' ? req.query['path'] : '';
     const ref = typeof req.query['ref'] === 'string' ? req.query['ref'] : 'main';
@@ -1550,7 +1563,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
   });
 
   app.get('/api/github/repos/:owner/:repo/compare', async (req, res) => {
-    const token = requireGitHubToken(req, res);
+    const token = await requireGitHubToken(req, res);
     if (!token) return;
     const base = typeof req.query['base'] === 'string' ? req.query['base'] : 'main';
     const head = typeof req.query['head'] === 'string' ? req.query['head'] : 'main';
@@ -1571,7 +1584,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
   app.post('/api/github/repos/:owner/:repo/pull', async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
-    const token = requireGitHubToken(req, res);
+    const token = await requireGitHubToken(req, res);
     if (!token) return;
     const body = req.body as { branch?: string };
     try {
@@ -1590,7 +1603,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
   app.post('/api/github/repos/:owner/:repo/push', async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
-    const token = requireGitHubToken(req, res);
+    const token = await requireGitHubToken(req, res);
     if (!token) return;
     const body = req.body as {
       branch?: string;
@@ -1637,8 +1650,12 @@ export function createApp(options?: CreateAppOptions): express.Express {
   app.post('/api/auth/logout', requireAuth, async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
     const authUser = req.authUser!;
-    revokeAccessToken(authUser.token, decodeJwtExpirySeconds(authUser.token) ?? undefined);
-    deleteSessionTokensForUser(authUser.userId);
+    await revokeAccessToken(
+      authUser.token,
+      decodeJwtExpirySeconds(authUser.token) ?? undefined,
+      authUser.userId
+    );
+    await deleteSessionTokensForUser(authUser.userId);
     res.clearCookie(SESSION_COOKIE_NAME, BASE_COOKIE_OPTIONS);
 
     const flags = getSupabaseEnvFlags();
@@ -2216,41 +2233,57 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
   // --- SaaS Billing, Subscriptions, Usage Metering & Payment Routes ---
 
-  app.get('/api/billing/plans', requireAuth, (_req, res) => {
-    res.json({
-      plans: getAllPlans().filter((p) => p.isActive),
-      paymentProviders: getPaymentProvidersStatus(),
-    });
+  app.get('/api/billing/plans', requireAuth, async (_req, res) => {
+    try {
+      const plans = await getAllPlans();
+      res.json({
+        plans: plans.filter((p) => p.isActive),
+        paymentProviders: getPaymentProvidersStatus(),
+      });
+    } catch (err) {
+      const e = err as Error & { status?: number };
+      res.status(e.status || 500).json({ error: e.message || 'Failed to load plans.' });
+    }
   });
 
-  app.get('/api/billing/overview', requireAuth, (req, res) => {
+  app.get('/api/billing/overview', requireAuth, async (req, res) => {
     const wsUser = req.authUser!;
-    const overview = getUserBillingOverview(wsUser.userId, wsUser.email);
-    res.json({
-      ...overview,
-      user: {
-        userId: wsUser.userId,
-        email: wsUser.email,
-        displayName: wsUser.displayName,
-        role: wsUser.role,
-        isAdmin: isAdminAuthUser(wsUser),
-      },
-    });
+    try {
+      const overview = await getUserBillingOverview(wsUser.userId, wsUser.email);
+      res.json({
+        ...overview,
+        user: {
+          userId: wsUser.userId,
+          email: wsUser.email,
+          displayName: wsUser.displayName,
+          role: wsUser.role,
+          isAdmin: isAdminAuthUser(wsUser),
+        },
+      });
+    } catch (err) {
+      const e = err as Error & { status?: number };
+      res.status(e.status || 500).json({ error: e.message || 'Failed to load billing overview.' });
+    }
   });
 
-  app.post('/api/billing/subscription/downgrade-free', requireAuth, (req, res) => {
+  app.post('/api/billing/subscription/downgrade-free', requireAuth, async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
     const wsUser = req.authUser!;
-    const subscription = downgradeToFreePlan(wsUser.userId, wsUser.email);
-    res.json({ ok: true, subscription });
+    try {
+      const subscription = await downgradeToFreePlan(wsUser.userId, wsUser.email);
+      res.json({ ok: true, subscription });
+    } catch (err) {
+      const e = err as Error & { status?: number };
+      res.status(e.status || 500).json({ error: e.message || 'Failed to switch to free plan.' });
+    }
   });
 
-  app.post('/api/billing/subscription/cancel', requireAuth, (req, res) => {
+  app.post('/api/billing/subscription/cancel', requireAuth, async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
     const wsUser = req.authUser!;
     const body = req.body as { immediate?: boolean };
     try {
-      const subscription = cancelUserSubscription({
+      const subscription = await cancelUserSubscription({
         userId: wsUser.userId,
         userEmail: wsUser.email,
         immediate: Boolean(body?.immediate),
@@ -2262,11 +2295,11 @@ export function createApp(options?: CreateAppOptions): express.Express {
     }
   });
 
-  app.post('/api/billing/subscription/renew', requireAuth, (req, res) => {
+  app.post('/api/billing/subscription/renew', requireAuth, async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
     const wsUser = req.authUser!;
     try {
-      const subscription = renewUserSubscription(wsUser.userId, wsUser.email);
+      const subscription = await renewUserSubscription(wsUser.userId, wsUser.email);
       res.json({ ok: true, subscription });
     } catch (err) {
       const e = err as Error & { status?: number; code?: string };
@@ -2336,42 +2369,52 @@ export function createApp(options?: CreateAppOptions): express.Express {
     }
   });
 
-  app.get('/api/billing/invoices/:invoiceId', requireAuth, (req, res) => {
+  app.get('/api/billing/invoices/:invoiceId', requireAuth, async (req, res) => {
     const wsUser = req.authUser!;
-    const access = getInvoiceWithAccessCheck(
-      req.params.invoiceId,
-      wsUser.userId,
-      isAdminAuthUser(wsUser)
-    );
-    if (access.status === 'not_found') {
-      res.status(404).json({ error: 'Invoice not found.' });
-      return;
+    try {
+      const access = await getInvoiceWithAccessCheck(
+        req.params.invoiceId,
+        wsUser.userId,
+        isAdminAuthUser(wsUser)
+      );
+      if (access.status === 'not_found') {
+        res.status(404).json({ error: 'Invoice not found.' });
+        return;
+      }
+      if (access.status === 'forbidden') {
+        res.status(403).json({ error: 'Forbidden: you do not own this invoice.', code: 'INVOICE_FORBIDDEN' });
+        return;
+      }
+      res.json({ invoice: access.invoice });
+    } catch (err) {
+      const e = err as Error & { status?: number };
+      res.status(e.status || 500).json({ error: e.message || 'Failed to load invoice.' });
     }
-    if (access.status === 'forbidden') {
-      res.status(403).json({ error: 'Forbidden: you do not own this invoice.', code: 'INVOICE_FORBIDDEN' });
-      return;
-    }
-    res.json({ invoice: access.invoice });
   });
 
-  app.post('/api/usage/sync-metrics', requireAuth, (req, res) => {
+  app.post('/api/usage/sync-metrics', requireAuth, async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
     const wsUser = req.authUser!;
     const body = req.body as { projectCount?: number; storageMb?: number };
-    const usage = syncProjectMetrics({
-      userId: wsUser.userId,
-      projectCount: body?.projectCount,
-      storageMb: body?.storageMb,
-    });
-    res.json({ ok: true, usage });
+    try {
+      const usage = await syncProjectMetrics({
+        userId: wsUser.userId,
+        projectCount: body?.projectCount,
+        storageMb: body?.storageMb,
+      });
+      res.json({ ok: true, usage });
+    } catch (err) {
+      const e = err as Error & { status?: number };
+      res.status(e.status || 500).json({ error: e.message || 'Failed to sync usage metrics.' });
+    }
   });
 
-  app.post('/api/usage/check-project', requireAuth, (req, res) => {
+  app.post('/api/usage/check-project', requireAuth, async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
     const wsUser = req.authUser!;
     const body = req.body as { currentCount?: number };
     try {
-      assertCanCreateProject(wsUser.userId, Number(body?.currentCount ?? 0));
+      await assertCanCreateProject(wsUser.userId, Number(body?.currentCount ?? 0));
       res.json({ ok: true, allowed: true });
     } catch (err) {
       const e = err as Error & { status?: number; code?: string };
@@ -2379,11 +2422,11 @@ export function createApp(options?: CreateAppOptions): express.Express {
     }
   });
 
-  app.post('/api/usage/record-deployment', requireAuth, (req, res) => {
+  app.post('/api/usage/record-deployment', requireAuth, async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
     const wsUser = req.authUser!;
     try {
-      const usage = assertAndRecordDeployment(wsUser.userId);
+      const usage = await assertAndRecordDeployment(wsUser.userId);
       res.json({ ok: true, usage });
     } catch (err) {
       const e = err as Error & { status?: number; code?: string };
@@ -2424,15 +2467,25 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
   app.use('/api/admin', adminRateLimiter, requireAuth, requireAdmin);
 
-  app.get('/api/admin/overview', (_req, res) => {
-    res.json(getAdminAnalyticsOverview());
+  app.get('/api/admin/overview', async (_req, res) => {
+    try {
+      res.json(await getAdminAnalyticsOverview());
+    } catch (err) {
+      const e = err as Error & { status?: number };
+      res.status(e.status || 500).json({ error: e.message || 'Failed to load admin overview.' });
+    }
   });
 
-  app.get('/api/admin/users', (_req, res) => {
-    res.json({ users: listUsersForAdmin() });
+  app.get('/api/admin/users', async (_req, res) => {
+    try {
+      res.json({ users: await listUsersForAdmin() });
+    } catch (err) {
+      const e = err as Error & { status?: number };
+      res.status(e.status || 500).json({ error: e.message || 'Failed to list users.' });
+    }
   });
 
-  app.post('/api/admin/users/:userId/role', (req, res) => {
+  app.post('/api/admin/users/:userId/role', async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
     const admin = req.authUser!;
     const body = req.body as { role?: AdminRoleType };
@@ -2441,7 +2494,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       return;
     }
     try {
-      const updated = updateUserAdminRole({
+      const updated = await updateUserAdminRole({
         targetUserId: req.params.userId,
         nextRole: body.role,
         actorUserId: admin.userId,
@@ -2454,12 +2507,12 @@ export function createApp(options?: CreateAppOptions): express.Express {
     }
   });
 
-  app.post('/api/admin/users/:userId/credits', (req, res) => {
+  app.post('/api/admin/users/:userId/credits', async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
     const admin = req.authUser!;
     const body = req.body as { delta?: number; reason?: string };
     try {
-      const balance = adjustCreditsByAdmin({
+      const balance = await adjustCreditsByAdmin({
         targetUserId: req.params.userId,
         delta: Number(body?.delta ?? 0),
         reason: body?.reason || '',
@@ -2472,10 +2525,10 @@ export function createApp(options?: CreateAppOptions): express.Express {
     }
   });
 
-  app.patch('/api/admin/plans/:planId', (req, res) => {
+  app.patch('/api/admin/plans/:planId', async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
     try {
-      const plan = updatePlanLimitsByAdmin(
+      const plan = await updatePlanLimitsByAdmin(
         req.params.planId as PlanId,
         req.body as Record<string, unknown>
       );

@@ -1,6 +1,8 @@
 -- ProjectForge AI SaaS Billing, Subscription, Usage Metering & Admin Schema
 -- Compatible with Supabase PostgreSQL with Row-Level Security (RLS)
 
+BEGIN;
+
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- 1. Subscription Plans (configurable by verified administrators)
@@ -65,6 +67,7 @@ CREATE INDEX IF NOT EXISTS idx_user_subscriptions_user_id ON public.user_subscri
 CREATE TABLE IF NOT EXISTS public.payments (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id TEXT NOT NULL,
+  user_email TEXT NOT NULL DEFAULT '',
   subscription_id UUID REFERENCES public.user_subscriptions(id) ON DELETE SET NULL,
   plan_id TEXT NOT NULL REFERENCES public.subscription_plans(id),
   billing_cycle TEXT NOT NULL CHECK (billing_cycle IN ('monthly', 'yearly')),
@@ -80,6 +83,7 @@ CREATE TABLE IF NOT EXISTS public.payments (
   verified_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS user_email TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS idx_payments_user_id ON public.payments(user_id);
 
 -- 5. Invoices (generated strictly upon verified payment)
@@ -90,6 +94,7 @@ CREATE TABLE IF NOT EXISTS public.invoices (
   user_email TEXT NOT NULL,
   payment_id UUID NOT NULL REFERENCES public.payments(id) ON DELETE CASCADE,
   plan_id TEXT NOT NULL REFERENCES public.subscription_plans(id),
+  plan_name TEXT NOT NULL DEFAULT '',
   billing_cycle TEXT NOT NULL CHECK (billing_cycle IN ('monthly', 'yearly')),
   amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
   currency TEXT NOT NULL DEFAULT 'USD',
@@ -98,6 +103,7 @@ CREATE TABLE IF NOT EXISTS public.invoices (
   period_end TIMESTAMPTZ NOT NULL,
   issued_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS plan_name TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS idx_invoices_user_id ON public.invoices(user_id);
 
 -- 6. Usage Records (monthly period buckets, computed & enforced server-side)
@@ -186,3 +192,65 @@ CREATE POLICY "credit_tx_read_own" ON public.credit_transactions FOR SELECT USIN
 
 DROP POLICY IF EXISTS "admin_roles_read_own" ON public.admin_roles;
 CREATE POLICY "admin_roles_read_own" ON public.admin_roles FOR SELECT USING (auth.uid()::text = user_id);
+
+-- billing_events: server service_role only (explicitly deny client roles)
+DROP POLICY IF EXISTS "billing_events_deny_client" ON public.billing_events;
+CREATE POLICY "billing_events_deny_client"
+  ON public.billing_events FOR ALL
+  USING (false)
+  WITH CHECK (false);
+
+-- Idempotent seed of default subscription plans (never overwrites admin-customized plan rows)
+INSERT INTO public.subscription_plans (
+  id, tier, name, tagline,
+  monthly_price_cents, yearly_price_cents, currency,
+  monthly_ai_credits, max_projects, allowed_ai_providers, allowed_ai_models,
+  cloud_execution_minutes, storage_limit_mb, max_deployments_per_month,
+  github_integration, custom_domains, priority_processing,
+  team_collaboration, advanced_permissions, custom_infrastructure,
+  priority_support, is_custom_pricing, is_active
+)
+VALUES
+  (
+    'free', 'FREE', 'Free',
+    'Explore AI scaffolding, browser live preview, and local workspace drafts.',
+    0, 0, 'USD',
+    100, 3,
+    ARRAY['gemini'],
+    ARRAY['gemini-3.5-flash-lite', 'gemini-4-hydrogen'],
+    30, 250, 10,
+    FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE
+  ),
+  (
+    'starter', 'STARTER', 'Starter',
+    'For solo builders shipping real apps with GitHub sync and multi-provider AI.',
+    1900, 18000, 'USD',
+    1500, 15,
+    ARRAY['gemini', 'openai', 'anthropic'],
+    ARRAY['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gpt-4.1-mini', 'claude-3-7-sonnet-latest'],
+    300, 2048, 100,
+    TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE
+  ),
+  (
+    'pro', 'PRO', 'Pro',
+    'Production engineering velocity with advanced models, custom domains, and priority queues.',
+    4900, 46800, 'USD',
+    6000, 100,
+    ARRAY['gemini', 'openai', 'anthropic'],
+    ARRAY['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gpt-4.1', 'gpt-4.1-mini', 'claude-sonnet-4-20250514', 'claude-3-7-sonnet-latest'],
+    1500, 20480, 1000,
+    TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE
+  ),
+  (
+    'enterprise', 'ENTERPRISE', 'Enterprise',
+    'Custom usage quotas, team collaboration, RBAC governance, and dedicated infrastructure.',
+    29900, 299000, 'USD',
+    50000, 1000,
+    ARRAY['gemini', 'openai', 'anthropic'],
+    ARRAY['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gpt-4.1', 'gpt-4.1-mini', 'claude-sonnet-4-20250514', 'claude-3-7-sonnet-latest'],
+    10000, 204800, 10000,
+    TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE
+  )
+ON CONFLICT (id) DO NOTHING;
+
+COMMIT;

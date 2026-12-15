@@ -395,7 +395,7 @@ test('6. Ownership & privilege escalation checks across headers, cloud workspace
 
     // c) GitHub OAuth session ownership
     const ghSid = 'gh_sid_owned_by_a';
-    saveSessionToken(
+    await saveSessionToken(
       ghSid,
       'gho_test_token_a',
       { login: 'alice-dev', name: 'Alice', avatarUrl: '', htmlUrl: 'https://github.com/alice-dev' },
@@ -593,12 +593,12 @@ test('8. Destructive database actions require single-use user-bound server confi
     assert.strictEqual(replayAttempt.status, 409);
 
     // Direct unit check on single-use + target binding of destructive challenge
-    const sqlChallenge = issueDestructiveChallenge({
+    const sqlChallenge = await issueDestructiveChallenge({
       userId: ADMIN_1.userId,
       action: 'sql.execute',
       target: 'DROP TABLE foo;',
     });
-    const wrongTarget = consumeDestructiveChallenge({
+    const wrongTarget = await consumeDestructiveChallenge({
       challengeToken: sqlChallenge.challengeToken,
       userId: ADMIN_1.userId,
       action: 'sql.execute',
@@ -606,12 +606,12 @@ test('8. Destructive database actions require single-use user-bound server confi
     });
     assert.strictEqual(wrongTarget.ok, false);
 
-    const secondChallenge = issueDestructiveChallenge({
+    const secondChallenge = await issueDestructiveChallenge({
       userId: ADMIN_1.userId,
       action: 'sql.execute',
       target: 'DROP TABLE foo;',
     });
-    const matched = consumeDestructiveChallenge({
+    const matched = await consumeDestructiveChallenge({
       challengeToken: secondChallenge.challengeToken,
       userId: ADMIN_1.userId,
       action: 'sql.execute',

@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import {
-  commitBillingState,
-  getBillingState,
+  getBillingRepository,
   getCurrentPeriodKey,
   type InvoiceRecord,
   type PaymentRecord,
@@ -9,22 +8,24 @@ import {
   type UserSubscriptionRecord,
 } from './billingStore.ts';
 
-export function issueInvoiceForPayment(params: {
+export async function issueInvoiceForPayment(params: {
   payment: PaymentRecord;
   subscription: UserSubscriptionRecord;
   plan: SubscriptionPlanRecord;
-}): InvoiceRecord {
-  const state = getBillingState();
-  const existing = state.invoices.find((inv) => inv.paymentId === params.payment.id);
+}): Promise<InvoiceRecord> {
+  const repo = getBillingRepository();
+  const existing = await repo.getInvoiceByPaymentId(params.payment.id);
   if (existing) return existing;
 
   const periodKey = getCurrentPeriodKey().replace('-', '');
-  const seq = String(state.invoices.length + 1).padStart(4, '0');
+  const count = await repo.countInvoices();
+  const seq = String(count + 1).padStart(4, '0');
   const invoiceNumber = `INV-${periodKey}-${seq}`;
+  const nowIso = new Date().toISOString();
 
-  const invoice: InvoiceRecord = {
-    id: `inv_${crypto.randomUUID()}`,
-    invoiceNumber,
+  const buildInvoice = (num: string): InvoiceRecord => ({
+    id: crypto.randomUUID(),
+    invoiceNumber: num,
     userId: params.payment.userId,
     userEmail: params.payment.userEmail,
     paymentId: params.payment.id,
@@ -36,49 +37,51 @@ export function issueInvoiceForPayment(params: {
     status: 'paid',
     periodStart: params.subscription.currentPeriodStart,
     periodEnd: params.subscription.currentPeriodEnd,
-    issuedAt: new Date().toISOString(),
-  };
+    issuedAt: nowIso,
+  });
 
-  state.invoices.unshift(invoice);
-  commitBillingState();
-  return invoice;
+  try {
+    return await repo.insertInvoice(buildInvoice(invoiceNumber));
+  } catch (err) {
+    const existingAfterRace = await repo.getInvoiceByPaymentId(params.payment.id);
+    if (existingAfterRace) return existingAfterRace;
+    const code = (err as { code?: string })?.code;
+    if (code === '23505') {
+      const suffix = crypto.randomBytes(2).toString('hex').toUpperCase();
+      return repo.insertInvoice(buildInvoice(`${invoiceNumber}-${suffix}`));
+    }
+    throw err;
+  }
 }
 
-export function getUserInvoices(userId: string): InvoiceRecord[] {
-  const state = getBillingState();
-  return state.invoices.filter((inv) => inv.userId === userId);
+export async function getUserInvoices(userId: string): Promise<InvoiceRecord[]> {
+  return getBillingRepository().listInvoices(userId, 100);
 }
 
-export function getInvoiceByIdForUser(
+export async function getInvoiceByIdForUser(
   invoiceId: string,
   userId: string,
   isAdmin: boolean
-): InvoiceRecord | null {
-  const state = getBillingState();
-  const inv = state.invoices.find((i) => i.id === invoiceId);
+): Promise<InvoiceRecord | null> {
+  const inv = await getBillingRepository().getInvoiceById(invoiceId);
   if (!inv) return null;
   if (!isAdmin && inv.userId !== userId) return null;
   return inv;
 }
 
-export function getInvoiceWithAccessCheck(
+export async function getInvoiceWithAccessCheck(
   invoiceId: string,
   userId: string,
   isAdmin: boolean
-): { status: 'ok'; invoice: InvoiceRecord } | { status: 'not_found' } | { status: 'forbidden' } {
-  const state = getBillingState();
-  const inv = state.invoices.find((i) => i.id === invoiceId);
+): Promise<
+  { status: 'ok'; invoice: InvoiceRecord } | { status: 'not_found' } | { status: 'forbidden' }
+> {
+  const inv = await getBillingRepository().getInvoiceById(invoiceId);
   if (!inv) return { status: 'not_found' };
   if (!isAdmin && inv.userId !== userId) return { status: 'forbidden' };
   return { status: 'ok', invoice: inv };
 }
 
-export function markInvoiceRefunded(paymentId: string): void {
-  const state = getBillingState();
-  for (const inv of state.invoices) {
-    if (inv.paymentId === paymentId) {
-      inv.status = 'refunded';
-    }
-  }
-  commitBillingState();
+export async function markInvoiceRefunded(paymentId: string): Promise<void> {
+  await getBillingRepository().markInvoicesRefundedByPaymentId(paymentId);
 }

@@ -1,6 +1,5 @@
 import {
-  commitBillingState,
-  getBillingState,
+  getBillingRepository,
   getCurrentPeriodKey,
   type AdminRoleType,
   type PlanId,
@@ -10,12 +9,21 @@ import { adminAdjustCredits, getUserCreditBalance } from './creditService.ts';
 import { getPaymentProvidersStatus } from './paymentService.ts';
 import { getSecurityEvents } from './securityMiddleware.ts';
 
-export function getAdminAnalyticsOverview() {
-  const state = getBillingState();
+export async function getAdminAnalyticsOverview() {
+  const repo = getBillingRepository();
   const periodKey = getCurrentPeriodKey();
 
-  const totalUsers = state.adminRoles.length;
-  const activeSubs = state.userSubscriptions.filter((s) => s.status === 'active');
+  const [adminRoles, allSubs, plans, periodUsage, payments, invoices] = await Promise.all([
+    repo.listAdminRoles(),
+    repo.listSubscriptions(),
+    repo.listPlans(),
+    repo.listUsageRecords(undefined, periodKey),
+    repo.listPayments(undefined, 100),
+    repo.listInvoices(undefined, 100),
+  ]);
+
+  const totalUsers = adminRoles.length;
+  const activeSubs = allSubs.filter((s) => s.status === 'active');
 
   const distribution: Record<string, number> = {
     FREE: 0,
@@ -27,7 +35,7 @@ export function getAdminAnalyticsOverview() {
   let monthlyRecurringRevenueCents = 0;
 
   for (const sub of activeSubs) {
-    const plan = state.subscriptionPlans.find((p) => p.id === sub.planId);
+    const plan = plans.find((p) => p.id === sub.planId);
     if (!plan) continue;
     distribution[plan.tier] = (distribution[plan.tier] ?? 0) + 1;
 
@@ -41,7 +49,6 @@ export function getAdminAnalyticsOverview() {
     }
   }
 
-  const periodUsage = state.usageRecords.filter((u) => u.periodKey === periodKey);
   const totalAiTokens = periodUsage.reduce((acc, u) => acc + u.aiTokens, 0);
   const totalAiGenerations = periodUsage.reduce((acc, u) => acc + u.aiGenerations, 0);
   const totalCloudMinutes = Number(
@@ -51,7 +58,7 @@ export function getAdminAnalyticsOverview() {
     periodUsage.reduce((acc, u) => acc + u.storageMb, 0).toFixed(2)
   );
 
-  const succeededPayments = state.payments.filter((p) => p.status === 'succeeded');
+  const succeededPayments = payments.filter((p) => p.status === 'succeeded');
   const totalCollectedCents = succeededPayments.reduce((acc, p) => acc + p.amountCents, 0);
 
   return {
@@ -68,53 +75,60 @@ export function getAdminAnalyticsOverview() {
       totalCloudMinutes,
       totalStorageMb,
     },
-    payments: state.payments.slice(0, 100),
-    invoices: state.invoices.slice(0, 100),
-    plans: state.subscriptionPlans,
+    payments,
+    invoices,
+    plans,
     paymentProviders: getPaymentProvidersStatus(),
     securityEvents: getSecurityEvents(),
   };
 }
 
-export function listUsersForAdmin() {
-  const state = getBillingState();
+export async function listUsersForAdmin() {
+  const repo = getBillingRepository();
   const periodKey = getCurrentPeriodKey();
 
-  return state.adminRoles.map((u) => {
-    const sub = state.userSubscriptions.find((s) => s.userId === u.userId && s.status === 'active');
-    const plan = state.subscriptionPlans.find((p) => p.id === (sub?.planId ?? 'free'));
-    const credits = getUserCreditBalance(u.userId);
-    const usage = state.usageRecords.find(
-      (rec) => rec.userId === u.userId && rec.periodKey === periodKey
-    );
+  const [adminRoles, allSubs, plans, periodUsage] = await Promise.all([
+    repo.listAdminRoles(),
+    repo.listSubscriptions(),
+    repo.listPlans(),
+    repo.listUsageRecords(undefined, periodKey),
+  ]);
 
-    return {
-      userId: u.userId,
-      email: u.email,
-      displayName: u.displayName,
-      role: u.role,
-      planId: sub?.planId ?? 'free',
-      planTier: plan?.tier ?? 'FREE',
-      subscriptionStatus: sub?.status ?? 'active',
-      creditBalance: credits.balance,
-      monthlyAllowance: credits.monthlyAllowance,
-      aiTokens: usage?.aiTokens ?? 0,
-      aiGenerations: usage?.aiGenerations ?? 0,
-      cloudMinutes: usage?.cloudExecutionMinutes ?? 0,
-      storageMb: usage?.storageMb ?? 0,
-      createdAt: u.createdAt,
-    };
-  });
+  return Promise.all(
+    adminRoles.map(async (u) => {
+      const sub = allSubs.find((s) => s.userId === u.userId && s.status === 'active');
+      const plan = plans.find((p) => p.id === (sub?.planId ?? 'free'));
+      const credits = await getUserCreditBalance(u.userId);
+      const usage = periodUsage.find((rec) => rec.userId === u.userId);
+
+      return {
+        userId: u.userId,
+        email: u.email,
+        displayName: u.displayName,
+        role: u.role,
+        planId: sub?.planId ?? 'free',
+        planTier: plan?.tier ?? 'FREE',
+        subscriptionStatus: sub?.status ?? 'active',
+        creditBalance: credits.balance,
+        monthlyAllowance: credits.monthlyAllowance,
+        aiTokens: usage?.aiTokens ?? 0,
+        aiGenerations: usage?.aiGenerations ?? 0,
+        cloudMinutes: usage?.cloudExecutionMinutes ?? 0,
+        storageMb: usage?.storageMb ?? 0,
+        createdAt: u.createdAt,
+      };
+    })
+  );
 }
 
-export function updateUserAdminRole(params: {
+export async function updateUserAdminRole(params: {
   targetUserId: string;
   nextRole: AdminRoleType;
   actorUserId: string;
   actorEmail: string;
 }) {
-  const state = getBillingState();
-  const target = state.adminRoles.find((r) => r.userId === params.targetUserId);
+  const repo = getBillingRepository();
+  const target = await repo.getAdminRole(params.targetUserId);
   if (!target) {
     throw Object.assign(new Error('Target user not found.'), { status: 404 });
   }
@@ -125,14 +139,15 @@ export function updateUserAdminRole(params: {
     });
   }
 
-  target.role = params.nextRole;
-  target.grantedBy = params.actorEmail;
-  target.updatedAt = new Date().toISOString();
-  commitBillingState();
-  return target;
+  return repo.upsertAdminRole({
+    ...target,
+    role: params.nextRole,
+    grantedBy: params.actorEmail,
+    updatedAt: new Date().toISOString(),
+  });
 }
 
-export function updatePlanLimitsByAdmin(
+export async function updatePlanLimitsByAdmin(
   planId: PlanId,
   patch: Partial<
     Pick<
@@ -159,12 +174,14 @@ export function updatePlanLimitsByAdmin(
       | 'isActive'
     >
   >
-): SubscriptionPlanRecord {
-  const state = getBillingState();
-  const plan = state.subscriptionPlans.find((p) => p.id === planId);
-  if (!plan) {
+): Promise<SubscriptionPlanRecord> {
+  const repo = getBillingRepository();
+  const existing = await repo.getPlanById(planId);
+  if (!existing) {
     throw Object.assign(new Error(`Plan "${planId}" not found.`), { status: 404 });
   }
+
+  const plan: SubscriptionPlanRecord = { ...existing };
 
   if (typeof patch.name === 'string' && patch.name.trim()) plan.name = patch.name.trim();
   if (typeof patch.tagline === 'string') plan.tagline = patch.tagline.trim();
@@ -214,11 +231,10 @@ export function updatePlanLimitsByAdmin(
   }
 
   plan.updatedAt = new Date().toISOString();
-  commitBillingState();
-  return plan;
+  return repo.updatePlan(planId, plan);
 }
 
-export function adjustCreditsByAdmin(params: {
+export async function adjustCreditsByAdmin(params: {
   targetUserId: string;
   delta: number;
   reason: string;

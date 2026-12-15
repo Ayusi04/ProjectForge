@@ -8,8 +8,6 @@ import {
   streamCloudCommand,
   syncFilesToCloudWorkspace,
 } from '../services/cloudExecutionService';
-import { triggerPreviewDeployment } from '../services/deploymentService';
-import { recordDeploymentUsage } from '../services/billingService';
 import { formatTimestampNow } from '../services/fileService';
 import {
   computeWorkspaceSyncDiff,
@@ -90,7 +88,17 @@ interface BuilderWorkspacePageProps {
   onRejectChanges: (projectId: string, messageId: string) => void;
   onSaveSnapshot: (projectId: string, label?: string) => Promise<{ ok: boolean; error?: string } | void> | void;
   onRestoreVersion: (projectId: string, versionId: string) => Promise<{ ok: boolean; error?: string } | void> | void;
-  onAddDeployment: (record: DeploymentRecord) => void;
+  onAddDeployment: (
+    record:
+      | DeploymentRecord
+      | {
+          projectId: string;
+          projectName?: string;
+          environment: 'Production' | 'Preview';
+          branch?: string;
+          mode?: 'vercel' | 'sandbox';
+        }
+  ) => Promise<{ ok: boolean; deployment?: DeploymentRecord; error?: string }> | void;
   onLinkProjectToRepo: (projectId: string, link: ProjectGitHubLink | undefined) => void;
   onMarkProjectGitSynced: (
     projectId: string,
@@ -544,17 +552,20 @@ export function BuilderWorkspacePage({
     setIsDeploying(true);
     setDeployError(null);
     try {
-      const meter = await recordDeploymentUsage();
-      if (!meter.ok) {
-        setDeployError(
-          meter.error || 'Monthly deployment quota exceeded. Upgrade your plan to deploy.'
-        );
+      const res = await onAddDeployment({
+        projectId: project.id,
+        projectName: project.name,
+        environment: deployEnv,
+        branch: project.branch,
+      });
+      if (res && !res.ok) {
+        setDeployError(res.error || 'Deployment failed. Check your plan limits or provider configuration.');
         return;
       }
-      const manifest = await triggerPreviewDeployment(project, deployEnv);
-      onAddDeployment(manifest);
       setDeployModalOpen(false);
       onNavigate({ name: 'deployments' });
+    } catch (err) {
+      setDeployError(err instanceof Error ? err.message : 'Failed to trigger deployment.');
     } finally {
       setIsDeploying(false);
     }
