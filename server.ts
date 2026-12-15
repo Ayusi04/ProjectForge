@@ -145,6 +145,10 @@ import {
   syncProjectMetrics,
 } from './server/services/usageService.ts';
 import {
+  createPlatformOpsService,
+  type PlatformOpsService,
+} from './server/services/platformOpsService.ts';
+import {
   createWorkspaceService,
   type WorkspaceService,
 } from './server/services/workspaceService.ts';
@@ -153,6 +157,55 @@ export interface CreateAppOptions {
   verifyToken?: TokenVerifier;
   resolveUserRole?: RoleResolver;
   workspaceStore?: WorkspaceService;
+  platformOps?: PlatformOpsService;
+}
+
+function parseAiChangesBlockServer(rawText: string): {
+  displayContent: string;
+  changedFiles: string[];
+  pendingChanges: Record<string, unknown> | null;
+} {
+  const fenceRegex = /```projectforge-changes\s*\n([\s\S]*?)```/i;
+  const match = rawText.match(fenceRegex);
+  if (!match) {
+    return { displayContent: rawText.trim(), changedFiles: [], pendingChanges: null };
+  }
+  const displayContent = rawText.replace(fenceRegex, '').trim();
+  try {
+    const parsed = JSON.parse(match[1].trim()) as {
+      mode?: 'create' | 'edit';
+      summary?: string;
+      operations?: Array<{
+        action?: 'upsert' | 'delete';
+        path?: string;
+        language?: string;
+        content?: string;
+      }>;
+    };
+    const operations = (parsed.operations ?? [])
+      .filter((op) => op && typeof op.path === 'string' && op.path.trim().length > 0)
+      .map((op) => ({
+        action: op.action === 'delete' ? 'delete' : 'upsert',
+        path: op.path!.trim().replace(/^\/+/, ''),
+        ...(typeof op.language === 'string' ? { language: op.language } : {}),
+        content: typeof op.content === 'string' ? op.content : '',
+      }));
+    if (operations.length === 0) {
+      return { displayContent: displayContent || rawText.trim(), changedFiles: [], pendingChanges: null };
+    }
+    return {
+      displayContent: displayContent || parsed.summary || 'Generated file modifications.',
+      changedFiles: operations.map((op) => op.path),
+      pendingChanges: {
+        mode: parsed.mode === 'create' ? 'create' : 'edit',
+        summary: parsed.summary || `${operations.length} file change(s) ready`,
+        operations,
+        status: 'pending',
+      },
+    };
+  } catch {
+    return { displayContent: rawText.trim(), changedFiles: [], pendingChanges: null };
+  }
 }
 
 export function createApp(options?: CreateAppOptions): express.Express {
@@ -167,6 +220,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
   app.use(express.json({ limit: '2mb' }));
 
   const workspaceService = options?.workspaceStore ?? createWorkspaceService();
+  const platformOps = options?.platformOps ?? createPlatformOpsService();
 
   const { requireAuth, requireAdmin } = createAuthMiddlewares(options);
   const authRateLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 30 });
@@ -222,6 +276,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
   app.post('/api/ai/chat', requireAuth, async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
     const body = req.body as {
+      projectId?: string;
       modelId?: string;
       prompt?: string;
       mode?: 'scaffold' | 'edit';
@@ -237,6 +292,21 @@ export function createApp(options?: CreateAppOptions): express.Express {
     }
 
     const wsUser = req.authUser!;
+    let verifiedProjectId: string | null = null;
+    if (typeof body.projectId === 'string' && body.projectId.trim()) {
+      try {
+        const owned = await platformOps.verifyAiChatProjectAccess(body.projectId.trim(), wsUser.userId);
+        verifiedProjectId = owned.id;
+      } catch (err) {
+        const e = err as Error & { status?: number; code?: string };
+        res.status(e.status || 403).json({
+          error: e.message || 'Forbidden project access.',
+          code: e.code || 'PROJECT_FORBIDDEN',
+        });
+        return;
+      }
+    }
+
     const providerId = body.modelId.startsWith('gpt-')
       ? 'openai'
       : body.modelId.startsWith('claude-')
@@ -272,11 +342,13 @@ export function createApp(options?: CreateAppOptions): express.Express {
     };
 
     let outputChars = 0;
+    let rawOutput = '';
+    const promptTrimmed = body.prompt.trim();
 
     try {
       await streamAICodingResponse({
         modelId: body.modelId,
-        prompt: body.prompt.trim(),
+        prompt: promptTrimmed,
         mode: body.mode === 'edit' ? 'edit' : 'scaffold',
         projectName: body.projectName || 'Workspace Project',
         framework: body.framework || 'React + Vite',
@@ -285,28 +357,86 @@ export function createApp(options?: CreateAppOptions): express.Express {
         signal: abortController.signal,
         onTextChunk: (delta) => {
           outputChars += delta.length;
+          rawOutput += delta;
           sendEvent('chunk', { delta });
         },
       });
+      let creditsUsed = 0;
+      let estimatedOutputTokens = Math.ceil(outputChars / 4);
+      const estimatedInputTokens = Math.max(1, Math.ceil(promptTrimmed.length / 4));
       if (outputChars > 0) {
-        recordAiUsage({
+        const usage = recordAiUsage({
           userId: wsUser.userId,
           modelId: body.modelId,
           providerId,
-          inputChars: body.prompt.trim().length,
+          inputChars: promptTrimmed.length,
           outputChars,
         });
+        creditsUsed = usage.creditsDeducted;
+        estimatedOutputTokens = Math.max(0, usage.estimatedTokens - estimatedInputTokens);
       }
-      sendEvent('done', { ok: true });
+
+      let persistedIds: { userMessageId?: string; assistantMessageId?: string } = {};
+      if (verifiedProjectId && !abortController.signal.aborted) {
+        const parsedChanges = parseAiChangesBlockServer(rawOutput);
+        try {
+          const savedTurn = await platformOps.recordAiChatTurn({
+            projectId: verifiedProjectId,
+            userId: wsUser.userId,
+            prompt: promptTrimmed,
+            providerId,
+            modelId: body.modelId,
+            responseContent: parsedChanges.displayContent || rawOutput.trim(),
+            changedFiles: parsedChanges.changedFiles,
+            pendingChanges: parsedChanges.pendingChanges,
+            tokensInput: estimatedInputTokens,
+            tokensOutput: estimatedOutputTokens,
+            creditsUsed,
+          });
+          persistedIds = {
+            userMessageId: savedTurn.userMessage.id,
+            assistantMessageId: savedTurn.assistantMessage.id,
+          };
+        } catch {
+          // Non-fatal if Supabase persistence is unavailable while streaming succeeded
+        }
+      }
+
+      sendEvent('done', { ok: true, ...persistedIds });
       res.end();
     } catch (err) {
       const errObj = err as Error & { code?: string; status?: number; provider?: string; envVar?: string };
+      let persistedIds: { userMessageId?: string; assistantMessageId?: string } = {};
+      if (verifiedProjectId && !abortController.signal.aborted) {
+        try {
+          const savedTurn = await platformOps.recordAiChatTurn({
+            projectId: verifiedProjectId,
+            userId: wsUser.userId,
+            prompt: promptTrimmed,
+            providerId,
+            modelId: body.modelId,
+            responseContent: rawOutput.trim(),
+            tokensInput: Math.max(1, Math.ceil(promptTrimmed.length / 4)),
+            tokensOutput: Math.ceil(outputChars / 4),
+            creditsUsed: 0,
+            errorMessage: errObj.message || 'AI generation failed.',
+            errorCode: errObj.code || 'PROVIDER_ERROR',
+          });
+          persistedIds = {
+            userMessageId: savedTurn.userMessage.id,
+            assistantMessageId: savedTurn.assistantMessage.id,
+          };
+        } catch {
+          // Non-fatal
+        }
+      }
       if (!abortController.signal.aborted) {
         sendEvent('error', {
           message: errObj.message || 'AI generation failed.',
           code: errObj.code || 'PROVIDER_ERROR',
           provider: errObj.provider,
           envVar: errObj.envVar,
+          ...persistedIds,
         });
       }
       res.end();
@@ -1134,6 +1264,10 @@ export function createApp(options?: CreateAppOptions): express.Express {
     const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
     const { entry: session } = getSessionEntryForUser(sid, req.authUser!.userId);
 
+    const vercelStatus = await platformOps
+      .getVercelIntegrationStatus(req.authUser!.userId)
+      .catch(() => ({ configured: false, source: 'none', projectId: null, teamId: null }));
+
     res.json({
       supabase: {
         ...supabaseStatus,
@@ -1147,6 +1281,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
         user: session?.user ?? null,
         callbackUrl: getRedirectUri('/auth/callback', req),
       },
+      vercel: vercelStatus,
       aiProviders: getProviderCatalogWithStatus(),
       cloudProviders: getCloudProvidersStatus(),
       paymentProviders: getPaymentProvidersStatus(),
@@ -1791,6 +1926,291 @@ export function createApp(options?: CreateAppOptions): express.Express {
       res.json({ messages });
     } catch (err) {
       handleWorkspaceError(res, err, 'Failed to save AI conversation history.');
+    }
+  });
+
+  // --- Platform Operations Routes (AI History, Deployments, Env Vars, Domains, API Configs, Activity Logs) ---
+
+  app.get('/api/projects/:projectId/ai-history', requireAuth, async (req, res) => {
+    try {
+      const history = await platformOps.listAiHistory(req.params.projectId, req.authUser!.userId);
+      res.json({ history });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to load AI generation history.');
+    }
+  });
+
+  app.patch('/api/projects/:projectId/ai-history/:messageId/status', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const message = await platformOps.updateAiMessageStatus(
+        req.params.projectId,
+        req.params.messageId,
+        req.authUser!.userId,
+        (req.body ?? {}) as Record<string, unknown>
+      );
+      res.json({ message });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to update AI generation status.');
+    }
+  });
+
+  app.get('/api/deployments/vercel/status', requireAuth, async (req, res) => {
+    try {
+      const projectId =
+        typeof req.query.projectId === 'string' && req.query.projectId.trim()
+          ? req.query.projectId.trim()
+          : undefined;
+      const status = await platformOps.getVercelIntegrationStatus(req.authUser!.userId, projectId);
+      res.json(status);
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to check Vercel integration status.');
+    }
+  });
+
+  app.get('/api/deployments', requireAuth, async (req, res) => {
+    try {
+      const projectId =
+        typeof req.query.projectId === 'string' && req.query.projectId.trim()
+          ? req.query.projectId.trim()
+          : undefined;
+      const deployments = await platformOps.listDeployments(req.authUser!.userId, projectId);
+      res.json({ deployments });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to load deployments.');
+    }
+  });
+
+  app.post('/api/deployments', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const deployment = await platformOps.createDeployment(
+        req.authUser!.userId,
+        (req.body ?? {}) as Record<string, unknown>
+      );
+      res.status(201).json({ deployment });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to create deployment.');
+    }
+  });
+
+  app.get('/api/deployments/:deploymentId', requireAuth, async (req, res) => {
+    try {
+      const deployment = await platformOps.getDeployment(
+        req.params.deploymentId,
+        req.authUser!.userId
+      );
+      res.json({ deployment });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to load deployment.');
+    }
+  });
+
+  app.post('/api/deployments/:deploymentId/sync', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const deployment = await platformOps.syncDeploymentStatus(
+        req.params.deploymentId,
+        req.authUser!.userId
+      );
+      res.json({ deployment });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to sync deployment status.');
+    }
+  });
+
+  app.get('/api/env-vars', requireAuth, async (req, res) => {
+    try {
+      const projectId =
+        typeof req.query.projectId === 'string' && req.query.projectId.trim()
+          ? req.query.projectId.trim()
+          : undefined;
+      const envVars = await platformOps.listEnvVars(req.authUser!.userId, projectId);
+      res.json({ envVars });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to load environment variables.');
+    }
+  });
+
+  app.get('/api/projects/:projectId/env-vars', requireAuth, async (req, res) => {
+    try {
+      const envVars = await platformOps.listEnvVars(req.authUser!.userId, req.params.projectId);
+      res.json({ envVars });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to load project environment variables.');
+    }
+  });
+
+  app.post('/api/projects/:projectId/env-vars', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const envVar = await platformOps.upsertEnvVar(
+        req.params.projectId,
+        req.authUser!.userId,
+        (req.body ?? {}) as Record<string, unknown>
+      );
+      res.status(201).json({ envVar });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to save environment variable.');
+    }
+  });
+
+  app.patch('/api/projects/:projectId/env-vars/:envVarId', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const envVar = await platformOps.updateEnvVar(
+        req.params.projectId,
+        req.params.envVarId,
+        req.authUser!.userId,
+        (req.body ?? {}) as Record<string, unknown>
+      );
+      res.json({ envVar });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to update environment variable.');
+    }
+  });
+
+  app.delete('/api/projects/:projectId/env-vars/:envVarId', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const result = await platformOps.deleteEnvVar(
+        req.params.projectId,
+        req.params.envVarId,
+        req.authUser!.userId
+      );
+      res.json(result);
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to delete environment variable.');
+    }
+  });
+
+  app.get('/api/domains', requireAuth, async (req, res) => {
+    try {
+      const projectId =
+        typeof req.query.projectId === 'string' && req.query.projectId.trim()
+          ? req.query.projectId.trim()
+          : undefined;
+      const domains = await platformOps.listDomains(req.authUser!.userId, projectId);
+      res.json({ domains });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to load domains.');
+    }
+  });
+
+  app.get('/api/projects/:projectId/domains', requireAuth, async (req, res) => {
+    try {
+      const domains = await platformOps.listDomains(req.authUser!.userId, req.params.projectId);
+      res.json({ domains });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to load project domains.');
+    }
+  });
+
+  app.post('/api/projects/:projectId/domains', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const domain = await platformOps.addDomain(
+        req.params.projectId,
+        req.authUser!.userId,
+        (req.body ?? {}) as Record<string, unknown>
+      );
+      res.status(201).json({ domain });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to attach domain.');
+    }
+  });
+
+  app.post('/api/projects/:projectId/domains/:domainId/verify', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const domain = await platformOps.verifyDomain(
+        req.params.projectId,
+        req.params.domainId,
+        req.authUser!.userId
+      );
+      res.json({ domain });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to check domain verification.');
+    }
+  });
+
+  app.delete('/api/projects/:projectId/domains/:domainId', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const result = await platformOps.deleteDomain(
+        req.params.projectId,
+        req.params.domainId,
+        req.authUser!.userId
+      );
+      res.json(result);
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to delete domain.');
+    }
+  });
+
+  app.get('/api/api-configurations', requireAuth, async (req, res) => {
+    try {
+      const projectId =
+        typeof req.query.projectId === 'string' && req.query.projectId.trim()
+          ? req.query.projectId.trim()
+          : undefined;
+      const configurations = await platformOps.listApiConfigurations(req.authUser!.userId, projectId);
+      res.json({ configurations });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to load API configurations.');
+    }
+  });
+
+  app.post('/api/api-configurations', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const configuration = await platformOps.upsertApiConfiguration(
+        req.authUser!.userId,
+        (req.body ?? {}) as Record<string, unknown>
+      );
+      res.status(201).json({ configuration });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to save API configuration.');
+    }
+  });
+
+  app.patch('/api/api-configurations/:configId', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const configuration = await platformOps.updateApiConfiguration(
+        req.params.configId,
+        req.authUser!.userId,
+        (req.body ?? {}) as Record<string, unknown>
+      );
+      res.json({ configuration });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to update API configuration.');
+    }
+  });
+
+  app.delete('/api/api-configurations/:configId', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const result = await platformOps.deleteApiConfiguration(
+        req.params.configId,
+        req.authUser!.userId
+      );
+      res.json(result);
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to delete API configuration.');
+    }
+  });
+
+  app.get('/api/activity-logs', requireAuth, async (req, res) => {
+    try {
+      const logs = await platformOps.listActivityLogs(req.authUser!.userId, {
+        projectId: req.query.projectId,
+        severity: req.query.severity,
+        limit: req.query.limit,
+      });
+      res.json({ logs });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to load activity logs.');
     }
   });
 

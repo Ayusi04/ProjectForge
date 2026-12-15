@@ -174,9 +174,14 @@ export interface WorkspaceMessageDto {
   role: 'user' | 'assistant';
   content: string;
   timestamp: string;
+  providerId?: string;
   modelId?: string;
   changedFiles?: string[];
   attachments?: unknown[];
+  tokensInput?: number;
+  tokensOutput?: number;
+  creditsUsed?: number;
+  status?: 'completed' | 'failed' | 'applied' | 'rejected';
   error?: string;
   errorCode?: string;
   pendingChanges?: Record<string, unknown>;
@@ -314,12 +319,17 @@ export interface WorkspaceDbAdapter {
     projectId: string,
     userId: string,
     messages: Array<{
+      id?: string;
       role: 'user' | 'assistant';
       content: string;
+      provider_id?: string | null;
       model_id: string | null;
       changed_files: string[];
       pending_changes: Record<string, unknown> | null;
       attachments: unknown[];
+      tokens_input?: number;
+      tokens_output?: number;
+      credits_used?: number;
       status: 'completed' | 'failed' | 'applied' | 'rejected';
       error_message: string | null;
       error_code: string | null;
@@ -726,9 +736,14 @@ function formatMessageDto(row: DbAiHistoryRow): WorkspaceMessageDto {
     role: row.role,
     content: row.content,
     timestamp: row.created_at,
+    providerId: row.provider_id ?? undefined,
     modelId: row.model_id ?? undefined,
     changedFiles: Array.isArray(row.changed_files) && row.changed_files.length > 0 ? row.changed_files : undefined,
     attachments: Array.isArray(row.attachments) && row.attachments.length > 0 ? row.attachments : undefined,
+    tokensInput: Number(row.tokens_input ?? 0) || undefined,
+    tokensOutput: Number(row.tokens_output ?? 0) || undefined,
+    creditsUsed: Number(row.credits_used ?? 0) || undefined,
+    status: row.status,
     error: row.error_message ?? undefined,
     errorCode: row.error_code ?? undefined,
     pendingChanges:
@@ -1513,9 +1528,17 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
             : globalSettings.editorPreferences,
       });
 
+      const inferProvider = (modelId: string | null): string | null => {
+        if (!modelId) return null;
+        if (modelId.startsWith('gpt-')) return 'openai';
+        if (modelId.startsWith('claude-')) return 'anthropic';
+        return 'gemini';
+      };
+
       const initialMessages: Array<{
         role: 'user' | 'assistant';
         content: string;
+        provider_id: string | null;
         model_id: string | null;
         changed_files: string[];
         pending_changes: Record<string, unknown> | null;
@@ -1529,6 +1552,7 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
         initialMessages.push({
           role: 'user',
           content: body.initialPrompt.trim().slice(0, 10000),
+          provider_id: inferProvider(settingsRow.default_model_id),
           model_id: settingsRow.default_model_id,
           changed_files: [],
           pending_changes: null,
@@ -1541,6 +1565,7 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
       initialMessages.push({
         role: 'assistant',
         content: `Initialized "${name}" (${framework}). Ask me to generate pages, components, or modify existing files.`,
+        provider_id: inferProvider(settingsRow.default_model_id),
         model_id: settingsRow.default_model_id,
         changed_files: [],
         pending_changes: null,
@@ -1877,6 +1902,13 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
         throw httpError(404, 'FILE_NOT_FOUND', `File "${filePath}" not found.`);
       }
       await db.updateProject(project.id, userId, {});
+      await db.logActivity({
+        user_id: userId,
+        project_id: project.id,
+        action: 'file.deleted',
+        resource_type: 'project_file',
+        metadata: { path: filePath },
+      });
       return { ok: true, deletedPath: filePath };
     },
 
@@ -2210,6 +2242,12 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
         throw httpError(400, 'INVALID_MESSAGES', 'messages must be an array.');
       }
       const trimmed = messagesInput.slice(-100);
+      const inferProvider = (modelId: string | null): string | null => {
+        if (!modelId) return null;
+        if (modelId.startsWith('gpt-')) return 'openai';
+        if (modelId.startsWith('claude-')) return 'anthropic';
+        return 'gemini';
+      };
       const formatted = trimmed
         .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object'))
         .map((m) => {
@@ -2227,15 +2265,34 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
                 : pendingStatus === 'rejected'
                   ? ('rejected' as const)
                   : ('completed' as const);
+          const modelId = typeof m.modelId === 'string' ? m.modelId.slice(0, 80) : null;
+          const providerId =
+            typeof m.providerId === 'string' && m.providerId.trim()
+              ? m.providerId.trim().slice(0, 40)
+              : inferProvider(modelId);
           return {
+            ...(isValidUuid(m.id) ? { id: String(m.id).trim() } : {}),
             role,
             content: typeof m.content === 'string' ? m.content.slice(0, 50000) : '',
-            model_id: typeof m.modelId === 'string' ? m.modelId.slice(0, 80) : null,
+            provider_id: providerId,
+            model_id: modelId,
             changed_files: Array.isArray(m.changedFiles)
               ? m.changedFiles.filter((f): f is string => typeof f === 'string').slice(0, 100)
               : [],
             pending_changes: pending,
             attachments: Array.isArray(m.attachments) ? m.attachments.slice(0, 10) : [],
+            tokens_input:
+              typeof m.tokensInput === 'number' && Number.isFinite(m.tokensInput)
+                ? Math.max(0, Math.floor(m.tokensInput))
+                : 0,
+            tokens_output:
+              typeof m.tokensOutput === 'number' && Number.isFinite(m.tokensOutput)
+                ? Math.max(0, Math.floor(m.tokensOutput))
+                : 0,
+            credits_used:
+              typeof m.creditsUsed === 'number' && Number.isFinite(m.creditsUsed)
+                ? Math.max(0, Math.floor(m.creditsUsed))
+                : 0,
             status,
             error_message: typeof m.error === 'string' ? m.error.slice(0, 500) : null,
             error_code: typeof m.errorCode === 'string' ? m.errorCode.slice(0, 80) : null,

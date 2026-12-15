@@ -146,6 +146,25 @@ export interface ChatMessage {
   pendingChanges?: PendingChangeSet;
 }
 
+export interface AiHistoryEntryDto {
+  id: string;
+  projectId: string;
+  role: 'user' | 'assistant';
+  content: string;
+  providerId?: string;
+  modelId?: string;
+  changedFiles?: string[];
+  pendingChanges?: PendingChangeSet | null;
+  attachments?: ChatAttachment[];
+  tokensInput?: number;
+  tokensOutput?: number;
+  creditsUsed?: number;
+  status?: string;
+  errorMessage?: string;
+  errorCode?: string;
+  timestamp: string;
+}
+
 export interface ProjectVersion {
   id: string;
   label: string;
@@ -465,27 +484,81 @@ export interface DeploymentRecord {
   environment: 'Production' | 'Preview';
   branch: string;
   commitSha: string;
-  status: 'Live' | 'Failed' | 'Queued';
+  provider?: string;
+  externalDeploymentId?: string | null;
+  isSimulated?: boolean;
+  status: 'Live' | 'Failed' | 'Queued' | 'Building' | 'Canceled';
   duration: string;
+  durationMs?: number | null;
   url: string;
   createdAt: string;
+  updatedAt?: string;
+  finishedAt?: string | null;
   logs: string[];
 }
 
 export interface EnvVariable {
   id: string;
+  projectId?: string;
+  projectName?: string;
   key: string;
   value: string;
+  maskedValue?: string;
+  hasValue?: boolean;
   environment: 'Production' | 'Preview' | 'All';
+  isSecret?: boolean;
   updatedAt: string;
 }
 
 export interface DomainRecord {
   id: string;
-  domain: string;
+  projectId?: string;
   projectName: string;
-  sslStatus: 'Verified' | 'Pending DNS';
+  domain: string;
+  sslStatus: 'Verified' | 'Pending DNS' | 'Failed';
   target: string;
+  vercelConfigured?: boolean;
+  mode?: 'vercel' | 'local_record';
+  verificationNote?: string;
+  verificationRecord?: Record<string, unknown> | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ApiConfigurationItem {
+  id: string;
+  projectId?: string | null;
+  provider: string;
+  configName: string;
+  hasSecret: boolean;
+  keyLast4?: string | null;
+  maskedKey: string;
+  publicMetadata: Record<string, unknown>;
+  isActive: boolean;
+  lastVerifiedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ActivityLogItem {
+  id: string;
+  userId?: string | null;
+  projectId?: string | null;
+  projectName?: string | null;
+  action: string;
+  resourceType: string;
+  resourceId?: string | null;
+  severity: 'info' | 'warning' | 'critical';
+  ipAddress?: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface VercelIntegrationStatus {
+  configured: boolean;
+  source: 'user_config' | 'server_env' | 'none';
+  projectId: string | null;
+  teamId: string | null;
 }
 
 export interface TemplateItem {

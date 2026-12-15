@@ -45,9 +45,31 @@ import {
   updateUserProfileApi,
   upsertProjectFileApi,
 } from '../services/workspaceApiService';
+import {
+  fetchDeploymentsApi,
+  triggerDeploymentApi,
+  syncDeploymentStatusApi,
+  fetchEnvVarsApi,
+  upsertEnvVarApi,
+  updateEnvVarApi,
+  deleteEnvVarApi,
+  fetchDomainsApi,
+  addDomainApi,
+  verifyDomainApi,
+  deleteDomainApi,
+  fetchApiConfigurationsApi,
+  upsertApiConfigurationApi,
+  updateApiConfigurationApi,
+  deleteApiConfigurationApi,
+  fetchActivityLogsApi,
+  fetchVercelStatusApi,
+  updateAiMessageStatusApi,
+} from '../services/platformApiService';
 import type {
+  ActivityLogItem,
   AIModelId,
   AIModelOption,
+  ApiConfigurationItem,
   AuthProviderConfig,
   ChatMessage,
   CloudProviderInfo,
@@ -69,6 +91,7 @@ import type {
   ProjectStatus,
   StorageBucket,
   UserProfile,
+  VercelIntegrationStatus,
   WorkspaceUiPreferences,
 } from '../types';
 
@@ -170,6 +193,9 @@ interface PersistedWorkspaceState {
   deployments: DeploymentRecord[];
   envVars: EnvVariable[];
   domains: DomainRecord[];
+  apiConfigurations: ApiConfigurationItem[];
+  activityLogs: ActivityLogItem[];
+  vercelStatus: VercelIntegrationStatus;
   dbTables: DatabaseTable[];
   projectDatabases: ProjectDatabaseInstance[];
   activeDatabaseId: string;
@@ -259,6 +285,9 @@ function getInitialSampleState(): PersistedWorkspaceState {
           deployments: parsed.deployments ?? INITIAL_DEPLOYMENTS,
           envVars: parsed.envVars ?? INITIAL_ENV_VARS,
           domains: parsed.domains ?? INITIAL_DOMAINS,
+          apiConfigurations: parsed.apiConfigurations ?? [],
+          activityLogs: parsed.activityLogs ?? [],
+          vercelStatus: parsed.vercelStatus ?? { configured: false, source: 'none', projectId: null, teamId: null },
           dbTables: parsed.dbTables ?? INITIAL_DB_TABLES,
           projectDatabases:
             Array.isArray(parsed.projectDatabases) && parsed.projectDatabases.length > 0
@@ -290,6 +319,9 @@ function getInitialSampleState(): PersistedWorkspaceState {
     deployments: INITIAL_DEPLOYMENTS,
     envVars: INITIAL_ENV_VARS,
     domains: INITIAL_DOMAINS,
+    apiConfigurations: [],
+    activityLogs: [],
+    vercelStatus: { configured: false, source: 'none', projectId: null, teamId: null },
     dbTables: INITIAL_DB_TABLES,
     projectDatabases: initialDbs,
     activeDatabaseId: initialDbs[0].id,
@@ -345,9 +377,29 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
     setProjectsLoading(true);
     setProjectsError(null);
     try {
-      const [profileRes, projects] = await Promise.all([
+      const [
+        profileRes,
+        projects,
+        deployments,
+        envVars,
+        domains,
+        vercelStatus,
+        apiConfigurations,
+        activityLogs,
+      ] = await Promise.all([
         fetchUserProfileApi(),
         fetchProjectsApi(),
+        fetchDeploymentsApi().catch(() => []),
+        fetchEnvVarsApi().catch(() => []),
+        fetchDomainsApi().catch(() => []),
+        fetchVercelStatusApi().catch(() => ({
+          configured: false,
+          source: 'none' as const,
+          projectId: null,
+          teamId: null,
+        })),
+        fetchApiConfigurationsApi().catch(() => []),
+        fetchActivityLogsApi().catch(() => []),
       ]);
 
       const nextUser: UserProfile = {
@@ -382,6 +434,12 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
           activeProjectId: stillValidActive ? prev.activeProjectId : (projects[0]?.id ?? ''),
           selectedModel: profileRes.preferences?.defaultModelId || prev.selectedModel,
           globalSettings: profileRes.preferences ?? DEFAULT_PROJECT_SETTINGS,
+          deployments,
+          envVars,
+          domains,
+          vercelStatus,
+          apiConfigurations,
+          activityLogs,
           projectDatabases: defaultDbs,
           activeDatabaseId: defaultDbs[0]?.id ?? prev.activeDatabaseId,
         };
@@ -1339,6 +1397,11 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
 
       if (isAuthenticated) {
         setWorkspaceSaving(true);
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(messageId);
+        const apiPromise = isUuid
+          ? updateAiMessageStatusApi(projectId, messageId, 'applied', changedPaths)
+          : syncProjectMessagesApi(projectId, updatedMessages);
+
         void Promise.all([
           saveProjectFilesBatchApi(projectId, {
             files: files
@@ -1351,13 +1414,13 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
             snapshotSummary,
             status: 'Ready',
           }),
-          syncProjectMessagesApi(projectId, updatedMessages),
+          apiPromise,
         ])
-          .then(([{ project: savedProject }, syncedMessages]) => {
+          .then(([{ project: savedProject }]) => {
             setState((prev) => ({
               ...prev,
               projects: prev.projects.map((p) =>
-                p.id === projectId ? { ...savedProject, messages: syncedMessages } : p
+                p.id === projectId ? { ...savedProject } : p
               ),
             }));
           })
@@ -1383,13 +1446,18 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
           );
           return { ...p, messages: updatedMessages };
         });
-        if (updatedMessages) {
-          scheduleMessageSync(projectId, updatedMessages);
-        }
         return { ...prev, projects: nextProjects };
       });
+      if (isAuthenticated && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(messageId)) {
+        void updateAiMessageStatusApi(projectId, messageId, 'rejected').catch(() => {});
+      } else if (isAuthenticated) {
+        const targetProj = stateRef.current.projects.find((p) => p.id === projectId);
+        if (targetProj) {
+          scheduleMessageSync(projectId, targetProj.messages);
+        }
+      }
     },
-    [scheduleMessageSync]
+    [isAuthenticated, scheduleMessageSync]
   );
 
   const saveVersionSnapshot = useCallback(
@@ -1949,6 +2017,9 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
       passwordPolicy: DEFAULT_PASSWORD_POLICY,
       dbUsers: INITIAL_DB_USERS,
       storageBuckets: INITIAL_STORAGE_BUCKETS,
+      apiConfigurations: [],
+      activityLogs: [],
+      vercelStatus: { configured: false, source: 'none', projectId: null, teamId: null },
     });
   }, [isAuthenticated]);
 

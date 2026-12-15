@@ -100,6 +100,8 @@ export interface StreamWorkspacePromptResult {
   rawText: string;
   displayContent: string;
   pendingChanges?: PendingChangeSet;
+  userMessageId?: string;
+  assistantMessageId?: string;
   error?: {
     message: string;
     code?: string;
@@ -115,6 +117,7 @@ export async function streamWorkspacePrompt(
     signal: params.signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      projectId: params.project.id,
       modelId: params.modelId,
       prompt: params.prompt,
       mode: params.mode,
@@ -153,6 +156,8 @@ export async function streamWorkspacePrompt(
   let sseBuffer = '';
   let rawText = '';
   let currentEvent = 'message';
+  let capturedUserMsgId: string | undefined;
+  let capturedAsstMsgId: string | undefined;
 
   while (true) {
     const { done, value } = await reader.read();
@@ -178,16 +183,25 @@ export async function streamWorkspacePrompt(
           message?: string;
           code?: string;
           envVar?: string;
+          userMessageId?: string;
+          assistantMessageId?: string;
         };
 
         if (currentEvent === 'chunk' && parsed.delta) {
           rawText += parsed.delta;
           const preview = extractStreamingPreviewText(rawText);
           params.onChunk(preview.visibleText, preview.isWritingFiles);
+        } else if (currentEvent === 'done') {
+          if (parsed.userMessageId) capturedUserMsgId = parsed.userMessageId;
+          if (parsed.assistantMessageId) capturedAsstMsgId = parsed.assistantMessageId;
         } else if (currentEvent === 'error') {
+          if (parsed.userMessageId) capturedUserMsgId = parsed.userMessageId;
+          if (parsed.assistantMessageId) capturedAsstMsgId = parsed.assistantMessageId;
           return {
             rawText,
             displayContent: rawText.trim(),
+            userMessageId: capturedUserMsgId,
+            assistantMessageId: capturedAsstMsgId,
             error: {
               message: parsed.message || 'AI request failed.',
               code: parsed.code,
@@ -206,5 +220,7 @@ export async function streamWorkspacePrompt(
     rawText,
     displayContent: finalParsed.displayContent,
     pendingChanges: finalParsed.pendingChanges,
+    userMessageId: capturedUserMsgId,
+    assistantMessageId: capturedAsstMsgId,
   };
 }
