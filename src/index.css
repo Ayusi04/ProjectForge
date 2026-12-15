@@ -67,7 +67,7 @@
   background: rgba(56, 189, 248, 0.45);
 }
 
-/* Ambient orb & particle motion */
+/* Ambient orb, wave flow & particle motion */
 @keyframes pf-ambient-drift {
   0%, 100% {
     opacity: 0.28;
@@ -79,14 +79,52 @@
   }
 }
 
-@keyframes pf-particle-float {
+@keyframes pf-wave-ambient-pulse {
   0%, 100% {
-    transform: translate3d(0, 0, 0);
-    opacity: 0.15;
+    opacity: 0.55;
+    transform: translate3d(0, 0, 0) scale(1);
   }
   50% {
-    transform: translate3d(10px, -22px, 0);
-    opacity: 0.6;
+    opacity: 0.92;
+    transform: translate3d(-18px, 14px, 0) scale(1.07);
+  }
+}
+
+@keyframes pf-wave-scroll-left {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes pf-wave-scroll-right {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pf-wave-bob {
+  0%, 100% {
+    transform: translate3d(0, -10px, 0);
+  }
+  50% {
+    transform: translate3d(0, 12px, 0);
+  }
+}
+
+@keyframes pf-particle-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(0.92);
+    opacity: 0.16;
+  }
+  50% {
+    transform: translate3d(12px, -24px, 0) scale(1.18);
+    opacity: 0.72;
   }
 }
 
@@ -115,12 +153,66 @@
   animation: pf-ambient-drift 16s ease-in-out infinite;
 }
 
+.pf-wave-ambient {
+  animation: pf-wave-ambient-pulse 15s ease-in-out infinite;
+}
+
+.pf-wave-flow-slow {
+  animation: pf-wave-scroll-left 54s linear infinite;
+}
+
+.pf-wave-flow-medium {
+  animation: pf-wave-scroll-left 28s linear infinite;
+}
+
+.pf-wave-flow-fast {
+  animation: pf-wave-scroll-left 21s linear infinite;
+}
+
+.pf-wave-flow-reverse {
+  animation: pf-wave-scroll-right 36s linear infinite;
+}
+
+.pf-wave-flow-reverse-slow {
+  animation: pf-wave-scroll-right 46s linear infinite;
+}
+
+.pf-wave-bob-slow {
+  animation: pf-wave-bob 14s ease-in-out infinite;
+}
+
+.pf-wave-bob-mid {
+  animation: pf-wave-bob 11s ease-in-out infinite reverse;
+}
+
+.pf-wave-bob-fast {
+  animation: pf-wave-bob 9s ease-in-out infinite;
+}
+
 .animate-pf-particle {
   animation: pf-particle-float 7s ease-in-out infinite;
 }
 
 .animate-purple-glow {
   animation: pf-glow-pulse 3.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-futuristic-ambient,
+  .pf-wave-ambient,
+  .pf-wave-flow-slow,
+  .pf-wave-flow-medium,
+  .pf-wave-flow-fast,
+  .pf-wave-flow-reverse,
+  .pf-wave-flow-reverse-slow,
+  .pf-wave-bob-slow,
+  .pf-wave-bob-mid,
+  .pf-wave-bob-fast,
+  .animate-pf-particle,
+  .animate-purple-glow,
+  .pf-animated-border {
+    animation: none !important;
+  }
 }
 
 /* Animated gradient border wrapper for AI Builder & flagship surfaces */

@@ -35,7 +35,7 @@ import type { AppRoute, Project, UserProfile } from '../../types';
 import { BrandMark } from '../ui/BrandMark';
 import { FallbackImage } from '../ui/FallbackImage';
 import { Modal } from '../ui/Modal';
-import { AnimatedRedBackground } from './AnimatedRedBackground';
+import { AnimatedWaveBackground } from './AnimatedWaveBackground';
 
 interface DashboardLayoutProps {
   route: AppRoute;
@@ -290,7 +290,7 @@ export function DashboardLayout({
     <motion.div
       animate={{ width: collapsed && !isMobileDrawer ? 80 : 272 }}
       transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-      className="flex flex-col h-full bg-[#080B14]/95 backdrop-blur-xl border-r border-white/[0.08] select-none relative z-20 overflow-hidden"
+      className="flex flex-col h-full bg-[#080B14]/88 backdrop-blur-xl border-r border-white/[0.08] select-none relative z-20 overflow-hidden"
     >
       {/* Top Brand Header */}
       <div className="h-16 px-4 flex items-center justify-between border-b border-white/[0.08] shrink-0">
@@ -597,8 +597,8 @@ export function DashboardLayout({
   );
 
   return (
-    <div className="min-h-screen bg-[#080B14] text-white flex relative overflow-x-hidden">
-      <AnimatedRedBackground />
+    <div className="min-h-screen bg-[#05070E] text-white flex relative overflow-x-hidden">
+      <AnimatedWaveBackground />
 
       {/* Desktop Collapsible Sidebar */}
       <aside className="hidden lg:block shrink-0 relative z-20">
