@@ -5,6 +5,7 @@ import type {
   PaymentProviderReadiness,
   SupabaseConnectionStatus,
 } from '../types';
+import { authorizedFetch } from './authClientService';
 import type { DatabaseProviderOption } from './supabaseService';
 
 export interface IntegrationsOverviewStatus {
@@ -23,9 +24,7 @@ export async function fetchIntegrationsOverview(): Promise<{
   error?: string;
 }> {
   try {
-    const res = await fetch('/api/integrations/status', {
-      credentials: 'include',
-    });
+    const res = await authorizedFetch('/api/integrations/status');
     if (!res.ok) {
       return {
         ok: false,

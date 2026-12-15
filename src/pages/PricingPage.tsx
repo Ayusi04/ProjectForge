@@ -33,9 +33,117 @@ import type {
 } from '../types';
 
 interface PricingPageProps {
+  isAuthenticated?: boolean;
   onNavigate: (route: AppRoute) => void;
   onPlanUpdated?: (planName: string) => void;
 }
+
+const PUBLIC_FALLBACK_PLANS: SubscriptionPlan[] = [
+  {
+    id: 'free',
+    tier: 'FREE',
+    name: 'Free',
+    tagline: 'Launch your first AI-generated apps with Gemini scaffolding and browser preview.',
+    monthlyPriceCents: 0,
+    yearlyPriceCents: 0,
+    currency: 'USD',
+    monthlyAiCredits: 100,
+    maxProjects: 3,
+    allowedAiProviders: ['gemini'],
+    allowedAiModels: ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'],
+    cloudExecutionMinutes: 30,
+    storageLimitMb: 250,
+    maxDeploymentsPerMonth: 5,
+    githubIntegration: true,
+    customDomains: false,
+    priorityProcessing: false,
+    teamCollaboration: false,
+    advancedPermissions: false,
+    customInfrastructure: false,
+    prioritySupport: false,
+    isCustomPricing: false,
+    isActive: true,
+    updatedAt: '',
+  },
+  {
+    id: 'starter',
+    tier: 'STARTER',
+    name: 'Starter',
+    tagline: 'Ideal for solo founders shipping fast with multi-model AI and extended sandbox time.',
+    monthlyPriceCents: 1900,
+    yearlyPriceCents: 18240,
+    currency: 'USD',
+    monthlyAiCredits: 1000,
+    maxProjects: 15,
+    allowedAiProviders: ['gemini', 'openai'],
+    allowedAiModels: ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gpt-4.1-mini'],
+    cloudExecutionMinutes: 300,
+    storageLimitMb: 2048,
+    maxDeploymentsPerMonth: 50,
+    githubIntegration: true,
+    customDomains: true,
+    priorityProcessing: false,
+    teamCollaboration: false,
+    advancedPermissions: false,
+    customInfrastructure: false,
+    prioritySupport: false,
+    isCustomPricing: false,
+    isActive: true,
+    updatedAt: '',
+  },
+  {
+    id: 'pro',
+    tier: 'PRO',
+    name: 'Pro',
+    tagline: 'Full multi-provider AI orchestration, priority builds, custom domains & high-volume sandboxes.',
+    monthlyPriceCents: 4900,
+    yearlyPriceCents: 47040,
+    currency: 'USD',
+    monthlyAiCredits: 5000,
+    maxProjects: 100,
+    allowedAiProviders: ['gemini', 'openai', 'anthropic'],
+    allowedAiModels: ['*'],
+    cloudExecutionMinutes: 1500,
+    storageLimitMb: 20480,
+    maxDeploymentsPerMonth: 250,
+    githubIntegration: true,
+    customDomains: true,
+    priorityProcessing: true,
+    teamCollaboration: true,
+    advancedPermissions: false,
+    customInfrastructure: false,
+    prioritySupport: false,
+    isCustomPricing: false,
+    isActive: true,
+    updatedAt: '',
+  },
+  {
+    id: 'enterprise',
+    tier: 'ENTERPRISE',
+    name: 'Enterprise',
+    tagline: 'Custom usage limits, dedicated cloud infrastructure, team RBAC, and priority SLA support.',
+    monthlyPriceCents: 19900,
+    yearlyPriceCents: 191040,
+    currency: 'USD',
+    monthlyAiCredits: 50000,
+    maxProjects: 1000,
+    allowedAiProviders: ['gemini', 'openai', 'anthropic'],
+    allowedAiModels: ['*'],
+    cloudExecutionMinutes: 10000,
+    storageLimitMb: 102400,
+    maxDeploymentsPerMonth: 2000,
+    githubIntegration: true,
+    customDomains: true,
+    priorityProcessing: true,
+    teamCollaboration: true,
+    advancedPermissions: true,
+    customInfrastructure: true,
+    prioritySupport: true,
+    isCustomPricing: true,
+    isActive: true,
+    updatedAt: '',
+  },
+];
 
 const BILLING_FAQ = [
   {
@@ -56,13 +164,17 @@ const BILLING_FAQ = [
   },
 ];
 
-export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
-  const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
+export function PricingPage({
+  isAuthenticated = true,
+  onNavigate,
+  onPlanUpdated,
+}: PricingPageProps) {
+  const [plans, setPlans] = useState<SubscriptionPlan[]>(isAuthenticated ? [] : PUBLIC_FALLBACK_PLANS);
   const [providers, setProviders] = useState<PaymentProviderReadiness[]>([]);
   const [currentSub, setCurrentSub] = useState<UserSubscription | null>(null);
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly');
   const [selectedProvider, setSelectedProvider] = useState<PaymentProviderId>('stripe');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(isAuthenticated);
   const [busyPlanId, setBusyPlanId] = useState<PlanId | null>(null);
   const [notice, setNotice] = useState<{
     type: 'success' | 'error' | 'config';
@@ -73,6 +185,12 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   const loadData = useCallback(async () => {
+    if (!isAuthenticated) {
+      setPlans(PUBLIC_FALLBACK_PLANS);
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     const [plansRes, overviewRes] = await Promise.all([
       fetchBillingPlans(),
@@ -87,26 +205,36 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
       if (configuredProvider) {
         setSelectedProvider(configuredProvider.id);
       }
+    } else {
+      setPlans(PUBLIC_FALLBACK_PLANS);
     }
 
     if (overviewRes.ok && overviewRes.data) {
       setCurrentSub(overviewRes.data.subscription);
       onPlanUpdated?.(overviewRes.data.plan.name);
     }
-  }, [onPlanUpdated]);
+  }, [isAuthenticated, onPlanUpdated]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
 
-  const activePlanId: PlanId =
-    currentSub && currentSub.status === 'active' ? currentSub.planId : 'free';
+  const activePlanId: PlanId | null = !isAuthenticated
+    ? null
+    : currentSub && currentSub.status === 'active'
+      ? currentSub.planId
+      : 'free';
 
   const selectedProviderInfo = providers.find((p) => p.id === selectedProvider);
   const anyPaymentConfigured = providers.some((p) => p.configured);
 
   const handleSelectPlan = async (plan: SubscriptionPlan) => {
     setNotice(null);
+
+    if (!isAuthenticated) {
+      onNavigate({ name: 'login' });
+      return;
+    }
 
     if (plan.id === activePlanId && currentSub?.billingCycle === billingCycle) {
       return;

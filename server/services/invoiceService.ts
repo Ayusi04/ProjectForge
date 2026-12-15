@@ -61,6 +61,18 @@ export function getInvoiceByIdForUser(
   return inv;
 }
 
+export function getInvoiceWithAccessCheck(
+  invoiceId: string,
+  userId: string,
+  isAdmin: boolean
+): { status: 'ok'; invoice: InvoiceRecord } | { status: 'not_found' } | { status: 'forbidden' } {
+  const state = getBillingState();
+  const inv = state.invoices.find((i) => i.id === invoiceId);
+  if (!inv) return { status: 'not_found' };
+  if (!isAdmin && inv.userId !== userId) return { status: 'forbidden' };
+  return { status: 'ok', invoice: inv };
+}
+
 export function markInvoiceRefunded(paymentId: string): void {
   const state = getBillingState();
   for (const inv of state.invoices) {

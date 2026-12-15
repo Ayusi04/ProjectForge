@@ -19,12 +19,14 @@ export interface GitHubOAuthSessionUser {
 
 interface PendingStateEntry {
   nonceHash: string;
+  ownerUserId: string;
   expiresAt: number;
 }
 
 interface SessionEntry {
   accessToken: string;
   user: GitHubOAuthSessionUser;
+  ownerUserId: string;
   expiresAt: number;
 }
 
@@ -59,7 +61,7 @@ function sha256Hex(value: string): string {
   return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
-export function createOAuthState(): { state: string; nonce: string } {
+export function createOAuthState(ownerUserId: string): { state: string; nonce: string } {
   const now = Date.now();
   for (const [key, entry] of pendingStates.entries()) {
     if (entry.expiresAt <= now) pendingStates.delete(key);
@@ -73,6 +75,7 @@ export function createOAuthState(): { state: string; nonce: string } {
   const nonce = crypto.randomBytes(32).toString('hex');
   pendingStates.set(state, {
     nonceHash: sha256Hex(nonce),
+    ownerUserId,
     expiresAt: now + STATE_TTL_MS,
   });
   return { state, nonce };
@@ -81,25 +84,27 @@ export function createOAuthState(): { state: string; nonce: string } {
 export function consumeOAuthState(
   incomingState: string | undefined,
   cookieNonce: string | undefined
-): boolean {
-  if (!incomingState || !cookieNonce) return false;
+): { valid: true; ownerUserId: string } | { valid: false } {
+  if (!incomingState || !cookieNonce) return { valid: false };
   const entry = pendingStates.get(incomingState);
-  if (!entry) return false;
+  if (!entry) return { valid: false };
   pendingStates.delete(incomingState); // Single-use
-  if (entry.expiresAt <= Date.now()) return false;
+  if (entry.expiresAt <= Date.now()) return { valid: false };
 
   const expectedBuf = Buffer.from(entry.nonceHash, 'utf8');
   const actualBuf = Buffer.from(sha256Hex(cookieNonce), 'utf8');
-  return (
+  const valid =
     expectedBuf.length === actualBuf.length &&
-    crypto.timingSafeEqual(expectedBuf, actualBuf)
-  );
+    crypto.timingSafeEqual(expectedBuf, actualBuf);
+  if (!valid) return { valid: false };
+  return { valid: true, ownerUserId: entry.ownerUserId };
 }
 
 export function saveSessionToken(
   sessionId: string,
   accessToken: string,
-  user: GitHubOAuthSessionUser
+  user: GitHubOAuthSessionUser,
+  ownerUserId: string
 ): void {
   const now = Date.now();
   for (const [key, entry] of sessions.entries()) {
@@ -110,7 +115,12 @@ export function saveSessionToken(
     if (!oldestKey) break;
     sessions.delete(oldestKey);
   }
-  sessions.set(sessionId, { accessToken, user, expiresAt: now + SESSION_TTL_MS });
+  sessions.set(sessionId, {
+    accessToken,
+    user,
+    ownerUserId,
+    expiresAt: now + SESSION_TTL_MS,
+  });
 }
 
 export function getSessionEntry(sessionId: string | undefined): SessionEntry | null {
@@ -124,12 +134,32 @@ export function getSessionEntry(sessionId: string | undefined): SessionEntry | n
   return entry;
 }
 
+export function getSessionEntryForUser(
+  sessionId: string | undefined,
+  ownerUserId: string
+): { entry: SessionEntry | null; forbidden: boolean } {
+  const entry = getSessionEntry(sessionId);
+  if (!entry) return { entry: null, forbidden: false };
+  if (entry.ownerUserId !== ownerUserId) {
+    return { entry: null, forbidden: true };
+  }
+  return { entry, forbidden: false };
+}
+
 export function getSessionToken(sessionId: string | undefined): string | null {
   return getSessionEntry(sessionId)?.accessToken ?? null;
 }
 
 export function deleteSessionToken(sessionId: string | undefined): void {
   if (sessionId) sessions.delete(sessionId);
+}
+
+export function deleteSessionTokensForUser(ownerUserId: string): void {
+  for (const [sid, entry] of sessions.entries()) {
+    if (entry.ownerUserId === ownerUserId) {
+      sessions.delete(sid);
+    }
+  }
 }
 
 export function renderOAuthCallbackHtml(

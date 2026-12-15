@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ShieldAlert } from 'lucide-react';
 import { CreateProjectModal } from './components/ui/CreateProjectModal';
 import { DashboardLayout } from './components/layout/DashboardLayout';
 import { useNavigation } from './hooks/useNavigation';
 import { useProjectStore } from './hooks/useProjectStore';
+import { getSupabaseBrowserClient } from './lib/supabaseClient';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AuthPage } from './pages/AuthPage';
 import { BillingDashboardPage } from './pages/BillingDashboardPage';
@@ -17,20 +19,21 @@ import { PricingPage } from './pages/PricingPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TemplatesPage } from './pages/TemplatesPage';
+import { getAuthAccessToken, signOutClient } from './services/authClientService';
 import {
   checkProjectCreationAllowed,
   fetchAuthSession,
-  logoutServerAuthSession,
-  syncServerAuthSession,
   syncWorkspaceMetrics,
 } from './services/billingService';
 import type { ProjectFramework, ServerSessionUser } from './types';
 
 export default function App() {
   const { route, navigate } = useNavigation();
-  const store = useProjectStore();
-  const [createModalOpen, setCreateModalOpen] = useState(false);
   const [serverUser, setServerUser] = useState<ServerSessionUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const store = useProjectStore(Boolean(serverUser));
+  const [createModalOpen, setCreateModalOpen] = useState(false);
   const [templateNotice, setTemplateNotice] = useState<string | null>(null);
 
   const activeProject =
@@ -38,28 +41,67 @@ export default function App() {
       (p) => p.id === (route.name === 'builder' ? route.projectId : store.activeProjectId)
     ) ?? store.projects[0];
 
-  // Hydrate or synchronize signed server session for RBAC & billing metering
+  const syncVerifiedSession = useCallback(async () => {
+    const token = await getAuthAccessToken();
+    if (!token) {
+      setServerUser(null);
+      store.signOut();
+      return null;
+    }
+    const res = await fetchAuthSession();
+    if (res.ok && res.data?.authenticated && res.data.user) {
+      setServerUser(res.data.user);
+      store.signIn(res.data.user.displayName, res.data.user.email, res.data.user.userId);
+      return res.data.user;
+    }
+    setServerUser(null);
+    store.signOut();
+    return null;
+  }, [store.signIn, store.signOut]);
+
+  // Restore Supabase Auth session, listen for token refreshes / recovery / sign-out
   useEffect(() => {
     let active = true;
-    fetchAuthSession().then((res) => {
-      if (!active) return;
-      if (res.ok && res.data?.authenticated && res.data.user) {
-        setServerUser(res.data.user);
-      } else if (store.isAuthenticated && store.user.email) {
-        syncServerAuthSession(store.user.email, store.user.name).then((syncRes) => {
-          if (active && syncRes.ok && syncRes.data?.user) {
-            setServerUser(syncRes.data.user);
+    let unsubscribe: (() => void) | undefined;
+
+    const initAuth = async () => {
+      const supabase = await getSupabaseBrowserClient();
+      if (supabase) {
+        const { data } = supabase.auth.onAuthStateChange((event) => {
+          if (!active) return;
+          if (event === 'PASSWORD_RECOVERY') {
+            setRecoveryMode(true);
+            return;
+          }
+          if (event === 'SIGNED_OUT') {
+            setRecoveryMode(false);
+            setServerUser(null);
+            store.signOut();
+            return;
+          }
+          if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+            void syncVerifiedSession();
           }
         });
+        unsubscribe = () => data.subscription.unsubscribe();
       }
-    });
+
+      await syncVerifiedSession();
+      if (active) {
+        setAuthReady(true);
+      }
+    };
+
+    void initAuth();
     return () => {
       active = false;
+      unsubscribe?.();
     };
-  }, [store.isAuthenticated, store.user.email, store.user.name]);
+  }, [syncVerifiedSession, store.signOut]);
 
-  // Keep server-side project count and workspace storage metrics synchronized
+  // Keep server-side project count and workspace storage metrics synchronized for signed-in users
   useEffect(() => {
+    if (!serverUser) return;
     const totalBytes = store.projects.reduce(
       (sum, proj) => sum + proj.files.reduce((fSum, f) => fSum + (f.content?.length ?? 0), 0),
       0
@@ -69,7 +111,7 @@ export default function App() {
       projectCount: store.projects.length,
       storageMb,
     });
-  }, [store.projects]);
+  }, [serverUser, store.projects]);
 
   const handlePlanUpdated = useCallback(
     (planName: string) => {
@@ -169,21 +211,40 @@ export default function App() {
     navigate({ name: 'builder', projectId: duplicated.id });
   };
 
+  if (recoveryMode) {
+    return (
+      <AuthPage
+        mode="login"
+        recoveryMode
+        onSwitchMode={(nextMode) => navigate({ name: nextMode })}
+        onBackToLanding={() => {
+          setRecoveryMode(false);
+          navigate({ name: 'landing' });
+        }}
+        onRecoveryComplete={() => setRecoveryMode(false)}
+        onAuthenticate={async () => {
+          await syncVerifiedSession();
+          navigate({ name: 'dashboard' });
+        }}
+      />
+    );
+  }
+
   if (route.name === 'landing') {
     return (
       <LandingPage
-        isAuthenticated={store.isAuthenticated}
+        isAuthenticated={Boolean(serverUser)}
         onGetStarted={() =>
-          navigate(store.isAuthenticated ? { name: 'dashboard' } : { name: 'register' })
+          navigate(serverUser ? { name: 'dashboard' } : { name: 'register' })
         }
         onLogin={() => navigate({ name: 'login' })}
-        onOpenDemoBuilder={() => {
-          store.signIn();
-          void syncServerAuthSession(store.user.email, store.user.name).then((res) => {
-            if (res.ok && res.data?.user) setServerUser(res.data.user);
-          });
-          navigate({ name: 'builder', projectId: activeProject.id });
-        }}
+        onOpenDemoBuilder={() =>
+          navigate(
+            serverUser
+              ? { name: 'builder', projectId: activeProject.id }
+              : { name: 'login' }
+          )
+        }
         onViewFullPricing={() => navigate({ name: 'pricing' })}
       />
     );
@@ -195,14 +256,61 @@ export default function App() {
         mode={route.name}
         onSwitchMode={(nextMode) => navigate({ name: nextMode })}
         onBackToLanding={() => navigate({ name: 'landing' })}
-        onAuthenticate={(name, email) => {
-          store.signIn(name, email);
-          const resolvedEmail = email?.trim() || store.user.email;
-          const resolvedName = name?.trim() || store.user.name;
-          void syncServerAuthSession(resolvedEmail, resolvedName).then((res) => {
-            if (res.ok && res.data?.user) setServerUser(res.data.user);
-          });
-          navigate({ name: 'dashboard' });
+        onAuthenticate={async () => {
+          const verified = await syncVerifiedSession();
+          if (verified) {
+            navigate({ name: 'dashboard' });
+          }
+        }}
+      />
+    );
+  }
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#080817] text-slate-200 flex items-center justify-center text-sm">
+        Verifying session...
+      </div>
+    );
+  }
+
+  if (route.name === 'pricing' && !serverUser) {
+    return (
+      <div className="min-h-screen bg-[#080817] text-slate-100 px-6 py-10">
+        <div className="max-w-7xl mx-auto mb-6 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => navigate({ name: 'landing' })}
+            className="text-xs font-medium text-[#B6A8D9] hover:text-white transition-colors"
+          >
+            &larr; Back to Home
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate({ name: 'login' })}
+            className="px-3.5 py-1.5 text-xs font-medium rounded-lg bg-[#211638] border border-white/10 text-white hover:border-[#8257FF]/50 transition-colors"
+          >
+            Sign In
+          </button>
+        </div>
+        <PricingPage
+          isAuthenticated={false}
+          onNavigate={navigate}
+          onPlanUpdated={handlePlanUpdated}
+        />
+      </div>
+    );
+  }
+
+  // Enforce authentication for all workspace, builder, billing, database, and admin routes
+  if (!serverUser) {
+    return (
+      <AuthPage
+        mode="login"
+        onSwitchMode={(nextMode) => navigate({ name: nextMode })}
+        onBackToLanding={() => navigate({ name: 'landing' })}
+        onAuthenticate={async () => {
+          await syncVerifiedSession();
         }}
       />
     );
@@ -261,7 +369,7 @@ export default function App() {
       <DashboardLayout
         route={route}
         user={store.user}
-        isAdmin={Boolean(serverUser?.isAdmin)}
+        isAdmin={Boolean(serverUser.isAdmin)}
         projects={store.projects}
         activeProjectId={activeProject.id}
         breadcrumb={breadcrumbMap[route.name] ?? 'Overview'}
@@ -269,10 +377,11 @@ export default function App() {
         onNavigate={navigate}
         onOpenCreateProject={() => setCreateModalOpen(true)}
         onSignOut={() => {
-          store.signOut();
-          setServerUser(null);
-          void logoutServerAuthSession();
-          navigate({ name: 'landing' });
+          void signOutClient().finally(() => {
+            store.signOut();
+            setServerUser(null);
+            navigate({ name: 'landing' });
+          });
         }}
       >
         {templateNotice && route.name !== 'templates' && (
@@ -388,19 +497,41 @@ export default function App() {
         )}
 
         {route.name === 'pricing' && (
-          <PricingPage onNavigate={navigate} onPlanUpdated={handlePlanUpdated} />
+          <PricingPage
+            isAuthenticated={Boolean(serverUser)}
+            onNavigate={navigate}
+            onPlanUpdated={handlePlanUpdated}
+          />
         )}
 
         {route.name === 'billing' && (
           <BillingDashboardPage onNavigate={navigate} onPlanUpdated={handlePlanUpdated} />
         )}
 
-        {route.name === 'admin' && (
-          <AdminDashboardPage
-            currentUserEmail={serverUser?.email || store.user.email}
-            onNavigate={navigate}
-          />
-        )}
+        {route.name === 'admin' &&
+          (serverUser.isAdmin ? (
+            <AdminDashboardPage
+              currentUserEmail={serverUser.email}
+              onNavigate={navigate}
+            />
+          ) : (
+            <div className="max-w-xl mx-auto my-12 p-8 rounded-2xl bg-[#17102B]/90 border border-rose-400/30 text-center space-y-4">
+              <ShieldAlert className="w-10 h-10 text-rose-400 mx-auto" aria-hidden="true" />
+              <h2 className="font-display text-xl font-semibold text-white">
+                Administrator Access Required
+              </h2>
+              <p className="text-xs text-[#B6A8D9] leading-relaxed">
+                Your verified account ({serverUser.email}) does not have administrator privileges.
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate({ name: 'dashboard' })}
+                className="px-4 py-2 text-xs font-medium rounded-xl bg-[#080817] border border-white/15 text-white hover:border-[#8257FF]/50 transition-colors"
+              >
+                Return to Dashboard
+              </button>
+            </div>
+          ))}
 
         {route.name === 'settings' && (
           <SettingsPage

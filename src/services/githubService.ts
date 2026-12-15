@@ -10,6 +10,8 @@ import type {
   RemoteGitHubFile,
 } from '../types';
 
+import { authorizedFetch } from './authClientService';
+
 export function isTrustedOAuthOrigin(origin: string): boolean {
   return origin === window.location.origin;
 }
@@ -26,8 +28,7 @@ async function fetchGitHubJson<T>(
   init?: RequestInit
 ): Promise<ApiResult<T>> {
   try {
-    const res = await fetch(url, {
-      credentials: 'include',
+    const res = await authorizedFetch(url, {
       ...init,
       headers: {
         ...(init?.body ? { 'Content-Type': 'application/json' } : {}),

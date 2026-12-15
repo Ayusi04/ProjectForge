@@ -7,11 +7,12 @@ import type {
   PendingChangeSet,
   Project,
 } from '../types';
+import { authorizedFetch } from './authClientService';
 import { detectLanguage } from './fileService';
 
 export async function fetchAIProviders(): Promise<AIModelOption[]> {
   try {
-    const res = await fetch('/api/ai/providers');
+    const res = await authorizedFetch('/api/ai/providers');
     if (!res.ok) return AI_MODELS;
     const data = (await res.json()) as { providers?: AIModelOption[] };
     return Array.isArray(data.providers) && data.providers.length > 0 ? data.providers : AI_MODELS;
@@ -109,7 +110,7 @@ export interface StreamWorkspacePromptResult {
 export async function streamWorkspacePrompt(
   params: StreamWorkspacePromptParams
 ): Promise<StreamWorkspacePromptResult> {
-  const response = await fetch('/api/ai/chat', {
+  const response = await authorizedFetch('/api/ai/chat', {
     method: 'POST',
     signal: params.signal,
     headers: { 'Content-Type': 'application/json' },

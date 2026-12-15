@@ -1,4 +1,5 @@
 import type { ProjectFile } from '../types';
+import { authorizedFetch } from './authClientService';
 
 export interface PreviewBundleResult {
   ok: boolean;
@@ -12,7 +13,7 @@ export async function bundleWorkspacePreview(
   files: ProjectFile[]
 ): Promise<PreviewBundleResult> {
   try {
-    const response = await fetch('/api/preview/bundle', {
+    const response = await authorizedFetch('/api/preview/bundle', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

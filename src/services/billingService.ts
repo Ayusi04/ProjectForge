@@ -15,6 +15,8 @@ import type {
   UserSubscription,
 } from '../types';
 
+import { authorizedFetch } from './authClientService';
+
 export interface ApiResult<T> {
   ok: boolean;
   status: number;
@@ -27,8 +29,7 @@ export interface ApiResult<T> {
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
   try {
-    const res = await fetch(url, {
-      credentials: 'include',
+    const res = await authorizedFetch(url, {
       ...init,
       headers: {
         'Content-Type': 'application/json',
@@ -82,16 +83,6 @@ export async function fetchAuthSession(): Promise<
   ApiResult<{ authenticated: boolean; user: ServerSessionUser | null }>
 > {
   return requestJson('/api/auth/session');
-}
-
-export async function syncServerAuthSession(
-  email: string,
-  name?: string
-): Promise<ApiResult<{ authenticated: boolean; user: ServerSessionUser }>> {
-  return requestJson('/api/auth/session', {
-    method: 'POST',
-    body: JSON.stringify({ email, name }),
-  });
 }
 
 export async function logoutServerAuthSession(): Promise<ApiResult<{ ok: boolean }>> {

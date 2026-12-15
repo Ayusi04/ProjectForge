@@ -27,6 +27,7 @@ export interface CloudFileInput {
 export interface CloudWorkspaceSnapshot {
   workspaceId: string;
   projectId: string;
+  ownerUserId: string;
   providerId: CloudProviderId;
   sandboxId: string;
   status: CloudWorkspaceStatus;
@@ -37,6 +38,7 @@ export interface CloudWorkspaceSnapshot {
 }
 
 interface ActiveSession {
+  ownerUserId: string;
   snapshot: CloudWorkspaceSnapshot;
   e2bSandbox?: Sandbox;
   devServerPid?: number;
@@ -72,8 +74,25 @@ export function getCloudProvidersStatus(): CloudProviderInfo[] {
   ];
 }
 
-export function getWorkspaceSnapshot(projectId: string): CloudWorkspaceSnapshot | null {
-  return sessionsByProject.get(projectId)?.snapshot ?? null;
+function assertSessionOwnership(session: ActiveSession, ownerUserId: string): void {
+  if (session.ownerUserId !== ownerUserId) {
+    throw Object.assign(
+      new Error('Forbidden: you do not have permission to access this cloud workspace.'),
+      { status: 403, code: 'WORKSPACE_FORBIDDEN' }
+    );
+  }
+}
+
+export function getWorkspaceSnapshot(
+  projectId: string,
+  ownerUserId?: string
+): CloudWorkspaceSnapshot | null {
+  const session = sessionsByProject.get(projectId);
+  if (!session) return null;
+  if (ownerUserId) {
+    assertSessionOwnership(session, ownerUserId);
+  }
+  return session.snapshot;
 }
 
 function createMissingCredentialsError(providerId: CloudProviderId) {
@@ -209,6 +228,7 @@ function getFrameworkDevCommand(framework: string): string {
 
 async function startDaytonaWorkspace(params: {
   projectId: string;
+  ownerUserId: string;
   projectName: string;
   framework: string;
   files: { path: string; fullPath: string; content: string }[];
@@ -247,6 +267,7 @@ async function startDaytonaWorkspace(params: {
   const snapshot: CloudWorkspaceSnapshot = {
     workspaceId: `ws_${Date.now()}`,
     projectId: params.projectId,
+    ownerUserId: params.ownerUserId,
     providerId: 'daytona',
     sandboxId: sandboxData.id,
     status: 'running',
@@ -255,12 +276,13 @@ async function startDaytonaWorkspace(params: {
     startedAt: new Date().toISOString(),
   };
 
-  sessionsByProject.set(params.projectId, { snapshot });
+  sessionsByProject.set(params.projectId, { ownerUserId: params.ownerUserId, snapshot });
   return snapshot;
 }
 
 export async function startCloudWorkspace(params: {
   projectId: string;
+  ownerUserId: string;
   projectName: string;
   framework: string;
   providerId: CloudProviderId;
@@ -268,7 +290,8 @@ export async function startCloudWorkspace(params: {
 }): Promise<CloudWorkspaceSnapshot> {
   const existing = sessionsByProject.get(params.projectId);
   if (existing) {
-    await stopCloudWorkspace(params.projectId).catch(() => {});
+    assertSessionOwnership(existing, params.ownerUserId);
+    await stopCloudWorkspace(params.projectId, params.ownerUserId).catch(() => {});
   }
 
   const cleanFiles = sanitizeWorkspaceFiles(params.files);
@@ -276,6 +299,7 @@ export async function startCloudWorkspace(params: {
   if (params.providerId === 'daytona') {
     return startDaytonaWorkspace({
       projectId: params.projectId,
+      ownerUserId: params.ownerUserId,
       projectName: params.projectName,
       framework: params.framework,
       files: cleanFiles,
@@ -292,6 +316,7 @@ export async function startCloudWorkspace(params: {
     timeoutMs: SANDBOX_TIMEOUT_MS,
     metadata: {
       projectId: params.projectId,
+      ownerUserId: params.ownerUserId,
       framework: params.framework,
     },
   });
@@ -305,6 +330,7 @@ export async function startCloudWorkspace(params: {
   const snapshot: CloudWorkspaceSnapshot = {
     workspaceId: `ws_${Date.now()}`,
     projectId: params.projectId,
+    ownerUserId: params.ownerUserId,
     providerId: 'e2b',
     sandboxId: sandbox.sandboxId,
     status: 'running',
@@ -313,16 +339,24 @@ export async function startCloudWorkspace(params: {
     startedAt: new Date().toISOString(),
   };
 
-  sessionsByProject.set(params.projectId, { snapshot, e2bSandbox: sandbox });
+  sessionsByProject.set(params.projectId, {
+    ownerUserId: params.ownerUserId,
+    snapshot,
+    e2bSandbox: sandbox,
+  });
   return snapshot;
 }
 
-export async function stopCloudWorkspace(projectId: string): Promise<CloudWorkspaceSnapshot> {
+export async function stopCloudWorkspace(
+  projectId: string,
+  ownerUserId: string
+): Promise<CloudWorkspaceSnapshot> {
   const session = sessionsByProject.get(projectId);
   if (!session) {
     return {
       workspaceId: '',
       projectId,
+      ownerUserId,
       providerId: 'e2b',
       sandboxId: '',
       status: 'stopped',
@@ -331,6 +365,7 @@ export async function stopCloudWorkspace(projectId: string): Promise<CloudWorksp
       startedAt: '',
     };
   }
+  assertSessionOwnership(session, ownerUserId);
 
   if (session.e2bSandbox) {
     await session.e2bSandbox.kill().catch(() => {});
@@ -355,6 +390,7 @@ export async function stopCloudWorkspace(projectId: string): Promise<CloudWorksp
 
 export async function syncCloudWorkspaceFiles(
   projectId: string,
+  ownerUserId: string,
   files: CloudFileInput[]
 ): Promise<{ ok: boolean; syncedCount: number }> {
   const session = sessionsByProject.get(projectId);
@@ -364,6 +400,7 @@ export async function syncCloudWorkspaceFiles(
       code: 'WORKSPACE_NOT_RUNNING',
     });
   }
+  assertSessionOwnership(session, ownerUserId);
 
   const cleanFiles = sanitizeWorkspaceFiles(files);
   if (session.e2bSandbox) {
@@ -381,6 +418,7 @@ export async function syncCloudWorkspaceFiles(
 
 export async function runCloudCommandStream(params: {
   projectId: string;
+  ownerUserId: string;
   command: string;
   background?: boolean;
   onLog: (stream: 'stdout' | 'stderr' | 'system', line: string) => void;
@@ -392,6 +430,7 @@ export async function runCloudCommandStream(params: {
       { status: 409, code: 'WORKSPACE_NOT_RUNNING' }
     );
   }
+  assertSessionOwnership(session, params.ownerUserId);
 
   const validation = validatePermittedCommand(params.command);
   if (!validation.ok) {
@@ -436,6 +475,7 @@ export async function runCloudCommandStream(params: {
 
 export async function startCloudDevServer(params: {
   projectId: string;
+  ownerUserId: string;
   framework: string;
   onLog: (stream: 'stdout' | 'stderr' | 'system', line: string) => void;
 }): Promise<{ previewUrl: string | null }> {
@@ -446,10 +486,12 @@ export async function startCloudDevServer(params: {
       code: 'WORKSPACE_NOT_RUNNING',
     });
   }
+  assertSessionOwnership(session, params.ownerUserId);
 
   const devCommand = getFrameworkDevCommand(params.framework);
   await runCloudCommandStream({
     projectId: params.projectId,
+    ownerUserId: params.ownerUserId,
     command: devCommand,
     background: true,
     onLog: params.onLog,

@@ -1,4 +1,5 @@
 import type { DatabaseUserRecord } from '../types';
+import { authorizedFetch, requestDestructiveChallenge } from './authClientService';
 
 export async function fetchLiveAuthUsers(): Promise<{
   ok: boolean;
@@ -7,7 +8,7 @@ export async function fetchLiveAuthUsers(): Promise<{
   code?: string;
 }> {
   try {
-    const res = await fetch('/api/database/auth/users');
+    const res = await authorizedFetch('/api/database/auth/users');
     const data = (await res.json().catch(() => ({}))) as {
       users?: DatabaseUserRecord[];
       error?: string;
@@ -31,7 +32,7 @@ export async function createLiveAuthUser(params: {
   password: string;
 }): Promise<{ ok: boolean; user?: DatabaseUserRecord; error?: string; code?: string }> {
   try {
-    const res = await fetch('/api/database/auth/users', {
+    const res = await authorizedFetch('/api/database/auth/users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...params, emailConfirm: true }),
@@ -59,7 +60,7 @@ export async function resetLiveAuthUserPassword(
   newPassword: string
 ): Promise<{ ok: boolean; error?: string; code?: string }> {
   try {
-    const res = await fetch('/api/database/auth/users/password', {
+    const res = await authorizedFetch('/api/database/auth/users/password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ userId, newPassword }),
@@ -82,11 +83,30 @@ export async function deleteLiveAuthUser(
   userId: string,
   approved: boolean
 ): Promise<{ ok: boolean; error?: string; code?: string }> {
+  if (!approved) {
+    return {
+      ok: false,
+      error: 'Explicit confirmation is required before deleting a user.',
+      code: 'DESTRUCTIVE_APPROVAL_REQUIRED',
+    };
+  }
   try {
-    const res = await fetch('/api/database/auth/users/delete', {
+    const challenge = await requestDestructiveChallenge('auth.users.delete', userId.trim());
+    if (!challenge.ok || !challenge.challengeToken) {
+      return {
+        ok: false,
+        error: challenge.error || 'Could not issue confirmation challenge.',
+        code: challenge.code || 'DESTRUCTIVE_APPROVAL_REQUIRED',
+      };
+    }
+
+    const res = await authorizedFetch('/api/database/auth/users/delete', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId, approved }),
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Destructive-Confirmation': challenge.challengeToken,
+      },
+      body: JSON.stringify({ userId }),
     });
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean;

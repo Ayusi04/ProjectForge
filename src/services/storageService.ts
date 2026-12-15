@@ -1,4 +1,5 @@
 import type { StorageBucket, StorageFileItem } from '../types';
+import { authorizedFetch, requestDestructiveChallenge } from './authClientService';
 
 export async function fetchLiveBuckets(): Promise<{
   ok: boolean;
@@ -7,7 +8,7 @@ export async function fetchLiveBuckets(): Promise<{
   code?: string;
 }> {
   try {
-    const res = await fetch('/api/database/storage/buckets');
+    const res = await authorizedFetch('/api/database/storage/buckets');
     const data = (await res.json().catch(() => ({}))) as {
       buckets?: StorageBucket[];
       error?: string;
@@ -31,7 +32,7 @@ export async function createLiveBucket(params: {
   isPublic: boolean;
 }): Promise<{ ok: boolean; bucket?: StorageBucket; error?: string; code?: string }> {
   try {
-    const res = await fetch('/api/database/storage/buckets', {
+    const res = await authorizedFetch('/api/database/storage/buckets', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
@@ -58,7 +59,7 @@ export async function fetchLiveBucketFiles(bucket: string): Promise<{
   code?: string;
 }> {
   try {
-    const res = await fetch(`/api/database/storage/objects?bucket=${encodeURIComponent(bucket)}`);
+    const res = await authorizedFetch(`/api/database/storage/objects?bucket=${encodeURIComponent(bucket)}`);
     const data = (await res.json().catch(() => ({}))) as {
       files?: StorageFileItem[];
       error?: string;
@@ -80,7 +81,7 @@ export async function uploadLiveBucketFile(params: {
   mimeType: string;
 }): Promise<{ ok: boolean; error?: string; code?: string }> {
   try {
-    const res = await fetch('/api/database/storage/upload', {
+    const res = await authorizedFetch('/api/database/storage/upload', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
@@ -104,11 +105,30 @@ export async function deleteLiveBucketFile(
   fileName: string,
   approved: boolean
 ): Promise<{ ok: boolean; error?: string; code?: string }> {
+  if (!approved) {
+    return {
+      ok: false,
+      error: 'Explicit confirmation is required before deleting a storage object.',
+      code: 'DESTRUCTIVE_APPROVAL_REQUIRED',
+    };
+  }
   try {
-    const res = await fetch('/api/database/storage/delete', {
+    const challenge = await requestDestructiveChallenge('storage.delete', `${bucket}/${fileName}`);
+    if (!challenge.ok || !challenge.challengeToken) {
+      return {
+        ok: false,
+        error: challenge.error || 'Could not issue confirmation challenge.',
+        code: challenge.code || 'DESTRUCTIVE_APPROVAL_REQUIRED',
+      };
+    }
+
+    const res = await authorizedFetch('/api/database/storage/delete', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bucket, fileName, approved }),
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Destructive-Confirmation': challenge.challengeToken,
+      },
+      body: JSON.stringify({ bucket, fileName }),
     });
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean;

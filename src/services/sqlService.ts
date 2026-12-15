@@ -1,3 +1,5 @@
+import { authorizedFetch, requestDestructiveChallenge } from './authClientService';
+
 export interface SqlExecutionResponse {
   ok: boolean;
   columns: string[];
@@ -12,7 +14,7 @@ export interface SqlExecutionResponse {
 
 export async function formatSqlStatement(sql: string): Promise<string> {
   try {
-    const res = await fetch('/api/database/sql/format', {
+    const res = await authorizedFetch('/api/database/sql/format', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sql }),
@@ -30,10 +32,27 @@ export async function executeSqlStatement(
   approvedDestructive = false
 ): Promise<SqlExecutionResponse> {
   try {
-    const res = await fetch('/api/database/sql/execute', {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (approvedDestructive) {
+      const challenge = await requestDestructiveChallenge('sql.execute', sql.trim());
+      if (!challenge.ok || !challenge.challengeToken) {
+        return {
+          ok: false,
+          columns: [],
+          rows: [],
+          rowCount: 0,
+          durationMs: 0,
+          error: challenge.error || 'Could not obtain confirmation challenge.',
+          code: challenge.code || 'DESTRUCTIVE_APPROVAL_REQUIRED',
+        };
+      }
+      headers['X-Destructive-Confirmation'] = challenge.challengeToken;
+    }
+
+    const res = await authorizedFetch('/api/database/sql/execute', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sql, approvedDestructive }),
+      headers,
+      body: JSON.stringify({ sql }),
     });
     const data = (await res.json().catch(() => ({}))) as Partial<SqlExecutionResponse>;
     if (!res.ok || !data.ok) {

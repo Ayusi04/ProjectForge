@@ -1,4 +1,5 @@
 import type { DatabaseColumn, DatabaseTable } from '../types';
+import { authorizedFetch, requestDestructiveChallenge } from './authClientService';
 
 export interface AiGeneratedSchemaProposal {
   ok: boolean;
@@ -25,7 +26,7 @@ export async function generateAiSchemaMigration(params: {
   existingTables: DatabaseTable[];
 }): Promise<AiGeneratedSchemaProposal> {
   try {
-    const res = await fetch('/api/database/ai/generate', {
+    const res = await authorizedFetch('/api/database/ai/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -69,10 +70,23 @@ export async function applyLiveDatabaseMigration(params: {
   destructiveStatements?: string[];
 }> {
   try {
-    const res = await fetch('/api/database/migrations/apply', {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (params.approvedDestructive) {
+      const challenge = await requestDestructiveChallenge('migrations.apply', params.sql.trim());
+      if (!challenge.ok || !challenge.challengeToken) {
+        return {
+          ok: false,
+          error: challenge.error || 'Could not obtain confirmation challenge.',
+          code: challenge.code || 'DESTRUCTIVE_APPROVAL_REQUIRED',
+        };
+      }
+      headers['X-Destructive-Confirmation'] = challenge.challengeToken;
+    }
+
+    const res = await authorizedFetch('/api/database/migrations/apply', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
+      headers,
+      body: JSON.stringify({ name: params.name, sql: params.sql }),
     });
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean;

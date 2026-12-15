@@ -1,4 +1,5 @@
 import type { ApiUsageStat, DatabaseColumn, DatabaseTable } from '../types';
+import { authorizedFetch, requestDestructiveChallenge } from './authClientService';
 
 export interface DatabaseMutationResult<T = Record<string, unknown>> {
   ok: boolean;
@@ -7,11 +8,18 @@ export interface DatabaseMutationResult<T = Record<string, unknown>> {
   code?: string;
 }
 
-async function postDbJson<T>(url: string, body: unknown): Promise<DatabaseMutationResult<T>> {
+async function postDbJson<T>(
+  url: string,
+  body: unknown,
+  extraHeaders?: Record<string, string>
+): Promise<DatabaseMutationResult<T>> {
   try {
-    const res = await fetch(url, {
+    const res = await authorizedFetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(extraHeaders ?? {}),
+      },
       body: JSON.stringify(body),
     });
     const payload = (await res.json().catch(() => ({}))) as T & { error?: string; code?: string };
@@ -34,7 +42,7 @@ async function postDbJson<T>(url: string, body: unknown): Promise<DatabaseMutati
 export async function fetchLiveTables(schema?: string): Promise<DatabaseMutationResult<{ tables: DatabaseTable[] }>> {
   try {
     const query = schema ? `?schema=${encodeURIComponent(schema)}` : '';
-    const res = await fetch(`/api/database/tables${query}`);
+    const res = await authorizedFetch(`/api/database/tables${query}`);
     const payload = (await res.json().catch(() => ({}))) as {
       tables?: DatabaseTable[];
       error?: string;
@@ -72,7 +80,26 @@ export async function renameLiveTable(schema: string, oldName: string, newName: 
 }
 
 export async function dropLiveTable(schema: string, tableName: string, approved: boolean) {
-  return postDbJson<{ ddl: string }>('/api/database/tables/drop', { schema, tableName, approved });
+  if (!approved) {
+    return {
+      ok: false,
+      error: 'Explicit confirmation is required before dropping a table.',
+      code: 'DESTRUCTIVE_APPROVAL_REQUIRED',
+    };
+  }
+  const challenge = await requestDestructiveChallenge('tables.drop', `${schema}.${tableName}`);
+  if (!challenge.ok || !challenge.challengeToken) {
+    return {
+      ok: false,
+      error: challenge.error || 'Could not issue destructive confirmation challenge.',
+      code: challenge.code || 'DESTRUCTIVE_APPROVAL_REQUIRED',
+    };
+  }
+  return postDbJson<{ ddl: string }>(
+    '/api/database/tables/drop',
+    { schema, tableName },
+    { 'X-Destructive-Confirmation': challenge.challengeToken }
+  );
 }
 
 export async function addLiveTableColumn(schema: string, tableName: string, column: DatabaseColumn) {
@@ -110,18 +137,34 @@ export async function deleteLiveRow(
   pkValue: string | number,
   approved: boolean
 ) {
-  return postDbJson<{ deleted: boolean }>('/api/database/tables/rows/delete', {
-    schema,
-    tableName,
-    pkColumn,
-    pkValue,
-    approved,
-  });
+  if (!approved) {
+    return {
+      ok: false,
+      error: 'Explicit confirmation is required before deleting a row.',
+      code: 'DESTRUCTIVE_APPROVAL_REQUIRED',
+    };
+  }
+  const challenge = await requestDestructiveChallenge(
+    'tables.rows.delete',
+    `${schema}.${tableName}.${pkColumn}:${String(pkValue)}`
+  );
+  if (!challenge.ok || !challenge.challengeToken) {
+    return {
+      ok: false,
+      error: challenge.error || 'Could not issue destructive confirmation challenge.',
+      code: challenge.code || 'DESTRUCTIVE_APPROVAL_REQUIRED',
+    };
+  }
+  return postDbJson<{ deleted: boolean }>(
+    '/api/database/tables/rows/delete',
+    { schema, tableName, pkColumn, pkValue },
+    { 'X-Destructive-Confirmation': challenge.challengeToken }
+  );
 }
 
 export async function fetchApiUsageMetrics(): Promise<ApiUsageStat[]> {
   try {
-    const res = await fetch('/api/database/api-usage');
+    const res = await authorizedFetch('/api/database/api-usage');
     if (!res.ok) return [];
     const data = (await res.json()) as { metrics?: ApiUsageStat[] };
     return Array.isArray(data.metrics) ? data.metrics : [];

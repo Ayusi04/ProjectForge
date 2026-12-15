@@ -220,7 +220,7 @@ function getInitialState(): PersistedWorkspaceState {
   };
 }
 
-export function useProjectStore() {
+export function useProjectStore(isAuthenticated = false) {
   const [state, setState] = useState<PersistedWorkspaceState>(getInitialState);
   const [aiModels, setAiModels] = useState<AIModelOption[]>(AI_MODELS);
   const [cloudProviders, setCloudProviders] = useState<CloudProviderInfo[]>([
@@ -243,6 +243,7 @@ export function useProjectStore() {
   ]);
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     let active = true;
     fetchAIProviders().then((models) => {
       if (!active) return;
@@ -267,7 +268,7 @@ export function useProjectStore() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     try {
@@ -277,12 +278,13 @@ export function useProjectStore() {
     }
   }, [state]);
 
-  const signIn = useCallback((name?: string, email?: string) => {
+  const signIn = useCallback((name?: string, email?: string, userId?: string) => {
     setState((prev) => ({
       ...prev,
       isAuthenticated: true,
       user: {
         ...prev.user,
+        id: userId?.trim() || prev.user.id,
         name: name?.trim() || prev.user.name,
         email: email?.trim() || prev.user.email,
       },

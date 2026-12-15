@@ -295,100 +295,23 @@ export function getDefaultPlans(): SubscriptionPlanRecord[] {
   ];
 }
 
-function getConfiguredAdminEmails(): Set<string> {
+export function getConfiguredAdminEmails(): Set<string> {
   const fromEnv = (process.env['ADMIN_EMAILS'] || '')
     .split(',')
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
-  const defaults = ['admin@projectforge.dev', 'ayusisharma04092008@gmail.com'];
-  return new Set([...defaults, ...fromEnv]);
+  return new Set(fromEnv);
 }
 
 function createInitialState(): BillingStateSnapshot {
-  const now = new Date().toISOString();
-  const periodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-  const periodKey = getCurrentPeriodKey();
-  const adminEmails = getConfiguredAdminEmails();
-
-  const initialUsers: AdminRoleRecord[] = [
-    {
-      userId: 'usr_daniel',
-      email: 'daniel@northstarlabs.dev',
-      displayName: 'Daniel Vance',
-      role: adminEmails.has('daniel@northstarlabs.dev') ? 'admin' : 'user',
-      grantedBy: 'system',
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      userId: 'usr_admin_root',
-      email: 'admin@projectforge.dev',
-      displayName: 'Platform Administrator',
-      role: 'super_admin',
-      grantedBy: 'system',
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      userId: 'usr_owner',
-      email: 'ayusisharma04092008@gmail.com',
-      displayName: 'Workspace Owner',
-      role: 'super_admin',
-      grantedBy: 'system',
-      createdAt: now,
-      updatedAt: now,
-    },
-  ];
-
-  const freePlan = getDefaultPlans()[0];
-  const initialSubs: UserSubscriptionRecord[] = initialUsers.map((u) => ({
-    id: `sub_${u.userId}_free`,
-    userId: u.userId,
-    userEmail: u.email,
-    planId: 'free',
-    billingCycle: 'monthly',
-    status: 'active',
-    provider: 'internal',
-    providerSubscriptionId: null,
-    currentPeriodStart: now,
-    currentPeriodEnd: periodEnd,
-    cancelAtPeriodEnd: false,
-    canceledAt: null,
-    createdAt: now,
-    updatedAt: now,
-  }));
-
-  const initialCredits: CreditBalanceRecord[] = initialUsers.map((u) => ({
-    userId: u.userId,
-    balance: freePlan.monthlyAiCredits,
-    monthlyAllowance: freePlan.monthlyAiCredits,
-    periodKey,
-    updatedAt: now,
-  }));
-
-  const initialUsage: UsageRecord[] = initialUsers.map((u) => ({
-    id: `usg_${u.userId}_${periodKey}`,
-    userId: u.userId,
-    periodKey,
-    aiTokens: 0,
-    aiGenerations: 0,
-    aiProviderUsage: {},
-    cloudExecutionMinutes: 0,
-    workspaceHours: 0,
-    storageMb: 0,
-    deploymentsCount: 0,
-    projectCount: 3,
-    updatedAt: now,
-  }));
-
   return {
     subscriptionPlans: getDefaultPlans(),
-    adminRoles: initialUsers,
-    userSubscriptions: initialSubs,
+    adminRoles: [],
+    userSubscriptions: [],
     payments: [],
     invoices: [],
-    usageRecords: initialUsage,
-    creditBalances: initialCredits,
+    usageRecords: [],
+    creditBalances: [],
     creditTransactions: [],
     billingEvents: [],
   };
@@ -454,13 +377,6 @@ export function getBillingState(): BillingStateSnapshot {
   if (!globalState.__pfBillingState) {
     globalState.__pfBillingState = loadStateFromDisk();
   }
-  // Ensure configured ADMIN_EMAILS always stay synchronized if env changed
-  const configuredAdmins = getConfiguredAdminEmails();
-  for (const role of globalState.__pfBillingState.adminRoles) {
-    if (configuredAdmins.has(role.email.toLowerCase()) && role.role === 'user') {
-      role.role = 'admin';
-    }
-  }
   return globalState.__pfBillingState;
 }
 
@@ -471,36 +387,53 @@ export function commitBillingState(): void {
 
 export function makeUserIdFromEmail(email: string): string {
   const clean = email.trim().toLowerCase();
-  if (clean === 'daniel@northstarlabs.dev') return 'usr_daniel';
-  if (clean === 'admin@projectforge.dev') return 'usr_admin_root';
-  if (clean === 'ayusisharma04092008@gmail.com') return 'usr_owner';
   const digest = crypto.createHash('sha256').update(clean).digest('hex').slice(0, 12);
   return `usr_${digest}`;
 }
 
-export function ensureUserBillingAccount(emailRaw: string, displayNameRaw?: string): AdminRoleRecord {
-  const email = emailRaw.trim().toLowerCase();
+export function ensureUserBillingAccount(params: {
+  userId: string;
+  email: string;
+  displayName?: string;
+  emailConfirmed?: boolean;
+  resolvedRole?: AdminRoleType;
+}): AdminRoleRecord {
+  const userId = params.userId.trim();
+  const email = params.email.trim().toLowerCase();
   const state = getBillingState();
   const configuredAdmins = getConfiguredAdminEmails();
   const now = new Date().toISOString();
   const periodKey = getCurrentPeriodKey();
 
-  let userRole = state.adminRoles.find((r) => r.email.toLowerCase() === email);
+  const defaultRole: AdminRoleType =
+    params.resolvedRole ??
+    (params.emailConfirmed && configuredAdmins.has(email) ? 'admin' : 'user');
+
+  let userRole = state.adminRoles.find((r) => r.userId === userId);
   if (!userRole) {
-    const userId = makeUserIdFromEmail(email);
     userRole = {
       userId,
       email,
-      displayName: displayNameRaw?.trim() || email.split('@')[0] || 'Developer',
-      role: configuredAdmins.has(email) ? 'admin' : 'user',
-      grantedBy: configuredAdmins.has(email) ? 'system' : null,
+      displayName: params.displayName?.trim() || email.split('@')[0] || 'Developer',
+      role: defaultRole,
+      grantedBy: defaultRole !== 'user' ? 'system' : null,
       createdAt: now,
       updatedAt: now,
     };
     state.adminRoles.push(userRole);
-  } else if (displayNameRaw?.trim()) {
-    userRole.displayName = displayNameRaw.trim();
-    userRole.updatedAt = now;
+  } else {
+    if (params.displayName?.trim() && userRole.displayName !== params.displayName.trim()) {
+      userRole.displayName = params.displayName.trim();
+      userRole.updatedAt = now;
+    }
+    if (userRole.email !== email) {
+      userRole.email = email;
+      userRole.updatedAt = now;
+    }
+    if (params.resolvedRole && params.resolvedRole !== userRole.role) {
+      userRole.role = params.resolvedRole;
+      userRole.updatedAt = now;
+    }
   }
 
   const hasActiveSub = state.userSubscriptions.some(
