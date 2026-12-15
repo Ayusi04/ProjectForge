@@ -3,7 +3,9 @@ import type { AppRoute } from '../types';
 
 function parseHashToRoute(hash: string): AppRoute {
   const raw = hash.replace(/^#/, '').trim();
-  const [cleaned] = raw.split('?');
+  const [cleaned, queryStr = ''] = raw.split('?');
+  const params = new URLSearchParams(queryStr);
+
   if (!cleaned || cleaned === '/') return { name: 'landing' };
   if (cleaned === '/login') return { name: 'login' };
   if (cleaned === '/register') return { name: 'register' };
@@ -13,14 +15,24 @@ function parseHashToRoute(hash: string): AppRoute {
   if (cleaned === '/database') return { name: 'database' };
   if (cleaned === '/github') return { name: 'github' };
   if (cleaned === '/integrations') return { name: 'integrations' };
-  if (cleaned === '/deployments') return { name: 'deployments' };
+  if (cleaned === '/deployments') {
+    const tab = params.get('tab');
+    const initialTab =
+      tab === 'history' || tab === 'logs' || tab === 'env' || tab === 'domains' ? tab : undefined;
+    return { name: 'deployments', initialTab };
+  }
   if (cleaned === '/pricing') return { name: 'pricing' };
   if (cleaned === '/billing') return { name: 'billing' };
   if (cleaned === '/admin') return { name: 'admin' };
   if (cleaned === '/settings') return { name: 'settings' };
   if (cleaned.startsWith('/builder/')) {
     const projectId = cleaned.slice('/builder/'.length);
-    return { name: 'builder', projectId: projectId || 'proj_ledgerflow' };
+    const panel = params.get('panel');
+    const focusPanel =
+      panel === 'ai' || panel === 'code' || panel === 'preview' || panel === 'terminal'
+        ? panel
+        : undefined;
+    return { name: 'builder', projectId: projectId || 'proj_ledgerflow', focusPanel };
   }
   return { name: 'landing' };
 }
@@ -38,7 +50,9 @@ function routeToHash(route: AppRoute): string {
     case 'projects':
       return '#/projects';
     case 'builder':
-      return `#/builder/${route.projectId}`;
+      return route.focusPanel
+        ? `#/builder/${route.projectId}?panel=${route.focusPanel}`
+        : `#/builder/${route.projectId}`;
     case 'templates':
       return '#/templates';
     case 'database':
@@ -48,7 +62,9 @@ function routeToHash(route: AppRoute): string {
     case 'integrations':
       return '#/integrations';
     case 'deployments':
-      return '#/deployments';
+      return route.initialTab
+        ? `#/deployments?tab=${route.initialTab}`
+        : '#/deployments';
     case 'pricing':
       return '#/pricing';
     case 'billing':

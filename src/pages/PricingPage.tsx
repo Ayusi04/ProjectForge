@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -248,18 +249,23 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
     );
 
   return (
-    <div className="max-w-7xl mx-auto space-y-10">
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.25 }}
+      className="max-w-7xl mx-auto space-y-10"
+    >
       {/* Header & Billing Toggle */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
         <div className="max-w-2xl">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-red-500/15 border border-red-500/30 text-xs font-medium text-red-300 mb-3 shadow-[0_0_12px_rgba(255,32,32,0.2)]">
-            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#8B5CF6]/15 border border-[#8B5CF6]/35 text-xs font-medium text-[#38BDF8] mb-3 shadow-[0_0_16px_rgba(139,92,246,0.2)]">
+            <Sparkles className="w-3.5 h-3.5 text-[#8B5CF6]" aria-hidden="true" />
             <span>Plans &amp; Usage Quotas</span>
           </div>
           <h1 className="font-display text-3xl font-semibold tracking-tight text-white">
             Transparent SaaS Pricing for AI Builders
           </h1>
-          <p className="text-sm text-zinc-400 mt-2 leading-relaxed">
+          <p className="text-sm text-slate-400 mt-2 leading-relaxed">
             Start free with Gemini scaffolding and browser live preview. Upgrade when you need
             multi-provider AI models, extended cloud sandboxes, custom domains, or team RBAC.
           </p>
@@ -270,30 +276,40 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
           <div
             role="group"
             aria-label="Billing cycle"
-            className="inline-flex items-center p-1 rounded-lg bg-[#171313] border border-[rgba(255,50,50,0.18)]"
+            className="inline-flex items-center p-1 rounded-xl bg-[#101525]/90 border border-white/10"
           >
             <button
               type="button"
               onClick={() => setBillingCycle('monthly')}
-              className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                billingCycle === 'monthly'
-                  ? 'bg-red-500/20 text-red-100 border border-red-500/40 shadow-sm'
-                  : 'text-zinc-400 hover:text-zinc-200'
+              className={`relative px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                billingCycle === 'monthly' ? 'text-white' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              Monthly
+              {billingCycle === 'monthly' && (
+                <motion.span
+                  layoutId="pricingCyclePill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-lg bg-gradient-to-r from-[#8B5CF6]/30 to-[#38BDF8]/20 border border-[#8B5CF6]/45"
+                />
+              )}
+              <span className="relative z-10">Monthly</span>
             </button>
             <button
               type="button"
               onClick={() => setBillingCycle('yearly')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                billingCycle === 'yearly'
-                  ? 'bg-red-500/20 text-red-100 border border-red-500/40 shadow-sm'
-                  : 'text-zinc-400 hover:text-zinc-200'
+              className={`relative inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                billingCycle === 'yearly' ? 'text-white' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <span>Yearly</span>
-              <span className="px-1.5 py-0.5 text-[10px] rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              {billingCycle === 'yearly' && (
+                <motion.span
+                  layoutId="pricingCyclePill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-lg bg-gradient-to-r from-[#8B5CF6]/30 to-[#38BDF8]/20 border border-[#8B5CF6]/45"
+                />
+              )}
+              <span className="relative z-10">Yearly</span>
+              <span className="relative z-10 px-1.5 py-0.5 text-[10px] rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                 Save ~20%
               </span>
             </button>
@@ -302,16 +318,16 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
           <button
             type="button"
             onClick={() => onNavigate({ name: 'billing' })}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-zinc-200 rounded-lg bg-[#171313] border border-[rgba(255,50,50,0.18)] hover:border-red-500/40 hover:text-red-300 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-200 rounded-xl bg-[#101525] border border-white/10 hover:border-[#8B5CF6]/45 hover:text-white transition-colors"
           >
-            <CreditCard className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+            <CreditCard className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
             <span>Billing Dashboard</span>
           </button>
         </div>
       </div>
 
       {/* Payment Gateway Selector & Configuration Status */}
-      <div className="p-4 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.18)] flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="p-4 rounded-2xl card-glass-purple flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
           {anyPaymentConfigured ? (
             <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
@@ -319,12 +335,12 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
           )}
           <div className="text-xs space-y-0.5">
-            <div className="font-medium text-zinc-100">
+            <div className="font-medium text-white">
               {anyPaymentConfigured
                 ? 'Verified Checkout Ready'
                 : 'Payment Provider Not Configured'}
             </div>
-            <p className="text-zinc-400">
+            <p className="text-slate-400">
               {anyPaymentConfigured
                 ? 'Choose Stripe or Razorpay for server-verified subscription checkout.'
                 : 'Stripe and Razorpay keys are optional during development. Add provider secrets on the server to process real upgrades.'}
@@ -338,10 +354,10 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
               key={prov.id}
               type="button"
               onClick={() => setSelectedProvider(prov.id)}
-              className={`inline-flex items-center gap-2 px-3 py-1.5 text-xs rounded-lg border transition-colors ${
+              className={`inline-flex items-center gap-2 px-3 py-1.5 text-xs rounded-xl border transition-colors ${
                 selectedProvider === prov.id
-                  ? 'bg-violet-500/15 border-violet-500/50 text-zinc-100'
-                  : 'bg-[#09090B] border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-[#8B5CF6]/15 border-[#8B5CF6]/50 text-white'
+                  : 'bg-[#080B14] border-white/10 text-slate-400 hover:text-slate-200'
               }`}
             >
               <span>{prov.name}</span>
@@ -349,7 +365,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                 className={`text-[10px] px-1.5 py-0.5 rounded ${
                   prov.configured
                     ? 'bg-emerald-500/15 text-emerald-300'
-                    : 'bg-zinc-800 text-zinc-400'
+                    : 'bg-white/10 text-slate-400'
                 }`}
               >
                 {prov.configured ? 'Ready' : 'Not Configured'}
@@ -359,7 +375,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
           <button
             type="button"
             onClick={() => onNavigate({ name: 'integrations' })}
-            className="text-xs text-violet-400 hover:text-violet-300 px-2 py-1 font-medium"
+            className="text-xs text-[#38BDF8] hover:text-sky-300 px-2 py-1 font-medium"
           >
             Setup Guide
           </button>
@@ -369,7 +385,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
       {/* Notices */}
       {notice && (
         <div
-          className={`p-4 rounded-xl border text-xs space-y-2 ${
+          className={`p-4 rounded-2xl border text-xs space-y-2 ${
             notice.type === 'success'
               ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
               : notice.type === 'config'
@@ -403,7 +419,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
               {notice.missingEnvVars.map((envName) => (
                 <code
                   key={envName}
-                  className="px-1.5 py-0.5 rounded bg-[#09090B] border border-amber-500/30 font-mono text-[11px]"
+                  className="px-1.5 py-0.5 rounded bg-[#080B14] border border-amber-500/30 font-mono text-[11px]"
                 >
                   {envName}
                 </code>
@@ -422,8 +438,8 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
 
       {/* 4 Pricing Cards */}
       {loading && plans.length === 0 ? (
-        <div className="py-16 flex items-center justify-center gap-2 text-sm text-zinc-400">
-          <Loader2 className="w-4 h-4 animate-spin" />
+        <div className="py-16 flex items-center justify-center gap-2 text-sm text-slate-400">
+          <Loader2 className="w-4 h-4 animate-spin text-[#8B5CF6]" />
           <span>Loading subscription plans...</span>
         </div>
       ) : (
@@ -440,20 +456,22 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
             const isBusy = busyPlanId === plan.id;
 
             return (
-              <div
+              <motion.div
                 key={plan.id}
-                className={`p-6 rounded-xl flex flex-col justify-between gap-6 transition-all ${
+                whileHover={{ y: -4 }}
+                transition={{ duration: 0.2 }}
+                className={`p-6 rounded-2xl flex flex-col justify-between gap-6 transition-all border ${
                   isPro
-                    ? 'border-[#FF2020] shadow-[0_0_35px_rgba(255,32,32,0.22)] bg-gradient-to-b from-[#1F1414] to-[#171313]'
+                    ? 'border-[#8B5CF6]/70 shadow-[0_0_40px_rgba(139,92,246,0.24)] bg-gradient-to-b from-[#171230]/95 via-[#101525]/95 to-[#0B1020]/95'
                     : isCurrent
-                      ? 'bg-[#171313] border-emerald-500/60'
-                      : 'bg-[#171313] border-[rgba(255,50,50,0.18)] hover:border-[rgba(255,50,50,0.35)]'
+                      ? 'card-glass-purple border-emerald-500/60'
+                      : 'card-glass-purple hover:border-[#8B5CF6]/45'
                 }`}
               >
                 <div className="space-y-5">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
+                      <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
                         {plan.tier}
                       </span>
                       <h2 className="font-display text-xl font-semibold text-white mt-0.5">
@@ -461,27 +479,27 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                       </h2>
                     </div>
                     {isCurrent ? (
-                      <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
+                      <span className="px-2 py-0.5 rounded-lg text-[11px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
                         Current Plan
                       </span>
                     ) : isPro ? (
-                      <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-red-500/20 text-red-200 border border-red-500/40 shrink-0 shadow-sm">
+                      <span className="px-2 py-0.5 rounded-lg text-[11px] font-medium bg-gradient-to-r from-[#8B5CF6]/25 to-[#38BDF8]/25 text-[#38BDF8] border border-[#8B5CF6]/40 shrink-0 shadow-sm">
                         Most Popular
                       </span>
                     ) : null}
                   </div>
 
-                  <p className="text-xs text-zinc-400 leading-relaxed min-h-[36px]">
+                  <p className="text-xs text-slate-400 leading-relaxed min-h-[36px]">
                     {plan.tagline}
                   </p>
 
-                  <div className="pb-5 border-b border-[rgba(255,50,50,0.12)]">
+                  <div className="pb-5 border-b border-white/10">
                     {plan.isCustomPricing ? (
                       <div>
                         <div className="font-display text-3xl font-bold text-white">
                           Custom
                         </div>
-                        <div className="text-xs text-zinc-500 mt-1">
+                        <div className="text-xs text-slate-500 mt-1">
                           Starting {formatCurrencyCents(displayCents, plan.currency)}/mo equiv.
                         </div>
                       </div>
@@ -491,9 +509,9 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                           <span className="font-display text-3xl font-bold text-white tabular-nums">
                             {formatCurrencyCents(displayCents, plan.currency)}
                           </span>
-                          <span className="text-xs text-zinc-500">/ month</span>
+                          <span className="text-xs text-slate-500">/ month</span>
                         </div>
-                        <div className="text-[11px] text-zinc-500 mt-1">
+                        <div className="text-[11px] text-slate-500 mt-1">
                           {plan.monthlyPriceCents === 0
                             ? 'No credit card required'
                             : billingCycle === 'yearly'
@@ -504,33 +522,33 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                     )}
                   </div>
 
-                  <ul className="space-y-2.5 text-xs text-zinc-300">
+                  <ul className="space-y-2.5 text-xs text-slate-300">
                     <li className="flex items-center gap-2">
-                      <Check className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                      <Check className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
                       <span>
-                        <strong className="text-zinc-100 tabular-nums">
+                        <strong className="text-white tabular-nums">
                           {plan.monthlyAiCredits.toLocaleString()}
                         </strong>{' '}
                         AI credits / mo
                       </span>
                     </li>
                     <li className="flex items-center gap-2">
-                      <Check className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                      <Check className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
                       <span>
-                        Up to <strong className="text-zinc-100">{plan.maxProjects}</strong> projects
+                        Up to <strong className="text-white">{plan.maxProjects}</strong> projects
                       </span>
                     </li>
                     <li className="flex items-center gap-2">
-                      <Check className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                      <Check className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
                       <span>
-                        <strong className="text-zinc-100">{plan.cloudExecutionMinutes}</strong>{' '}
+                        <strong className="text-white">{plan.cloudExecutionMinutes}</strong>{' '}
                         cloud sandbox min / mo
                       </span>
                     </li>
                     <li className="flex items-center gap-2">
-                      <Check className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                      <Check className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
                       <span>
-                        <strong className="text-zinc-100">
+                        <strong className="text-white">
                           {plan.storageLimitMb >= 1024
                             ? `${(plan.storageLimitMb / 1024).toFixed(0)} GB`
                             : `${plan.storageLimitMb} MB`}
@@ -539,7 +557,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                       </span>
                     </li>
                     <li className="flex items-center gap-2">
-                      <Check className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                      <Check className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
                       <span>
                         AI: {plan.allowedAiProviders.map((p) => p.toUpperCase()).join(', ')}
                       </span>
@@ -548,9 +566,9 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                       {plan.githubIntegration ? (
                         <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                       ) : (
-                        <XCircle className="w-3.5 h-3.5 text-zinc-600 shrink-0" />
+                        <XCircle className="w-3.5 h-3.5 text-slate-600 shrink-0" />
                       )}
-                      <span className={plan.githubIntegration ? '' : 'text-zinc-500'}>
+                      <span className={plan.githubIntegration ? '' : 'text-slate-500'}>
                         GitHub two-way repository sync
                       </span>
                     </li>
@@ -558,9 +576,9 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                       {plan.customDomains ? (
                         <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                       ) : (
-                        <XCircle className="w-3.5 h-3.5 text-zinc-600 shrink-0" />
+                        <XCircle className="w-3.5 h-3.5 text-slate-600 shrink-0" />
                       )}
-                      <span className={plan.customDomains ? '' : 'text-zinc-500'}>
+                      <span className={plan.customDomains ? '' : 'text-slate-500'}>
                         Custom domains &amp; priority builds
                       </span>
                     </li>
@@ -579,12 +597,12 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                     isBusy || (isCurrent && (plan.id === 'free' || currentSub?.billingCycle === billingCycle))
                   }
                   onClick={() => void handleSelectPlan(plan)}
-                  className={`w-full py-2.5 px-4 text-xs font-medium rounded-lg inline-flex items-center justify-center gap-1.5 transition-all disabled:opacity-50 ${
+                  className={`w-full py-2.5 px-4 text-xs font-medium rounded-xl inline-flex items-center justify-center gap-1.5 transition-all disabled:opacity-50 ${
                     isCurrent && (plan.id === 'free' || currentSub?.billingCycle === billingCycle)
-                      ? 'bg-zinc-900 border border-emerald-500/40 text-emerald-300 cursor-default'
+                      ? 'bg-[#080B14] border border-emerald-500/40 text-emerald-300 cursor-default'
                       : isPro
-                        ? 'btn-red-gradient text-white shadow-[0_0_20px_rgba(255,32,32,0.35)]'
-                        : 'text-zinc-100 bg-[#080808] border border-[rgba(255,50,50,0.2)] hover:border-red-500/50 hover:bg-[#1a1111]'
+                        ? 'btn-purple-gradient text-white shadow-[0_0_24px_rgba(139,92,246,0.35)]'
+                        : 'text-slate-100 bg-[#080B14] border border-white/15 hover:border-[#8B5CF6]/55 hover:bg-[#8B5CF6]/10'
                   }`}
                 >
                   {isBusy ? (
@@ -607,7 +625,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                     </>
                   )}
                 </button>
-              </div>
+              </motion.div>
             );
           })}
         </div>
@@ -617,31 +635,31 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
       {plans.length > 0 && (
         <section
           aria-label="Subscription comparison table"
-          className="rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden"
+          className="rounded-2xl card-glass-purple overflow-hidden"
         >
-          <div className="px-6 py-4 border-b border-zinc-800/80">
-            <h2 className="font-display text-base font-semibold text-zinc-100">
+          <div className="px-6 py-4 border-b border-white/10">
+            <h2 className="font-display text-base font-semibold text-white">
               Detailed Tier &amp; Quota Comparison
             </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
+            <p className="text-xs text-slate-400 mt-0.5">
               All plan limits update dynamically when modified in the Admin Dashboard.
             </p>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead>
-                <tr className="border-b border-zinc-800/80 bg-[#0C0C0F] text-zinc-400">
+                <tr className="border-b border-white/10 bg-[#080B14]/70 text-slate-400">
                   <th className="py-3 px-6 font-medium">Capability / Quota</th>
                   {plans.map((p) => (
-                    <th key={p.id} className="py-3 px-4 font-medium text-center text-zinc-200">
+                    <th key={p.id} className="py-3 px-4 font-medium text-center text-slate-200">
                       {p.name}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-800/60 text-zinc-300">
+              <tbody className="divide-y divide-white/[0.06] text-slate-300">
                 <tr>
-                  <td className="py-3 px-6 font-medium text-zinc-200">Monthly AI Credits</td>
+                  <td className="py-3 px-6 font-medium text-slate-200">Monthly AI Credits</td>
                   {plans.map((p) => (
                     <td key={p.id} className="py-3 px-4 text-center tabular-nums">
                       {p.monthlyAiCredits.toLocaleString()}
@@ -649,7 +667,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                   ))}
                 </tr>
                 <tr>
-                  <td className="py-3 px-6 font-medium text-zinc-200">Max Active Projects</td>
+                  <td className="py-3 px-6 font-medium text-slate-200">Max Active Projects</td>
                   {plans.map((p) => (
                     <td key={p.id} className="py-3 px-4 text-center tabular-nums">
                       {p.maxProjects.toLocaleString()}
@@ -657,7 +675,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                   ))}
                 </tr>
                 <tr>
-                  <td className="py-3 px-6 font-medium text-zinc-200">AI Providers</td>
+                  <td className="py-3 px-6 font-medium text-slate-200">AI Providers</td>
                   {plans.map((p) => (
                     <td key={p.id} className="py-3 px-4 text-center">
                       {p.allowedAiProviders.join(', ')}
@@ -665,7 +683,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                   ))}
                 </tr>
                 <tr>
-                  <td className="py-3 px-6 font-medium text-zinc-200">Cloud Execution / Month</td>
+                  <td className="py-3 px-6 font-medium text-slate-200">Cloud Execution / Month</td>
                   {plans.map((p) => (
                     <td key={p.id} className="py-3 px-4 text-center tabular-nums">
                       {p.cloudExecutionMinutes.toLocaleString()} min
@@ -673,7 +691,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                   ))}
                 </tr>
                 <tr>
-                  <td className="py-3 px-6 font-medium text-zinc-200">Storage Quota</td>
+                  <td className="py-3 px-6 font-medium text-slate-200">Storage Quota</td>
                   {plans.map((p) => (
                     <td key={p.id} className="py-3 px-4 text-center tabular-nums">
                       {p.storageLimitMb >= 1024
@@ -683,7 +701,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                   ))}
                 </tr>
                 <tr>
-                  <td className="py-3 px-6 font-medium text-zinc-200">Deployments / Month</td>
+                  <td className="py-3 px-6 font-medium text-slate-200">Deployments / Month</td>
                   {plans.map((p) => (
                     <td key={p.id} className="py-3 px-4 text-center tabular-nums">
                       {p.maxDeploymentsPerMonth.toLocaleString()}
@@ -691,7 +709,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                   ))}
                 </tr>
                 <tr>
-                  <td className="py-3 px-6 font-medium text-zinc-200">GitHub Integration</td>
+                  <td className="py-3 px-6 font-medium text-slate-200">GitHub Integration</td>
                   {plans.map((p) => (
                     <td key={p.id} className="py-3 px-4 text-center">
                       {renderBoolCell(p.githubIntegration)}
@@ -699,7 +717,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                   ))}
                 </tr>
                 <tr>
-                  <td className="py-3 px-6 font-medium text-zinc-200">Custom Domains</td>
+                  <td className="py-3 px-6 font-medium text-slate-200">Custom Domains</td>
                   {plans.map((p) => (
                     <td key={p.id} className="py-3 px-4 text-center">
                       {renderBoolCell(p.customDomains)}
@@ -707,7 +725,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                   ))}
                 </tr>
                 <tr>
-                  <td className="py-3 px-6 font-medium text-zinc-200">Priority Processing</td>
+                  <td className="py-3 px-6 font-medium text-slate-200">Priority Processing</td>
                   {plans.map((p) => (
                     <td key={p.id} className="py-3 px-4 text-center">
                       {renderBoolCell(p.priorityProcessing)}
@@ -715,7 +733,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                   ))}
                 </tr>
                 <tr>
-                  <td className="py-3 px-6 font-medium text-zinc-200">Team Collaboration &amp; RBAC</td>
+                  <td className="py-3 px-6 font-medium text-slate-200">Team Collaboration &amp; RBAC</td>
                   {plans.map((p) => (
                     <td key={p.id} className="py-3 px-4 text-center">
                       {renderBoolCell(p.teamCollaboration && p.advancedPermissions)}
@@ -723,7 +741,7 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                   ))}
                 </tr>
                 <tr>
-                  <td className="py-3 px-6 font-medium text-zinc-200">
+                  <td className="py-3 px-6 font-medium text-slate-200">
                     Custom Infrastructure &amp; Priority Support
                   </td>
                   {plans.map((p) => (
@@ -739,11 +757,11 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
       )}
 
       {/* FAQ */}
-      <section className="rounded-xl bg-[#111114] border border-zinc-800/80 p-6 space-y-4">
-        <h2 className="font-display text-base font-semibold text-zinc-100">
+      <section className="rounded-2xl card-glass-purple p-6 space-y-4">
+        <h2 className="font-display text-base font-semibold text-white">
           Billing &amp; Subscription FAQ
         </h2>
-        <div className="divide-y divide-zinc-800/70">
+        <div className="divide-y divide-white/[0.06]">
           {BILLING_FAQ.map((item, idx) => {
             const isOpen = openFaq === idx;
             return (
@@ -752,23 +770,23 @@ export function PricingPage({ onNavigate, onPlanUpdated }: PricingPageProps) {
                   type="button"
                   onClick={() => setOpenFaq(isOpen ? null : idx)}
                   aria-expanded={isOpen}
-                  className="w-full py-3.5 flex items-center justify-between gap-4 text-left text-xs font-medium text-zinc-200 hover:text-zinc-50"
+                  className="w-full py-3.5 flex items-center justify-between gap-4 text-left text-xs font-medium text-slate-200 hover:text-white"
                 >
                   <span>{item.q}</span>
                   <ChevronDown
-                    className={`w-4 h-4 text-zinc-500 transition-transform ${
-                      isOpen ? 'rotate-180 text-zinc-200' : ''
+                    className={`w-4 h-4 text-slate-500 transition-transform ${
+                      isOpen ? 'rotate-180 text-[#38BDF8]' : ''
                     }`}
                   />
                 </button>
                 {isOpen && (
-                  <p className="pb-3.5 text-xs text-zinc-400 leading-relaxed">{item.a}</p>
+                  <p className="pb-3.5 text-xs text-slate-400 leading-relaxed">{item.a}</p>
                 )}
               </div>
             );
           })}
         </div>
       </section>
-    </div>
+    </motion.div>
   );
 }

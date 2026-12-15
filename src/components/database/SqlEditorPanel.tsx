@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import Editor from '@monaco-editor/react';
+import Editor, { type BeforeMount } from '@monaco-editor/react';
 import { AlertTriangle, Clock, Loader2, Play, Sparkles } from 'lucide-react';
 import { executeSqlStatement, formatSqlStatement } from '../../services/sqlService';
 import type { DatabaseTable, SqlQueryHistoryItem } from '../../types';
@@ -40,6 +40,22 @@ export function SqlEditorPanel({
     message: string;
     code?: string;
   } | null>(null);
+
+  const handleBeforeMount: BeforeMount = (monaco) => {
+    monaco.editor.defineTheme('projectforge-midnight', {
+      base: 'vs-dark',
+      inherit: true,
+      rules: [],
+      colors: {
+        'editor.background': '#080B14',
+        'editor.lineHighlightBackground': '#101525',
+        'editorCursor.foreground': '#8B5CF6',
+        'editor.selectionBackground': '#8B5CF633',
+        'editorLineNumber.foreground': '#475569',
+        'editorLineNumber.activeForeground': '#38BDF8',
+      },
+    });
+  };
 
   const runQuery = async (approvedDestructive = false) => {
     if (!sqlText.trim()) return;
@@ -116,33 +132,33 @@ export function SqlEditorPanel({
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
       <div className="lg:col-span-9 space-y-5 min-w-0">
         {!sqlConnected && (
-          <div className="px-4 py-3 rounded-xl bg-[#111114] border border-zinc-800/80 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <span className="text-zinc-300">
-              <strong className="text-zinc-100 font-medium">Supabase SQL: Not Configured.</strong>{' '}
+          <div className="px-4 py-3 rounded-2xl card-glass-purple flex flex-wrap items-center justify-between gap-3 text-xs">
+            <span className="text-slate-300">
+              <strong className="text-white font-medium">Supabase SQL: Not Configured.</strong>{' '}
               Draft and format SQL queries anytime. To run live queries, add{' '}
-              <span className="font-mono text-zinc-200">SUPABASE_DB_URL</span> in{' '}
+              <span className="font-mono text-[#38BDF8]">SUPABASE_DB_URL</span> in{' '}
               <span className="font-medium">Settings &gt; Secrets</span>.
             </span>
             <button
               type="button"
               onClick={onOpenConnectModal}
-              className="px-3 py-1.5 text-xs font-medium text-zinc-200 rounded-lg border border-zinc-700 hover:bg-zinc-900 shrink-0"
+              className="px-3 py-1.5 text-xs font-medium text-slate-200 rounded-xl border border-white/15 hover:bg-white/5 shrink-0 transition-colors"
             >
               Setup Instructions
             </button>
           </div>
         )}
 
-        <div className="rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden">
-          <div className="px-4 py-2.5 border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-2xl card-glass-purple overflow-hidden">
+          <div className="px-4 py-2.5 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-medium text-zinc-300 mr-1">Quick Queries:</span>
+              <span className="text-xs font-medium text-slate-300 mr-1">Quick Queries:</span>
               {tables.slice(0, 4).map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setSqlText(`SELECT * FROM ${t.schema}.${t.name} LIMIT 25;`)}
-                  className="text-[11px] font-mono text-zinc-400 hover:text-zinc-100 px-2 py-0.5 rounded bg-[#09090B] border border-zinc-800"
+                  className="text-[11px] font-mono text-slate-400 hover:text-white px-2.5 py-0.5 rounded-lg bg-[#080B14] border border-white/10 hover:border-[#8B5CF6]/40 transition-colors"
                 >
                   {t.name}
                 </button>
@@ -154,9 +170,9 @@ export function SqlEditorPanel({
                 type="button"
                 disabled={isFormatting || !sqlText.trim()}
                 onClick={handleFormat}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-300 bg-[#09090B] border border-zinc-800 hover:border-zinc-700 rounded-lg disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-[#080B14] border border-white/10 hover:border-[#8B5CF6]/40 rounded-xl disabled:opacity-40 transition-colors"
               >
-                <Sparkles className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                <Sparkles className="w-3.5 h-3.5 text-[#8B5CF6]" aria-hidden="true" />
                 <span>{isFormatting ? 'Formatting...' : 'Format SQL'}</span>
               </button>
 
@@ -164,7 +180,7 @@ export function SqlEditorPanel({
                 type="button"
                 disabled={isRunning || !sqlText.trim()}
                 onClick={() => runQuery(false)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white rounded-xl btn-purple-gradient disabled:opacity-50"
               >
                 {isRunning ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -176,11 +192,12 @@ export function SqlEditorPanel({
             </div>
           </div>
 
-          <div className="h-56 bg-[#09090B]">
+          <div className="h-56 bg-[#080B14]">
             <Editor
               height="100%"
               language="sql"
-              theme="vs-dark"
+              theme="projectforge-midnight"
+              beforeMount={handleBeforeMount}
               value={sqlText}
               onChange={(val) => setSqlText(val ?? '')}
               options={{
@@ -198,7 +215,7 @@ export function SqlEditorPanel({
 
         {/* Destructive SQL Approval Prompt */}
         {pendingDestructive && (
-          <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-2.5 text-xs text-amber-200">
               <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
               <div>
@@ -213,14 +230,14 @@ export function SqlEditorPanel({
               <button
                 type="button"
                 onClick={() => setPendingDestructive(null)}
-                className="px-3 py-1.5 text-xs text-zinc-300 rounded-lg border border-zinc-700 hover:bg-zinc-900"
+                className="px-3 py-1.5 text-xs text-slate-200 rounded-xl border border-white/15 hover:bg-white/5 transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={() => runQuery(true)}
-                className="px-3 py-1.5 text-xs font-medium text-white rounded-lg bg-rose-600 hover:bg-rose-500"
+                className="px-3 py-1.5 text-xs font-medium text-white rounded-xl bg-rose-600 hover:bg-rose-500 transition-colors"
               >
                 Approve &amp; Execute
               </button>
@@ -230,12 +247,12 @@ export function SqlEditorPanel({
 
         {/* Query Results */}
         {result && (
-          <div className="rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-zinc-800/80 flex items-center justify-between gap-3 text-xs">
+          <div className="rounded-2xl card-glass-purple overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-white/10 flex items-center justify-between gap-3 text-xs">
               <span className={result.ok ? 'text-emerald-400' : 'text-rose-300'}>
                 {result.message}
               </span>
-              <span className="font-mono text-zinc-500 tabular-nums shrink-0">
+              <span className="font-mono text-slate-400 tabular-nums shrink-0">
                 {result.durationMs} ms
               </span>
             </div>
@@ -243,7 +260,7 @@ export function SqlEditorPanel({
             {result.columns.length > 0 && (
               <div className="overflow-x-auto max-h-80">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-[#0E0E11] text-zinc-400 border-b border-zinc-800/80">
+                  <thead className="bg-[#080B14]/70 text-slate-400 border-b border-white/10">
                     <tr>
                       {result.columns.map((col) => (
                         <th key={col} className="px-4 py-2.5 font-mono font-medium whitespace-nowrap">
@@ -252,11 +269,11 @@ export function SqlEditorPanel({
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-zinc-800/70">
+                  <tbody className="divide-y divide-white/10">
                     {result.rows.map((row, idx) => (
-                      <tr key={idx} className="hover:bg-zinc-900/40">
+                      <tr key={idx} className="hover:bg-white/[0.02] transition-colors">
                         {result.columns.map((col) => (
-                          <td key={col} className="px-4 py-2.5 font-mono text-zinc-300 whitespace-nowrap">
+                          <td key={col} className="px-4 py-2.5 font-mono text-slate-300 whitespace-nowrap">
                             {row[col] === null || row[col] === undefined
                               ? 'null'
                               : typeof row[col] === 'object'
@@ -275,14 +292,14 @@ export function SqlEditorPanel({
       </div>
 
       {/* Query History Sidebar */}
-      <div className="lg:col-span-3 rounded-xl bg-[#111114] border border-zinc-800/80 flex flex-col max-h-[520px]">
-        <div className="px-4 py-3 border-b border-zinc-800/80 flex items-center gap-2 text-xs font-medium text-zinc-200">
-          <Clock className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+      <div className="lg:col-span-3 rounded-2xl card-glass-purple flex flex-col max-h-[520px] overflow-hidden">
+        <div className="px-4 py-3 border-b border-white/10 flex items-center gap-2 text-xs font-medium text-white">
+          <Clock className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
           <span>Query History</span>
         </div>
-        <div className="flex-1 overflow-y-auto divide-y divide-zinc-800/70">
+        <div className="flex-1 overflow-y-auto divide-y divide-white/10">
           {history.length === 0 ? (
-            <div className="p-4 text-xs text-zinc-500">
+            <div className="p-4 text-xs text-slate-500">
               Executed queries will appear here with duration and status.
             </div>
           ) : (
@@ -291,7 +308,7 @@ export function SqlEditorPanel({
                 key={item.id}
                 type="button"
                 onClick={() => setSqlText(item.sql)}
-                className="w-full text-left p-3 hover:bg-zinc-900/50 transition-colors space-y-1"
+                className="w-full text-left p-3 hover:bg-white/[0.03] transition-colors space-y-1"
               >
                 <div className="flex items-center justify-between text-[11px]">
                   <span
@@ -299,7 +316,7 @@ export function SqlEditorPanel({
                       item.status === 'executed'
                         ? 'text-emerald-400'
                         : item.status === 'not_connected'
-                          ? 'text-zinc-400'
+                          ? 'text-slate-400'
                           : 'text-rose-400'
                     }
                   >
@@ -309,9 +326,9 @@ export function SqlEditorPanel({
                         ? 'Not Configured'
                         : 'Error'}
                   </span>
-                  <span className="font-mono text-zinc-500">{item.executedAt}</span>
+                  <span className="font-mono text-slate-500">{item.executedAt}</span>
                 </div>
-                <p className="font-mono text-[11px] text-zinc-300 line-clamp-2">{item.sql}</p>
+                <p className="font-mono text-[11px] text-slate-300 line-clamp-2">{item.sql}</p>
               </button>
             ))
           )}

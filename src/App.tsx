@@ -151,6 +151,24 @@ export default function App() {
     navigate({ name: 'builder', projectId: created.id });
   };
 
+  const handleDuplicateProject = async (projectId: string) => {
+    const source = store.projects.find((p) => p.id === projectId);
+    if (!source) return;
+    setTemplateNotice(null);
+    const check = await checkProjectCreationAllowed(store.projects.length);
+    if (!check.ok) {
+      setTemplateNotice(check.error || 'Project quota exceeded for your current plan.');
+      return;
+    }
+    const duplicated = store.createProject({
+      name: `${source.name} Copy`,
+      description: source.description,
+      framework: source.framework,
+      previewVariant: source.previewVariant,
+    });
+    navigate({ name: 'builder', projectId: duplicated.id });
+  };
+
   if (route.name === 'landing') {
     return (
       <LandingPage
@@ -198,6 +216,7 @@ export default function App() {
         models={store.aiModels}
         cloudProviders={store.cloudProviders}
         selectedModel={store.selectedModel}
+        focusPanel={route.focusPanel}
         onSelectModel={store.setSelectedModel}
         onSelectProject={store.setActiveProject}
         onNavigate={navigate}
@@ -243,8 +262,10 @@ export default function App() {
         route={route}
         user={store.user}
         isAdmin={Boolean(serverUser?.isAdmin)}
+        projects={store.projects}
         activeProjectId={activeProject.id}
         breadcrumb={breadcrumbMap[route.name] ?? 'Overview'}
+        onSelectProject={store.setActiveProject}
         onNavigate={navigate}
         onOpenCreateProject={() => setCreateModalOpen(true)}
         onSignOut={() => {
@@ -254,15 +275,32 @@ export default function App() {
           navigate({ name: 'landing' });
         }}
       >
+        {templateNotice && route.name !== 'templates' && (
+          <div className="max-w-7xl mx-auto mb-5 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-center justify-between gap-2">
+            <span>{templateNotice}</span>
+            <button
+              type="button"
+              onClick={() => navigate({ name: 'pricing' })}
+              className="px-2.5 py-1 rounded-lg bg-[#080B14] border border-rose-400/40 text-rose-100 shrink-0 hover:bg-rose-500/20 transition-colors"
+            >
+              Upgrade Plan
+            </button>
+          </div>
+        )}
+
         {route.name === 'dashboard' && (
           <DashboardOverviewPage
             user={store.user}
             projects={store.projects}
             deployments={store.deployments}
+            models={store.aiModels}
+            selectedModel={store.selectedModel}
+            onSelectModel={store.setSelectedModel}
             onOpenProject={handleOpenProject}
             onCreateProject={() => setCreateModalOpen(true)}
             onViewAllProjects={() => navigate({ name: 'projects' })}
             onCreateWithPrompt={handleCreateWithPrompt}
+            onDuplicateProject={(pid) => void handleDuplicateProject(pid)}
             onNavigate={navigate}
           />
         )}
@@ -272,18 +310,22 @@ export default function App() {
             projects={store.projects}
             onOpenProject={handleOpenProject}
             onCreateProject={() => setCreateModalOpen(true)}
+            onNavigateToGitHub={() => navigate({ name: 'github' })}
+            onNavigateToDatabase={() => navigate({ name: 'database' })}
+            onNavigateToDeployments={() => navigate({ name: 'deployments' })}
+            onDuplicateProject={(pid) => void handleDuplicateProject(pid)}
           />
         )}
 
         {route.name === 'templates' && (
           <div className="space-y-4">
             {templateNotice && (
-              <div className="max-w-6xl mx-auto p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-center justify-between gap-2">
+              <div className="max-w-6xl mx-auto p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-center justify-between gap-2">
                 <span>{templateNotice}</span>
                 <button
                   type="button"
                   onClick={() => navigate({ name: 'pricing' })}
-                  className="px-2.5 py-1 rounded bg-[#09090B] border border-rose-400/40 text-rose-100 shrink-0"
+                  className="px-2.5 py-1 rounded-lg bg-[#080B14] border border-rose-400/40 text-rose-100 shrink-0 hover:bg-rose-500/20 transition-colors"
                 >
                   Upgrade Plan
                 </button>
@@ -337,6 +379,7 @@ export default function App() {
             deployments={store.deployments}
             envVars={store.envVars}
             domains={store.domains}
+            initialTab={route.initialTab}
             onAddDeployment={store.addDeployment}
             onAddEnvVar={store.addEnvVar}
             onDeleteEnvVar={store.deleteEnvVar}

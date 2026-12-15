@@ -41,20 +41,20 @@ export function VersionHistoryModal({
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="Checkpoint label (e.g. Before auth refactor)"
-            className="flex-1 px-3.5 py-2 text-xs rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
+            className="flex-1 px-3.5 py-2 text-xs rounded-xl bg-[#080B14] border border-white/[0.1] text-white placeholder:text-slate-500 focus:outline-none focus:border-[#8B5CF6]"
           />
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 whitespace-nowrap shrink-0"
+            className="btn-purple-gradient inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white rounded-xl whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Save Snapshot</span>
           </button>
         </form>
 
-        <div className="max-h-96 overflow-y-auto divide-y divide-zinc-800/80 border border-zinc-800/80 rounded-xl bg-[#09090B]">
+        <div className="max-h-96 overflow-y-auto divide-y divide-white/[0.06] border border-white/[0.08] rounded-xl bg-[#080B14]">
           {versions.length === 0 ? (
-            <div className="p-8 text-center text-xs text-zinc-500">
+            <div className="p-8 text-center text-xs text-slate-400">
               No snapshots recorded yet. Save a snapshot or apply AI edits to create one.
             </div>
           ) : (
@@ -62,20 +62,20 @@ export function VersionHistoryModal({
               <div key={ver.id} className="p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                 <div className="space-y-1.5 min-w-0">
                   <div className="flex items-center gap-2 text-xs">
-                    <History className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
-                    <span className="font-medium text-zinc-100">{ver.label}</span>
+                    <History className="w-3.5 h-3.5 text-[#8B5CF6] shrink-0" aria-hidden="true" />
+                    <span className="font-medium text-white">{ver.label}</span>
                     {idx === 0 && (
-                      <span className="text-[10px] font-medium text-emerald-400">Latest</span>
+                      <span className="text-[10px] font-semibold text-emerald-400">Latest</span>
                     )}
-                    <span className="text-zinc-500">{ver.createdAt}</span>
+                    <span className="text-slate-500">{ver.createdAt}</span>
                   </div>
-                  <p className="text-xs text-zinc-400">{ver.summary}</p>
+                  <p className="text-xs text-slate-400">{ver.summary}</p>
                   {ver.modifiedFiles.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       {ver.modifiedFiles.map((file) => (
                         <span
                           key={file}
-                          className="text-[10px] font-mono text-zinc-300 bg-[#111114] border border-zinc-800 rounded px-1.5 py-0.5"
+                          className="text-[10px] font-mono text-slate-300 bg-[#101525] border border-white/[0.08] rounded-md px-1.5 py-0.5"
                         >
                           {file}
                         </span>
@@ -91,7 +91,7 @@ export function VersionHistoryModal({
                       onRestoreVersion(ver.id);
                       onClose();
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-200 bg-[#111114] border border-zinc-800 hover:border-zinc-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-[#101525] border border-white/[0.1] hover:border-[#38BDF8]/45 rounded-lg transition-colors whitespace-nowrap shrink-0"
                   >
                     <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Restore</span>

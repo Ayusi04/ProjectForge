@@ -53,6 +53,7 @@ interface BuilderWorkspacePageProps {
   models: AIModelOption[];
   cloudProviders: CloudProviderInfo[];
   selectedModel: AIModelId;
+  focusPanel?: 'ai' | 'code' | 'preview' | 'terminal';
   onSelectModel: (modelId: AIModelId) => void;
   onSelectProject: (projectId: string) => void;
   onNavigate: (route: AppRoute) => void;
@@ -89,6 +90,7 @@ export function BuilderWorkspacePage({
   models,
   cloudProviders,
   selectedModel,
+  focusPanel,
   onSelectModel,
   onSelectProject,
   onNavigate,
@@ -126,7 +128,14 @@ export function BuilderWorkspacePage({
   const [deployError, setDeployError] = useState<string | null>(null);
   const [previewRevision, setPreviewRevision] = useState(0);
 
-  // Cloud Execution & Terminal State (optional unless E2B/Daytona is configured)
+  // Resizable panel layout state (desktop)
+  const [aiWidthPct, setAiWidthPct] = useState(25);
+  const [previewWidthPct, setPreviewWidthPct] = useState(34);
+  const [terminalHeightPx, setTerminalHeightPx] = useState(240);
+  const [activeResizer, setActiveResizer] = useState<'ai' | 'preview' | 'terminal' | null>(null);
+  const splitContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // Cloud Execution & Terminal State
   const cloudConfigured = cloudProviders.some((p) => p.configured);
   const [cloudProvider, setCloudProvider] = useState<CloudProviderId>('e2b');
   const [cloudSession, setCloudSession] = useState<CloudWorkspaceSession | null>(null);
@@ -161,6 +170,53 @@ export function BuilderWorkspacePage({
   const [gitNotice, setGitNotice] = useState<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!focusPanel) return;
+    if (focusPanel === 'ai') {
+      setMobileTab('ai');
+    } else if (focusPanel === 'code') {
+      setMobileTab('code');
+    } else if (focusPanel === 'preview') {
+      setShowPreview(true);
+      setMobileTab('preview');
+    } else if (focusPanel === 'terminal') {
+      setTerminalOpen(true);
+    }
+  }, [focusPanel]);
+
+  useEffect(() => {
+    if (!activeResizer) return;
+    const handlePointerMove = (e: PointerEvent) => {
+      if (activeResizer === 'terminal') {
+        const nextHeight = Math.min(440, Math.max(150, window.innerHeight - e.clientY));
+        setTerminalHeightPx(nextHeight);
+        return;
+      }
+      const container = splitContainerRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      if (rect.width <= 0) return;
+
+      if (activeResizer === 'ai') {
+        const pct = ((e.clientX - rect.left) / rect.width) * 100;
+        const maxAi = showPreview ? Math.max(20, 75 - previewWidthPct) : 45;
+        setAiWidthPct(Math.min(maxAi, Math.max(18, pct)));
+      } else if (activeResizer === 'preview') {
+        const pct = ((rect.right - e.clientX) / rect.width) * 100;
+        const maxPrev = Math.max(24, 75 - aiWidthPct);
+        setPreviewWidthPct(Math.min(maxPrev, Math.max(22, pct)));
+      }
+    };
+
+    const handlePointerUp = () => setActiveResizer(null);
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+    };
+  }, [activeResizer, aiWidthPct, previewWidthPct, showPreview]);
 
   useEffect(() => {
     let active = true;
@@ -443,7 +499,6 @@ export function BuilderWorkspacePage({
     const snap = await pullRepoBranchSnapshot(link.owner, link.repo, link.branch);
 
     if (!snap.ok || !snap.data) {
-      // Allow initial push if branch/repo does not yet have commits, otherwise surface error
       setSyncRemoteSha(undefined);
       setSyncRemoteFiles([]);
       setSyncDiffs(
@@ -595,7 +650,7 @@ export function BuilderWorkspacePage({
   };
 
   return (
-    <div className="h-screen flex flex-col bg-[#09090B] text-zinc-100 overflow-hidden">
+    <div className={`h-screen flex flex-col bg-[#080B14] text-white overflow-hidden ${activeResizer ? 'select-none' : ''}`}>
       <WorkspaceTopBar
         project={project}
         projects={projects}
@@ -642,14 +697,16 @@ export function BuilderWorkspacePage({
       />
 
       {/* Mobile Panel Switcher */}
-      <div className="lg:hidden flex items-center gap-1 p-1.5 bg-[#0C0C0F] border-b border-zinc-800/80 shrink-0">
-        {(['ai', 'preview', 'code'] as const).map((tab) => (
+      <div className="lg:hidden flex items-center gap-1 p-1.5 bg-[#101525] border-b border-white/[0.08] shrink-0">
+        {(['ai', 'code', 'preview'] as const).map((tab) => (
           <button
             key={tab}
             type="button"
             onClick={() => setMobileTab(tab)}
-            className={`flex-1 py-1.5 text-xs font-medium rounded-md capitalize ${
-              mobileTab === tab ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400'
+            className={`flex-1 py-1.5 text-xs font-medium rounded-lg capitalize transition-colors ${
+              mobileTab === tab
+                ? 'bg-[#8B5CF6]/25 border border-[#8B5CF6]/45 text-white'
+                : 'text-slate-400 hover:text-white'
             }`}
           >
             {tab === 'ai' ? 'AI Chat' : tab === 'preview' ? 'Preview' : 'Code'}
@@ -657,7 +714,7 @@ export function BuilderWorkspacePage({
         ))}
       </div>
 
-      {/* Main Three-Panel Workspace + Collapsible xterm.js Terminal */}
+      {/* Main Resizable Three-Panel Workspace + Resizable Terminal */}
       {isFullscreenPreview ? (
         <div className="flex-1 min-h-0">
           <CenterPreviewPanel
@@ -671,13 +728,19 @@ export function BuilderWorkspacePage({
           />
         </div>
       ) : (
-        <div className="flex-1 min-h-0 flex flex-col">
-          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12">
+        <div className="flex-1 min-h-0 flex flex-col relative">
+          {activeResizer && <div className="fixed inset-0 z-50 cursor-col-resize" />}
+
+          <div
+            ref={splitContainerRef}
+            className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden"
+          >
             {/* Left AI Panel */}
             <div
+              style={{ '--ai-w': `${aiWidthPct}%` } as React.CSSProperties}
               className={`${
-                mobileTab === 'ai' ? 'flex' : 'hidden'
-              } lg:flex lg:col-span-3 flex-col min-h-0`}
+                mobileTab === 'ai' ? 'flex flex-1' : 'hidden'
+              } lg:flex lg:flex-none lg:w-[var(--ai-w)] flex-col min-h-0 min-w-0`}
             >
               <LeftAIPanel
                 messages={project.messages}
@@ -703,11 +766,22 @@ export function BuilderWorkspacePage({
               />
             </div>
 
-            {/* Center Code Editor Panel */}
+            {/* Drag Handle: AI <-> Code */}
             <div
-              className={`${mobileTab === 'code' ? 'flex' : 'hidden'} lg:flex ${
-                showPreview ? 'lg:col-span-5' : 'lg:col-span-9'
-              } flex-col min-h-0`}
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize AI panel"
+              onPointerDown={() => setActiveResizer('ai')}
+              className="hidden lg:flex w-1.5 cursor-col-resize items-center justify-center bg-white/[0.04] hover:bg-[#8B5CF6]/55 transition-colors shrink-0 group"
+            >
+              <div className="w-0.5 h-8 rounded-full bg-white/15 group-hover:bg-[#38BDF8]" />
+            </div>
+
+            {/* Center Code Editor Panel (Explorer Left + Monaco Center) */}
+            <div
+              className={`${
+                mobileTab === 'code' ? 'flex flex-1' : 'hidden'
+              } lg:flex lg:flex-1 flex-col min-h-0 min-w-0`}
             >
               <RightCodePanel
                 files={project.files}
@@ -727,12 +801,26 @@ export function BuilderWorkspacePage({
               />
             </div>
 
+            {/* Drag Handle: Code <-> Preview */}
+            {showPreview && (
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize Preview panel"
+                onPointerDown={() => setActiveResizer('preview')}
+                className="hidden lg:flex w-1.5 cursor-col-resize items-center justify-center bg-white/[0.04] hover:bg-[#38BDF8]/55 transition-colors shrink-0 group"
+              >
+                <div className="w-0.5 h-8 rounded-full bg-white/15 group-hover:bg-[#38BDF8]" />
+              </div>
+            )}
+
             {/* Right Live Preview Panel */}
             {showPreview && (
               <div
+                style={{ '--preview-w': `${previewWidthPct}%` } as React.CSSProperties}
                 className={`${
-                  mobileTab === 'preview' ? 'flex' : 'hidden'
-                } lg:flex lg:col-span-4 flex-col min-h-0 border-l border-zinc-800/80`}
+                  mobileTab === 'preview' ? 'flex flex-1' : 'hidden'
+                } lg:flex lg:flex-none lg:w-[var(--preview-w)] flex-col min-h-0 min-w-0`}
               >
                 <CenterPreviewPanel
                   project={project}
@@ -748,15 +836,27 @@ export function BuilderWorkspacePage({
           </div>
 
           {terminalOpen && (
-            <TerminalPanel
-              logs={terminalLogs}
-              workspaceStatus={cloudStatus}
-              isExecuting={isExecutingCmd}
-              onRunCommand={handleRunTerminalCommand}
-              onClearLogs={() => setTerminalLogs([])}
-              onRestartWorkspace={handleRestartCloudWorkspace}
-              onClose={() => setTerminalOpen(false)}
-            />
+            <>
+              <div
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="Resize terminal panel"
+                onPointerDown={() => setActiveResizer('terminal')}
+                className="h-1.5 cursor-row-resize flex items-center justify-center bg-white/[0.04] hover:bg-[#8B5CF6]/55 transition-colors shrink-0 group"
+              >
+                <div className="h-0.5 w-12 rounded-full bg-white/15 group-hover:bg-[#38BDF8]" />
+              </div>
+              <TerminalPanel
+                logs={terminalLogs}
+                workspaceStatus={cloudStatus}
+                isExecuting={isExecutingCmd}
+                heightPx={terminalHeightPx}
+                onRunCommand={handleRunTerminalCommand}
+                onClearLogs={() => setTerminalLogs([])}
+                onRestartWorkspace={handleRestartCloudWorkspace}
+                onClose={() => setTerminalOpen(false)}
+              />
+            </>
           )}
         </div>
       )}
@@ -783,7 +883,7 @@ export function BuilderWorkspacePage({
       >
         <div className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-zinc-300 mb-2">
+            <label className="block text-xs font-medium text-slate-300 mb-2">
               Target Environment
             </label>
             <div className="grid grid-cols-2 gap-2">
@@ -792,10 +892,10 @@ export function BuilderWorkspacePage({
                   key={env}
                   type="button"
                   onClick={() => setDeployEnv(env)}
-                  className={`py-2.5 px-3 text-xs font-medium rounded-lg border transition-colors ${
+                  className={`py-2.5 px-3 text-xs font-medium rounded-xl border transition-colors ${
                     deployEnv === env
-                      ? 'bg-violet-500/15 border-violet-500/60 text-violet-200'
-                      : 'bg-[#09090B] border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-[#8B5CF6]/20 border-[#8B5CF6]/60 text-white'
+                      : 'bg-[#080B14] border-white/[0.08] text-slate-400 hover:text-white'
                   }`}
                 >
                   {env}
@@ -804,19 +904,19 @@ export function BuilderWorkspacePage({
             </div>
           </div>
 
-          <div className="p-3.5 rounded-lg bg-[#09090B] border border-zinc-800/80 text-xs text-zinc-400 space-y-1">
+          <div className="p-3.5 rounded-xl bg-[#080B14] border border-white/[0.08] text-xs text-slate-400 space-y-1">
             <div className="flex justify-between">
               <span>Branch</span>
-              <span className="font-mono text-zinc-200">{project.branch}</span>
+              <span className="font-mono text-white">{project.branch}</span>
             </div>
             <div className="flex justify-between">
               <span>Tracked Files</span>
-              <span className="font-mono text-zinc-200 tabular-nums">{project.files.length}</span>
+              <span className="font-mono text-white tabular-nums">{project.files.length}</span>
             </div>
           </div>
 
           {deployError && (
-            <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-center justify-between gap-2">
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-center justify-between gap-2">
               <span>{deployError}</span>
               <button
                 type="button"
@@ -824,7 +924,7 @@ export function BuilderWorkspacePage({
                   setDeployModalOpen(false);
                   onNavigate({ name: 'pricing' });
                 }}
-                className="px-2 py-1 rounded bg-[#09090B] border border-rose-400/40 text-rose-200 shrink-0"
+                className="px-2 py-1 rounded-lg bg-[#080B14] border border-rose-400/40 text-rose-200 shrink-0"
               >
                 Upgrade
               </button>
@@ -835,7 +935,7 @@ export function BuilderWorkspacePage({
             <button
               type="button"
               onClick={() => setDeployModalOpen(false)}
-              className="px-4 py-2 text-xs font-medium text-zinc-300 rounded-lg border border-zinc-800 hover:bg-zinc-900"
+              className="px-4 py-2 text-xs font-medium text-slate-300 rounded-xl border border-white/[0.08] hover:bg-white/[0.05]"
             >
               Cancel
             </button>
@@ -843,7 +943,7 @@ export function BuilderWorkspacePage({
               type="button"
               disabled={isDeploying}
               onClick={handleTriggerDeploy}
-              className="px-4 py-2 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 disabled:opacity-50"
+              className="btn-purple-gradient px-4 py-2 text-xs font-semibold text-white rounded-xl disabled:opacity-50"
             >
               {isDeploying ? 'Staging Manifest...' : 'Create Deployment Manifest'}
             </button>
@@ -875,11 +975,11 @@ export function BuilderWorkspacePage({
       >
         <div className="space-y-4">
           {loadingRepos ? (
-            <div className="py-6 text-center text-xs text-zinc-400">
+            <div className="py-6 text-center text-xs text-slate-400">
               Loading your GitHub repositories...
             </div>
           ) : availableRepos.length === 0 ? (
-            <div className="p-4 rounded-lg bg-[#09090B] border border-zinc-800 text-xs text-zinc-400 space-y-2">
+            <div className="p-4 rounded-xl bg-[#080B14] border border-white/[0.08] text-xs text-slate-400 space-y-2">
               <p>No repositories loaded yet. Create or import a repository in the GitHub view.</p>
               <button
                 type="button"
@@ -887,7 +987,7 @@ export function BuilderWorkspacePage({
                   setQuickLinkOpen(false);
                   onNavigate({ name: 'github' });
                 }}
-                className="px-3 py-1.5 text-xs font-medium text-white rounded-md bg-violet-600 hover:bg-violet-500"
+                className="btn-purple-gradient px-3 py-1.5 text-xs font-medium text-white rounded-lg"
               >
                 Open GitHub Dashboard
               </button>
@@ -895,7 +995,7 @@ export function BuilderWorkspacePage({
           ) : (
             <>
               <div>
-                <label htmlFor="builder-repo-select" className="block text-xs font-medium text-zinc-300 mb-1.5">
+                <label htmlFor="builder-repo-select" className="block text-xs font-medium text-slate-300 mb-1.5">
                   Repository
                 </label>
                 <select
@@ -907,7 +1007,7 @@ export function BuilderWorkspacePage({
                     const found = availableRepos.find((r) => r.fullName === nextFull);
                     if (found) setSelectedLinkBranch(found.defaultBranch || 'main');
                   }}
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 focus:outline-none focus:border-violet-500"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-[#080B14] border border-white/[0.1] text-white focus:outline-none focus:border-[#8B5CF6]"
                 >
                   {availableRepos.map((r) => (
                     <option key={r.id} value={r.fullName}>
@@ -917,7 +1017,7 @@ export function BuilderWorkspacePage({
                 </select>
               </div>
               <div>
-                <label htmlFor="builder-branch-input" className="block text-xs font-medium text-zinc-300 mb-1.5">
+                <label htmlFor="builder-branch-input" className="block text-xs font-medium text-slate-300 mb-1.5">
                   Target Branch
                 </label>
                 <input
@@ -925,14 +1025,14 @@ export function BuilderWorkspacePage({
                   type="text"
                   value={selectedLinkBranch}
                   onChange={(e) => setSelectedLinkBranch(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 focus:outline-none focus:border-violet-500"
+                  className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-[#080B14] border border-white/[0.1] text-white focus:outline-none focus:border-[#8B5CF6]"
                 />
               </div>
             </>
           )}
 
           {syncError && (
-            <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200">
+            <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200">
               {syncError}
             </div>
           )}
@@ -941,7 +1041,7 @@ export function BuilderWorkspacePage({
             <button
               type="button"
               onClick={() => setQuickLinkOpen(false)}
-              className="px-3.5 py-2 text-xs font-medium text-zinc-300 rounded-lg border border-zinc-800 hover:bg-zinc-900"
+              className="px-3.5 py-2 text-xs font-medium text-slate-300 rounded-xl border border-white/[0.08] hover:bg-white/[0.05]"
             >
               Cancel
             </button>
@@ -949,7 +1049,7 @@ export function BuilderWorkspacePage({
               type="button"
               disabled={!selectedRepoFullName || loadingRepos}
               onClick={handleConfirmQuickLink}
-              className="px-4 py-2 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 disabled:opacity-40"
+              className="btn-purple-gradient px-4 py-2 text-xs font-semibold text-white rounded-xl disabled:opacity-40"
             >
               Link &amp; Review Diff
             </button>
@@ -976,7 +1076,7 @@ export function BuilderWorkspacePage({
       {gitNotice && (
         <div
           role="status"
-          className="fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-lg bg-[#111114] border border-emerald-500/40 text-xs text-emerald-300 shadow-xl"
+          className="fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-xl bg-[#101525] border border-emerald-500/40 text-xs text-emerald-300 shadow-xl"
         >
           {gitNotice}
         </div>

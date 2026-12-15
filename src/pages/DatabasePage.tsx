@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   Activity,
   Database,
@@ -244,14 +245,19 @@ export function DatabasePage({
   ];
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.25 }}
+      className="max-w-6xl mx-auto space-y-6"
+    >
       {/* Header & Scope Controls */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50">
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-white">
             Database Studio
           </h1>
-          <p className="text-sm text-zinc-400 mt-1">
+          <p className="text-sm text-slate-400 mt-1">
             Manage schemas, visual tables, SQL queries, AI migrations, authentication, storage, and
             REST APIs.
           </p>
@@ -259,22 +265,22 @@ export function DatabasePage({
 
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Platform vs Project Database Scope Switcher */}
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#171313] border border-[rgba(255,50,50,0.18)]">
-            <Layers className="w-3.5 h-3.5 text-red-400 shrink-0" aria-hidden="true" />
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#101525]/90 border border-[#8B5CF6]/25 shadow-sm">
+            <Layers className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" aria-hidden="true" />
             <select
               aria-label="Database scope"
               value={activeDb.id}
               onChange={(e) => onSelectDatabase(e.target.value)}
-              className="bg-transparent text-xs font-medium text-zinc-100 focus:outline-none cursor-pointer"
+              className="bg-transparent text-xs font-medium text-slate-100 focus:outline-none cursor-pointer"
             >
-              <optgroup label="Platform Infrastructure" className="bg-[#171313] text-zinc-300">
+              <optgroup label="Platform Infrastructure" className="bg-[#101525] text-slate-300">
                 {platformDbs.map((d) => (
                   <option key={d.id} value={d.id}>
                     Platform · {d.name} ({d.schemaName})
                   </option>
                 ))}
               </optgroup>
-              <optgroup label="User Project Databases" className="bg-[#111114] text-zinc-300">
+              <optgroup label="User Project Databases" className="bg-[#101525] text-slate-300">
                 {userProjectDbs.map((d) => (
                   <option key={d.id} value={d.id}>
                     Project · {d.name} ({d.schemaName})
@@ -287,19 +293,19 @@ export function DatabasePage({
           <button
             type="button"
             onClick={() => setCreateDbModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#111114] border border-zinc-800 hover:border-zinc-700 text-xs font-medium text-zinc-200 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#101525] border border-white/10 hover:border-[#8B5CF6]/45 text-xs font-medium text-slate-200 transition-colors"
           >
-            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            <Plus className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
             <span>New Project DB</span>
           </button>
 
           <button
             type="button"
             onClick={() => setConnectModalOpen(true)}
-            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
               connStatus.connected
                 ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
-                : 'bg-zinc-900 border-zinc-700 text-zinc-200 hover:border-zinc-600'
+                : 'bg-[#101525] border-white/10 text-slate-200 hover:border-[#8B5CF6]/40'
             }`}
           >
             <Plug className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -313,22 +319,28 @@ export function DatabasePage({
       </div>
 
       {/* Sub-navigation */}
-      <div className="flex items-center gap-1 p-1 rounded-lg bg-[#111114] border border-zinc-800/80 overflow-x-auto">
+      <div className="flex items-center gap-1 p-1 rounded-xl bg-[#101525]/85 border border-white/10 overflow-x-auto backdrop-blur-md">
         {tabs.map((tab) => {
           const Icon = tab.icon;
+          const active = activeTab === tab.id;
           return (
             <button
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                activeTab === tab.id
-                  ? 'bg-zinc-800 text-zinc-100'
-                  : 'text-zinc-400 hover:text-zinc-200'
+              className={`relative inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                active ? 'text-white' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{tab.label}</span>
+              {active && (
+                <motion.span
+                  layoutId="dbStudioTabPill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-lg bg-gradient-to-r from-[#8B5CF6]/25 to-[#38BDF8]/15 border border-[#8B5CF6]/40"
+                />
+              )}
+              <Icon className="w-3.5 h-3.5 relative z-10" aria-hidden="true" />
+              <span className="relative z-10">{tab.label}</span>
             </button>
           );
         })}
@@ -337,13 +349,13 @@ export function DatabasePage({
       {/* OVERVIEW */}
       {activeTab === 'overview' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 lg:grid-cols-4 rounded-xl bg-[#111114] border border-zinc-800/80 divide-y lg:divide-y-0 lg:divide-x divide-zinc-800/80">
+          <div className="grid grid-cols-2 lg:grid-cols-4 rounded-2xl card-glass-purple divide-y lg:divide-y-0 lg:divide-x divide-white/10 overflow-hidden">
             <div className="p-5">
-              <div className="text-xs text-zinc-400">Connection Status</div>
-              <div className="font-display text-xl font-semibold text-zinc-50 mt-2">
+              <div className="text-xs text-slate-400">Connection Status</div>
+              <div className="font-display text-xl font-semibold text-white mt-2">
                 {connStatus.connected ? 'Connected' : 'Not Configured'}
               </div>
-              <div className="text-xs text-zinc-500 mt-1">
+              <div className="text-xs text-slate-500 mt-1">
                 {connStatus.sqlConnected
                   ? `Supabase Postgres · ${connStatus.latencyMs ?? 0} ms`
                   : 'Optional during development · Configure later'}
@@ -351,41 +363,41 @@ export function DatabasePage({
             </div>
 
             <div className="p-5">
-              <div className="text-xs text-zinc-400">Database Size</div>
-              <div className="font-display text-2xl font-semibold text-zinc-50 mt-2 tabular-nums">
+              <div className="text-xs text-slate-400">Database Size</div>
+              <div className="font-display text-2xl font-semibold text-white mt-2 tabular-nums">
                 {connStatus.sqlConnected ? connStatus.databaseSizeLabel : 'Draft'}
               </div>
-              <div className="text-xs text-zinc-500 mt-1">
+              <div className="text-xs text-slate-500 mt-1">
                 {activeDb.scope === 'platform' ? 'Platform Infrastructure' : `Schema: ${activeDb.schemaName}`}
               </div>
             </div>
 
             <div className="p-5">
-              <div className="text-xs text-zinc-400">Table Count</div>
-              <div className="font-display text-2xl font-semibold text-zinc-50 mt-2 tabular-nums">
+              <div className="text-xs text-slate-400">Table Count</div>
+              <div className="font-display text-2xl font-semibold text-white mt-2 tabular-nums">
                 {effectiveTables.length}
               </div>
-              <div className="text-xs text-zinc-500 mt-1">{totalRows} total rows</div>
+              <div className="text-xs text-slate-500 mt-1">{totalRows} total rows</div>
             </div>
 
             <div className="p-5">
-              <div className="text-xs text-zinc-400">Auth &amp; Storage</div>
-              <div className="font-display text-2xl font-semibold text-zinc-50 mt-2 tabular-nums">
+              <div className="text-xs text-slate-400">Auth &amp; Storage</div>
+              <div className="font-display text-2xl font-semibold text-white mt-2 tabular-nums">
                 {authProviders.filter((p) => p.enabled).length} / {storageBuckets.length}
               </div>
-              <div className="text-xs text-zinc-500 mt-1">Active providers / buckets</div>
+              <div className="text-xs text-slate-500 mt-1">Active providers / buckets</div>
             </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Schema Summary */}
-            <div className="lg:col-span-7 rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden">
-              <div className="px-5 py-4 border-b border-zinc-800/80 flex items-center justify-between">
+            <div className="lg:col-span-7 rounded-2xl card-glass-purple overflow-hidden">
+              <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between">
                 <div>
-                  <h2 className="font-display text-sm font-semibold text-zinc-100">
+                  <h2 className="font-display text-sm font-semibold text-white">
                     {activeDb.name} · Tables
                   </h2>
-                  <p className="text-[11px] text-zinc-500 mt-0.5">
+                  <p className="text-[11px] text-slate-400 mt-0.5">
                     {activeDb.scope === 'platform'
                       ? 'Core ProjectForge platform metadata tables'
                       : `Isolated schema "${activeDb.schemaName}" for user project`}
@@ -394,47 +406,47 @@ export function DatabasePage({
                 <button
                   type="button"
                   onClick={() => setActiveTab('tables')}
-                  className="text-xs font-medium text-red-400 hover:text-red-300"
+                  className="text-xs font-medium text-[#38BDF8] hover:text-sky-300 transition-colors"
                 >
                   Visual Table Editor
                 </button>
               </div>
               {effectiveTables.length === 0 ? (
-                <div className="p-6 text-xs text-zinc-500 space-y-3">
+                <div className="p-6 text-xs text-slate-400 space-y-3">
                   <p>No tables defined in this project database yet.</p>
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => setActiveTab('tables')}
-                      className="px-3 py-1.5 rounded-lg bg-[#080808] border border-[rgba(255,50,50,0.2)] text-zinc-200 hover:border-red-500/50 hover:text-white"
+                      className="px-3 py-1.5 rounded-lg bg-[#080B14] border border-white/15 text-slate-200 hover:border-[#8B5CF6]/50 hover:text-white transition-colors"
                     >
                       Create Table Visually
                     </button>
                     <button
                       type="button"
                       onClick={() => setActiveTab('ai')}
-                      className="btn-red-gradient px-3 py-1.5 rounded-lg text-white font-medium shadow-sm"
+                      className="btn-purple-gradient px-3.5 py-1.5 rounded-lg text-white font-medium shadow-sm"
                     >
                       Generate Schema with AI
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className="divide-y divide-[rgba(255,50,50,0.1)]">
+                <div className="divide-y divide-white/[0.06]">
                   {effectiveTables.map((t) => (
                     <div
                       key={t.id}
-                      className="px-5 py-3.5 flex items-center justify-between gap-4 text-xs"
+                      className="px-5 py-3.5 flex items-center justify-between gap-4 text-xs hover:bg-white/[0.02] transition-colors"
                     >
                       <div>
-                        <span className="font-mono text-zinc-200">
+                        <span className="font-mono text-slate-100">
                           {t.schema}.{t.name}
                         </span>
-                        <span className="text-zinc-500 ml-3">
+                        <span className="text-slate-500 ml-3">
                           {t.columns.length} columns · {t.rlsEnabled ? 'RLS enabled' : 'RLS off'}
                         </span>
                       </div>
-                      <div className="flex items-center gap-4 text-zinc-400 font-mono tabular-nums">
+                      <div className="flex items-center gap-4 text-slate-400 font-mono tabular-nums">
                         <span>{t.rowCount} rows</span>
                         <span>{t.sizeLabel}</span>
                       </div>
@@ -445,19 +457,19 @@ export function DatabasePage({
             </div>
 
             {/* Recent Database Activity */}
-            <div className="lg:col-span-5 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.18)] overflow-hidden">
-              <div className="px-5 py-4 border-b border-[rgba(255,50,50,0.15)] flex items-center gap-2">
-                <Activity className="w-4 h-4 text-red-400" aria-hidden="true" />
-                <h2 className="font-display text-sm font-semibold text-zinc-100">
+            <div className="lg:col-span-5 rounded-2xl card-glass-purple overflow-hidden">
+              <div className="px-5 py-4 border-b border-white/10 flex items-center gap-2">
+                <Activity className="w-4 h-4 text-[#8B5CF6]" aria-hidden="true" />
+                <h2 className="font-display text-sm font-semibold text-white">
                   Recent Database Activity
                 </h2>
               </div>
-              <div className="divide-y divide-zinc-800/70">
+              <div className="divide-y divide-white/[0.06]">
                 {activeDb.activityLog.slice(0, 7).map((act) => (
                   <div key={act.id} className="px-5 py-3 flex items-center justify-between gap-3 text-xs">
                     <div className="min-w-0">
-                      <div className="font-mono text-zinc-200 truncate">{act.action}</div>
-                      <div className="text-[11px] text-zinc-500 truncate">{act.target}</div>
+                      <div className="font-mono text-slate-200 truncate">{act.action}</div>
+                      <div className="text-[11px] text-slate-500 truncate">{act.target}</div>
                     </div>
                     <div className="text-right shrink-0">
                       <div
@@ -466,12 +478,12 @@ export function DatabasePage({
                             ? 'text-emerald-400'
                             : act.status === 'Blocked'
                               ? 'text-rose-400'
-                              : 'text-zinc-400'
+                              : 'text-slate-400'
                         }`}
                       >
                         {act.status}
                       </div>
-                      <div className="text-[11px] text-zinc-500 font-mono">{act.timestamp}</div>
+                      <div className="text-[11px] text-slate-500 font-mono">{act.timestamp}</div>
                     </div>
                   </div>
                 ))}
@@ -571,6 +583,6 @@ export function DatabasePage({
         onClose={() => setCreateDbModalOpen(false)}
         onCreateDatabase={onCreateDatabase}
       />
-    </div>
+    </motion.div>
   );
 }

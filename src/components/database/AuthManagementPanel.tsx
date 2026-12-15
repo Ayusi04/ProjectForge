@@ -121,20 +121,20 @@ export function AuthManagementPanel({
         {providers.map((provider) => (
           <div
             key={provider.id}
-            className="p-5 rounded-xl bg-[#111114] border border-zinc-800/80 space-y-3"
+            className="p-5 rounded-2xl card-glass-purple space-y-3"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h3 className="text-sm font-medium text-zinc-100">{provider.name}</h3>
-                <p className="text-xs text-zinc-400 mt-1">{provider.note}</p>
+                <h3 className="text-sm font-medium text-white">{provider.name}</h3>
+                <p className="text-xs text-slate-400 mt-1">{provider.note}</p>
               </div>
               <button
                 type="button"
                 onClick={() => onToggleProvider(provider.id)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors shrink-0 ${
+                className={`px-3 py-1.5 text-xs font-medium rounded-xl border transition-colors shrink-0 ${
                   provider.enabled
                     ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                    : 'bg-[#09090B] border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                    : 'bg-[#080B14] border-white/10 text-slate-400 hover:text-white'
                 }`}
               >
                 {provider.enabled ? 'Enabled' : 'Disabled'}
@@ -142,20 +142,20 @@ export function AuthManagementPanel({
             </div>
 
             {provider.id === 'google' && (
-              <div className="pt-3 border-t border-zinc-800/80 space-y-2 text-xs">
+              <div className="pt-3 border-t border-white/10 space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-zinc-400">OAuth Client ID</span>
+                  <span className="text-slate-400">OAuth Client ID</span>
                   <input
                     type="text"
                     value={googleProvider?.clientId ?? ''}
                     onChange={(e) => onUpdateProviderConfig('google', { clientId: e.target.value })}
                     placeholder="your-client-id.apps.googleusercontent.com"
-                    className="w-60 px-2.5 py-1 text-[11px] font-mono rounded bg-[#09090B] border border-zinc-800 text-zinc-200"
+                    className="w-60 px-2.5 py-1 text-[11px] font-mono rounded-lg bg-[#080B14] border border-white/10 text-slate-200 focus:outline-none focus:border-[#8B5CF6]"
                   />
                 </div>
-                <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
                   <span>Authorized Redirect URI</span>
-                  <span className="font-mono text-zinc-300 truncate max-w-[240px]">
+                  <span className="font-mono text-slate-300 truncate max-w-[240px]">
                     {googleProvider?.redirectUri || '/auth/v1/callback'}
                   </span>
                 </div>
@@ -166,14 +166,14 @@ export function AuthManagementPanel({
       </div>
 
       {/* Password Management Policy */}
-      <div className="p-5 rounded-xl bg-[#111114] border border-zinc-800/80 space-y-4">
-        <div className="flex items-center gap-2 text-sm font-medium text-zinc-100">
-          <Shield className="w-4 h-4 text-violet-400" aria-hidden="true" />
+      <div className="p-5 rounded-2xl card-glass-purple space-y-4">
+        <div className="flex items-center gap-2 text-sm font-medium text-white">
+          <Shield className="w-4 h-4 text-[#8B5CF6]" aria-hidden="true" />
           <span>Password Policy &amp; Security Rules</span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 text-xs">
           <div>
-            <label className="block text-zinc-400 mb-1">Minimum Length</label>
+            <label className="block text-slate-400 mb-1">Minimum Length</label>
             <input
               type="number"
               min={6}
@@ -182,33 +182,33 @@ export function AuthManagementPanel({
               onChange={(e) =>
                 onUpdatePasswordPolicy({ minLength: Math.max(6, Number(e.target.value) || 8) })
               }
-              className="w-full px-3 py-1.5 font-mono rounded bg-[#09090B] border border-zinc-800 text-zinc-100"
+              className="w-full px-3 py-1.5 font-mono rounded-lg bg-[#080B14] border border-white/10 text-white focus:outline-none focus:border-[#8B5CF6]"
             />
           </div>
-          <label className="flex items-center gap-2 text-zinc-300 pt-5 cursor-pointer">
+          <label className="flex items-center gap-2 text-slate-300 pt-5 cursor-pointer">
             <input
               type="checkbox"
               checked={passwordPolicy.requireUppercase}
               onChange={(e) => onUpdatePasswordPolicy({ requireUppercase: e.target.checked })}
-              className="accent-violet-500"
+              className="accent-[#8B5CF6]"
             />
             Require uppercase
           </label>
-          <label className="flex items-center gap-2 text-zinc-300 pt-5 cursor-pointer">
+          <label className="flex items-center gap-2 text-slate-300 pt-5 cursor-pointer">
             <input
               type="checkbox"
               checked={passwordPolicy.requireNumber}
               onChange={(e) => onUpdatePasswordPolicy({ requireNumber: e.target.checked })}
-              className="accent-violet-500"
+              className="accent-[#8B5CF6]"
             />
             Require number
           </label>
-          <label className="flex items-center gap-2 text-zinc-300 pt-5 cursor-pointer">
+          <label className="flex items-center gap-2 text-slate-300 pt-5 cursor-pointer">
             <input
               type="checkbox"
               checked={passwordPolicy.requireSymbol}
               onChange={(e) => onUpdatePasswordPolicy({ requireSymbol: e.target.checked })}
-              className="accent-violet-500"
+              className="accent-[#8B5CF6]"
             />
             Require symbol
           </label>
@@ -216,11 +216,11 @@ export function AuthManagementPanel({
       </div>
 
       {/* User Directory */}
-      <div className="rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-2xl card-glass-purple overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-medium text-zinc-100">Authentication Users</h3>
-            <p className="text-[11px] text-zinc-500">
+            <h3 className="text-sm font-medium text-white">Authentication Users</h3>
+            <p className="text-[11px] text-slate-400">
               {supabaseConnected
                 ? 'Live users from Supabase Auth Admin'
                 : 'Supabase Auth: Not Configured · Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Settings > Secrets to manage live users'}
@@ -234,7 +234,7 @@ export function AuthManagementPanel({
                   type="button"
                   onClick={loadLiveUsers}
                   disabled={loadingUsers}
-                  className="p-1.5 text-zinc-400 hover:text-zinc-100 rounded border border-zinc-800"
+                  className="p-1.5 text-slate-400 hover:text-white rounded-lg border border-white/10 hover:bg-white/5 transition-colors"
                   aria-label="Refresh users"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loadingUsers ? 'animate-spin' : ''}`} />
@@ -242,7 +242,7 @@ export function AuthManagementPanel({
                 <button
                   type="button"
                   onClick={() => setCreateUserOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white rounded-xl btn-purple-gradient"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Create User</span>
@@ -252,7 +252,7 @@ export function AuthManagementPanel({
               <button
                 type="button"
                 onClick={onOpenConnectModal}
-                className="px-3 py-1.5 text-xs font-medium text-zinc-200 rounded-lg border border-zinc-700 hover:bg-zinc-900"
+                className="px-3 py-1.5 text-xs font-medium text-slate-200 rounded-xl border border-white/15 hover:bg-white/5 transition-colors"
               >
                 Setup Instructions
               </button>
@@ -268,7 +268,7 @@ export function AuthManagementPanel({
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-[#0E0E11] text-zinc-400 border-b border-zinc-800/80">
+            <thead className="bg-[#080B14]/70 text-slate-400 border-b border-white/10">
               <tr>
                 <th className="px-5 py-3 font-medium">User ID</th>
                 <th className="px-5 py-3 font-medium">Email</th>
@@ -278,13 +278,13 @@ export function AuthManagementPanel({
                 {supabaseConnected && <th className="px-5 py-3 font-medium text-right">Actions</th>}
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-800/70">
+            <tbody className="divide-y divide-white/10">
               {displayedUsers.map((u) => (
-                <tr key={u.id}>
-                  <td className="px-5 py-3 font-mono text-zinc-400 max-w-[140px] truncate">{u.id}</td>
-                  <td className="px-5 py-3 text-zinc-200">{u.email}</td>
-                  <td className="px-5 py-3 text-zinc-400 capitalize">{u.provider}</td>
-                  <td className="px-5 py-3 text-zinc-400">{u.lastSignIn}</td>
+                <tr key={u.id} className="hover:bg-white/[0.02] transition-colors">
+                  <td className="px-5 py-3 font-mono text-slate-400 max-w-[140px] truncate">{u.id}</td>
+                  <td className="px-5 py-3 text-slate-200">{u.email}</td>
+                  <td className="px-5 py-3 text-slate-400 capitalize">{u.provider}</td>
+                  <td className="px-5 py-3 text-slate-400">{u.lastSignIn}</td>
                   <td className="px-5 py-3">
                     <StatusBadge status={u.status} />
                   </td>
@@ -293,7 +293,7 @@ export function AuthManagementPanel({
                       <button
                         type="button"
                         onClick={() => setResetUserId(u.id)}
-                        className="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-zinc-100"
+                        className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-white"
                       >
                         <KeyRound className="w-3 h-3" aria-hidden="true" />
                         <span>Reset Password</span>
@@ -310,7 +310,7 @@ export function AuthManagementPanel({
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(u.id)}
-                          className="text-zinc-500 hover:text-rose-400"
+                          className="text-slate-500 hover:text-rose-400"
                           aria-label={`Delete ${u.email}`}
                         >
                           <Trash2 className="w-3.5 h-3.5 inline" />
@@ -326,18 +326,18 @@ export function AuthManagementPanel({
       </div>
 
       {/* User Activity Log */}
-      <div className="rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden">
-        <div className="px-5 py-3 border-b border-zinc-800/80 text-xs font-medium text-zinc-200">
+      <div className="rounded-2xl card-glass-purple overflow-hidden">
+        <div className="px-5 py-3 border-b border-white/10 text-xs font-medium text-white">
           Recent Authentication &amp; Workspace Activity
         </div>
-        <div className="divide-y divide-zinc-800/70">
+        <div className="divide-y divide-white/10">
           {activityLog.slice(0, 6).map((act) => (
-            <div key={act.id} className="px-5 py-2.5 flex items-center justify-between text-xs">
+            <div key={act.id} className="px-5 py-2.5 flex items-center justify-between text-xs hover:bg-white/[0.02] transition-colors">
               <div>
-                <span className="font-mono text-zinc-200">{act.action}</span>
-                <span className="text-zinc-500 ml-2">· {act.target}</span>
+                <span className="font-mono text-slate-200">{act.action}</span>
+                <span className="text-slate-500 ml-2">· {act.target}</span>
               </div>
-              <span className="text-zinc-500 font-mono">{act.timestamp}</span>
+              <span className="text-slate-500 font-mono">{act.timestamp}</span>
             </div>
           ))}
         </div>
@@ -352,18 +352,18 @@ export function AuthManagementPanel({
       >
         <form onSubmit={handleCreateUser} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-zinc-300 mb-1.5">Email</label>
+            <label className="block text-xs font-medium text-slate-300 mb-1.5">Email</label>
             <input
               type="email"
               required
               value={newEmail}
               onChange={(e) => setNewEmail(e.target.value)}
               placeholder="developer@company.com"
-              className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100"
+              className="w-full px-3.5 py-2 text-sm rounded-xl bg-[#080B14] border border-white/10 text-white focus:outline-none focus:border-[#8B5CF6]"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+            <label className="block text-xs font-medium text-slate-300 mb-1.5">
               Initial Password (min {passwordPolicy.minLength} chars)
             </label>
             <input
@@ -372,20 +372,20 @@ export function AuthManagementPanel({
               minLength={passwordPolicy.minLength}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100"
+              className="w-full px-3.5 py-2 text-sm rounded-xl bg-[#080B14] border border-white/10 text-white focus:outline-none focus:border-[#8B5CF6]"
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
               onClick={() => setCreateUserOpen(false)}
-              className="px-4 py-2 text-xs text-zinc-300 rounded-lg border border-zinc-800"
+              className="px-4 py-2 text-xs text-slate-300 rounded-xl border border-white/10 hover:bg-white/5"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600"
+              className="px-4 py-2 text-xs font-medium text-white rounded-xl btn-purple-gradient"
             >
               Create User
             </button>
@@ -402,27 +402,27 @@ export function AuthManagementPanel({
       >
         <form onSubmit={handleResetPassword} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-zinc-300 mb-1.5">New Password</label>
+            <label className="block text-xs font-medium text-slate-300 mb-1.5">New Password</label>
             <input
               type="password"
               required
               minLength={passwordPolicy.minLength}
               value={resetPassword}
               onChange={(e) => setResetPassword(e.target.value)}
-              className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100"
+              className="w-full px-3.5 py-2 text-sm rounded-xl bg-[#080B14] border border-white/10 text-white focus:outline-none focus:border-[#8B5CF6]"
             />
           </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setResetUserId(null)}
-              className="px-4 py-2 text-xs text-zinc-300 rounded-lg border border-zinc-800"
+              className="px-4 py-2 text-xs text-slate-300 rounded-xl border border-white/10 hover:bg-white/5"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600"
+              className="px-4 py-2 text-xs font-medium text-white rounded-xl btn-purple-gradient"
             >
               Update Password
             </button>

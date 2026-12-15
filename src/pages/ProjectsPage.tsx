@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   FolderPlus,
   Grid,
@@ -18,6 +19,7 @@ interface ProjectsPageProps {
   onNavigateToGitHub?: () => void;
   onNavigateToDatabase?: () => void;
   onNavigateToDeployments?: () => void;
+  onDuplicateProject?: (projectId: string) => void;
 }
 
 const STATUS_FILTERS: ('All' | ProjectStatus)[] = ['All', 'Ready', 'Deployed', 'Building', 'Draft'];
@@ -29,6 +31,7 @@ export function ProjectsPage({
   onNavigateToGitHub,
   onNavigateToDatabase,
   onNavigateToDeployments,
+  onDuplicateProject,
 }: ProjectsPageProps) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'All' | ProjectStatus>('All');
@@ -56,10 +59,10 @@ export function ProjectsPage({
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
             My Projects
           </h1>
-          <p className="text-sm text-[#A1A1AA] mt-1">
+          <p className="text-sm text-slate-400 mt-1">
             All AI-synthesized workspaces, linked Git repositories, and preview deployments.
           </p>
         </div>
@@ -67,45 +70,44 @@ export function ProjectsPage({
         <button
           type="button"
           onClick={onCreateProject}
-          className="btn-red-gradient inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-xl whitespace-nowrap shrink-0 active:scale-95"
+          className="btn-purple-gradient inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-xl whitespace-nowrap shrink-0"
         >
           <FolderPlus className="w-4 h-4" aria-hidden="true" />
           <span>New Project</span>
         </button>
       </div>
 
-      {/* Quick Metrics Bar with Crimson Borders */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.15)] text-xs shadow-md shadow-black/30">
+      {/* Quick Metrics Bar */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-2xl bg-[#101525]/85 backdrop-blur-xl border border-white/[0.08] text-xs shadow-lg">
         <div className="p-2.5">
-          <div className="text-[#A1A1AA] text-[11px]">Total Workspaces</div>
+          <div className="text-slate-400 text-[11px]">Total Workspaces</div>
           <div className="font-display text-lg font-bold text-white tabular-nums">
             {projects.length}
           </div>
         </div>
-        <div className="p-2.5 border-l border-[rgba(255,50,50,0.15)]">
-          <div className="text-[#A1A1AA] text-[11px]">Ready / Deployed</div>
+        <div className="p-2.5 border-l border-white/[0.08]">
+          <div className="text-slate-400 text-[11px]">Ready / Deployed</div>
           <div className="font-display text-lg font-bold text-emerald-400 tabular-nums">
             {deployedCount}
           </div>
         </div>
-        <div className="p-2.5 border-l border-[rgba(255,50,50,0.15)]">
-          <div className="text-[#A1A1AA] text-[11px]">Tracked Source Files</div>
+        <div className="p-2.5 border-l border-white/[0.08]">
+          <div className="text-slate-400 text-[11px]">Tracked Source Files</div>
           <div className="font-display text-lg font-bold text-white tabular-nums">
             {totalFiles}
           </div>
         </div>
-        <div className="p-2.5 border-l border-[rgba(255,50,50,0.15)]">
-          <div className="text-[#A1A1AA] text-[11px]">Connected Repos</div>
-          <div className="font-display text-lg font-bold text-[#FF4D4D] tabular-nums">
+        <div className="p-2.5 border-l border-white/[0.08]">
+          <div className="text-slate-400 text-[11px]">Connected Repos</div>
+          <div className="font-display text-lg font-bold text-[#38BDF8] tabular-nums">
             {projects.filter((p) => p.repoName).length}
           </div>
         </div>
       </div>
 
-      {/* Controls: Status filter pills, Search, and View Mode Toggle */}
+      {/* Controls */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        {/* Status segmented buttons */}
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-[#101010] border border-[rgba(255,50,50,0.15)] overflow-x-auto">
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-[#101525]/85 border border-white/[0.08] overflow-x-auto">
           {STATUS_FILTERS.map((status) => (
             <button
               key={status}
@@ -113,8 +115,8 @@ export function ProjectsPage({
               onClick={() => setStatusFilter(status)}
               className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${
                 statusFilter === status
-                  ? 'bg-[rgba(255,32,32,0.2)] border border-[rgba(255,50,50,0.4)] text-white shadow-sm'
-                  : 'text-[#A1A1AA] hover:text-white'
+                  ? 'bg-[#8B5CF6]/25 border border-[#8B5CF6]/45 text-white'
+                  : 'text-slate-400 hover:text-white'
               }`}
             >
               {status}
@@ -123,10 +125,9 @@ export function ProjectsPage({
         </div>
 
         <div className="flex items-center gap-3">
-          {/* Search box */}
           <div className="relative w-full sm:w-64">
             <Search
-              className="w-4 h-4 text-[#A1A1AA] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
               aria-hidden="true"
             />
             <input
@@ -135,12 +136,11 @@ export function ProjectsPage({
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter by name or repo..."
               aria-label="Filter projects"
-              className="w-full pl-9 pr-3.5 py-1.5 text-xs rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.2)] text-white placeholder:text-[#A1A1AA]/60 focus:outline-none focus:border-[#FF2020] transition-colors"
+              className="w-full pl-9 pr-3.5 py-1.5 text-xs rounded-xl bg-[#101525] border border-white/[0.1] text-white placeholder:text-slate-500 focus:outline-none focus:border-[#8B5CF6] transition-colors"
             />
           </div>
 
-          {/* Grid vs Table toggle */}
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-[#101010] border border-[rgba(255,50,50,0.15)] shrink-0">
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-[#101525] border border-white/[0.08] shrink-0">
             <button
               type="button"
               onClick={() => setViewMode('grid')}
@@ -148,8 +148,8 @@ export function ProjectsPage({
               title="Grid view"
               className={`p-1.5 rounded-lg transition-colors ${
                 viewMode === 'grid'
-                  ? 'bg-[rgba(255,32,32,0.2)] text-white border border-[rgba(255,50,50,0.3)]'
-                  : 'text-[#A1A1AA] hover:text-white'
+                  ? 'bg-[#8B5CF6]/25 text-white border border-[#8B5CF6]/40'
+                  : 'text-slate-400 hover:text-white'
               }`}
             >
               <Grid className="w-4 h-4" />
@@ -161,8 +161,8 @@ export function ProjectsPage({
               title="Table view"
               className={`p-1.5 rounded-lg transition-colors ${
                 viewMode === 'table'
-                  ? 'bg-[rgba(255,32,32,0.2)] text-white border border-[rgba(255,50,50,0.3)]'
-                  : 'text-[#A1A1AA] hover:text-white'
+                  ? 'bg-[#8B5CF6]/25 text-white border border-[#8B5CF6]/40'
+                  : 'text-slate-400 hover:text-white'
               }`}
             >
               <List className="w-4 h-4" />
@@ -171,14 +171,14 @@ export function ProjectsPage({
         </div>
       </div>
 
-      {/* Content Rendering: Grid vs Table */}
+      {/* Content */}
       {filtered.length === 0 ? (
-        <div className="p-14 rounded-2xl bg-[#171313] border border-[rgba(255,50,50,0.15)] text-center space-y-3 shadow-xl">
-          <div className="w-10 h-10 rounded-xl bg-[rgba(255,32,32,0.1)] border border-[rgba(255,50,50,0.25)] flex items-center justify-center mx-auto text-[#FF2020]">
+        <div className="card-glass-purple p-14 rounded-2xl text-center space-y-3">
+          <div className="w-10 h-10 rounded-xl bg-[#8B5CF6]/15 border border-[#8B5CF6]/35 flex items-center justify-center mx-auto text-[#38BDF8]">
             <Sparkles className="w-5 h-5" />
           </div>
           <p className="text-sm font-semibold text-white">No projects match this filter</p>
-          <p className="text-xs text-[#A1A1AA] max-w-sm mx-auto">
+          <p className="text-xs text-slate-400 max-w-sm mx-auto">
             Adjust your filter criteria or scaffold a brand new workspace.
           </p>
           <button
@@ -187,29 +187,36 @@ export function ProjectsPage({
               setSearch('');
               setStatusFilter('All');
             }}
-            className="px-4 py-2 text-xs font-semibold text-white rounded-lg border border-[rgba(255,50,50,0.3)] bg-[#101010] hover:bg-[rgba(255,32,32,0.15)] transition-colors"
+            className="px-4 py-2 text-xs font-semibold text-white rounded-xl border border-[#8B5CF6]/35 bg-[#080B14] hover:bg-[#8B5CF6]/20 transition-colors"
           >
             Reset Filters
           </button>
         </div>
       ) : viewMode === 'grid' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filtered.map((project) => (
-            <ProjectCard
+          {filtered.map((project, idx) => (
+            <motion.div
               key={project.id}
-              project={project}
-              onOpenProject={onOpenProject}
-              onNavigateToGitHub={onNavigateToGitHub}
-              onNavigateToDatabase={onNavigateToDatabase}
-              onNavigateToDeployments={onNavigateToDeployments}
-            />
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.25, delay: idx * 0.04 }}
+            >
+              <ProjectCard
+                project={project}
+                onOpenProject={onOpenProject}
+                onNavigateToGitHub={onNavigateToGitHub}
+                onNavigateToDatabase={onNavigateToDatabase}
+                onNavigateToDeployments={onNavigateToDeployments}
+                onDuplicateProject={onDuplicateProject}
+              />
+            </motion.div>
           ))}
         </div>
       ) : (
-        <div className="rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.15)] overflow-hidden shadow-xl shadow-black/30">
+        <div className="rounded-2xl bg-[#101525]/85 backdrop-blur-xl border border-white/[0.08] overflow-hidden shadow-xl">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[rgba(255,50,50,0.15)] text-[11px] font-semibold text-[#A1A1AA] bg-[#101010]">
+              <thead className="border-b border-white/[0.08] text-[11px] font-semibold text-slate-400 bg-[#080B14]/75">
                 <tr>
                   <th className="px-5 py-3.5">Project Name</th>
                   <th className="px-5 py-3.5">Framework</th>
@@ -220,42 +227,42 @@ export function ProjectsPage({
                   <th className="px-5 py-3.5 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[rgba(255,50,50,0.1)]">
+              <tbody className="divide-y divide-white/[0.06]">
                 {filtered.map((project) => (
-                  <tr key={project.id} className="hover:bg-[rgba(255,32,32,0.06)] transition-colors">
+                  <tr key={project.id} className="hover:bg-white/[0.03] transition-colors">
                     <td className="px-5 py-4">
                       <div
                         onClick={() => onOpenProject(project.id)}
-                        className="font-semibold text-white hover:text-[#FF4D4D] transition-colors cursor-pointer"
+                        className="font-semibold text-white hover:text-[#38BDF8] transition-colors cursor-pointer"
                       >
                         {project.name}
                       </div>
-                      <div className="text-[11px] text-[#A1A1AA] truncate max-w-xs mt-0.5">
+                      <div className="text-[11px] text-slate-400 truncate max-w-xs mt-0.5">
                         {project.description}
                       </div>
                     </td>
-                    <td className="px-5 py-4 text-zinc-300 whitespace-nowrap">
-                      <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[#101010] border border-[rgba(255,50,50,0.2)]">
+                    <td className="px-5 py-4 text-slate-300 whitespace-nowrap">
+                      <span className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-[#080B14] border border-white/[0.08]">
                         {project.framework}
                       </span>
                     </td>
-                    <td className="px-5 py-4 font-mono text-[11px] text-[#A1A1AA] whitespace-nowrap">
+                    <td className="px-5 py-4 font-mono text-[11px] text-slate-400 whitespace-nowrap">
                       {project.repoName || 'Not linked'}
                     </td>
                     <td className="px-5 py-4 whitespace-nowrap">
                       <StatusBadge status={project.status} />
                     </td>
-                    <td className="px-5 py-4 text-right font-mono text-zinc-300 tabular-nums">
+                    <td className="px-5 py-4 text-right font-mono text-slate-300 tabular-nums">
                       {project.files.length}
                     </td>
-                    <td className="px-5 py-4 text-right text-[#A1A1AA] whitespace-nowrap">
+                    <td className="px-5 py-4 text-right text-slate-400 whitespace-nowrap">
                       {project.updatedAt}
                     </td>
                     <td className="px-5 py-4 text-right">
                       <button
                         type="button"
                         onClick={() => onOpenProject(project.id)}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#FF4D4D] hover:text-[#FF2020] transition-colors whitespace-nowrap"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#8B5CF6] hover:text-[#38BDF8] transition-colors whitespace-nowrap"
                       >
                         <span>Open</span>
                         <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { motion } from 'motion/react';
 import {
   AlertTriangle,
   ArrowDownToLine,
@@ -559,14 +560,19 @@ export function GitHubPage({
           : 'Linked · Initial Sync Recommended';
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.25 }}
+      className="max-w-6xl mx-auto space-y-6"
+    >
       {/* Header & Connected Account */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50">
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-white">
             GitHub Integration
           </h1>
-          <p className="text-sm text-zinc-400 mt-1">
+          <p className="text-sm text-slate-400 mt-1">
             Connect your GitHub account, manage repositories and branches, browse code, and sync
             ProjectForge projects.
           </p>
@@ -574,7 +580,7 @@ export function GitHubPage({
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           {authStatus.connected && authStatus.user ? (
-            <div className="inline-flex items-center gap-3 px-3 py-1.5 rounded-lg bg-[#111114] border border-zinc-800">
+            <div className="inline-flex items-center gap-3 px-3 py-1.5 rounded-xl bg-[#101525] border border-white/10">
               {authStatus.user.avatarUrl && (
                 <img
                   src={authStatus.user.avatarUrl}
@@ -583,13 +589,13 @@ export function GitHubPage({
                 />
               )}
               <div className="text-xs">
-                <div className="font-medium text-zinc-100">@{authStatus.user.login}</div>
+                <div className="font-medium text-slate-100">@{authStatus.user.login}</div>
                 <div className="text-[11px] text-emerald-400">Connected</div>
               </div>
               <button
                 type="button"
                 onClick={handleDisconnect}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] text-zinc-300 hover:text-zinc-100 rounded border border-zinc-800 hover:bg-zinc-900"
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] text-slate-300 hover:text-white rounded-lg border border-white/10 hover:bg-white/5 transition-colors"
               >
                 <LogOut className="w-3 h-3" aria-hidden="true" />
                 <span>Disconnect</span>
@@ -599,7 +605,7 @@ export function GitHubPage({
             <button
               type="button"
               onClick={() => setConnectModalOpen(true)}
-              className="btn-red-gradient inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg text-white transition-all whitespace-nowrap shadow-[0_0_20px_rgba(255,32,32,0.35)]"
+              className="btn-purple-gradient inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-xl text-white transition-all whitespace-nowrap"
             >
               <Github className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Connect GitHub Account</span>
@@ -610,14 +616,14 @@ export function GitHubPage({
 
       {/* Unconfigured / Disconnected Banner */}
       {!authStatus.connected && (
-        <div className="p-5 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.2)] flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="p-5 rounded-2xl card-glass-purple flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
             <h2 className="font-display text-sm font-semibold text-white">
               {authStatus.configured
                 ? 'GitHub OAuth Ready · Account Not Connected'
                 : 'GitHub OAuth: Not Configured'}
             </h2>
-            <p className="text-xs text-zinc-400 max-w-2xl leading-relaxed">
+            <p className="text-xs text-slate-400 max-w-2xl leading-relaxed">
               {authStatus.configured
                 ? 'Authorize your GitHub account via OAuth to list your repositories, create branches, pull files, and push commits.'
                 : 'Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Settings > Secrets, then authorize your GitHub account. Sample repository blueprints are shown below in the meantime.'}
@@ -626,7 +632,7 @@ export function GitHubPage({
           <button
             type="button"
             onClick={() => setConnectModalOpen(true)}
-            className="px-4 py-2 text-xs font-medium text-red-200 bg-red-500/20 border border-red-500/40 rounded-lg hover:bg-red-500/30 whitespace-nowrap shrink-0 transition-colors shadow-sm"
+            className="px-4 py-2 text-xs font-medium text-[#38BDF8] bg-[#38BDF8]/10 border border-[#38BDF8]/30 rounded-xl hover:bg-[#38BDF8]/20 whitespace-nowrap shrink-0 transition-colors shadow-sm"
           >
             {authStatus.configured ? 'Connect GitHub' : 'OAuth Setup Instructions'}
           </button>
@@ -634,14 +640,14 @@ export function GitHubPage({
       )}
 
       {bannerError && (
-        <div className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-center gap-2">
+        <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" aria-hidden="true" />
           <span>{bannerError}</span>
         </div>
       )}
 
       {bannerSuccess && (
-        <div className="p-3.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-200">
+        <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-200">
           {bannerSuccess}
         </div>
       )}
@@ -649,9 +655,9 @@ export function GitHubPage({
       {/* Main Repository Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Repository List + Create/Import */}
-        <div className="lg:col-span-4 rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden self-start">
-          <div className="px-4 py-3 border-b border-zinc-800/80 flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-zinc-300">
+        <div className="lg:col-span-4 rounded-2xl card-glass-purple overflow-hidden self-start">
+          <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-200">
               {authStatus.connected ? `Your Repositories (${displayedRepos.length})` : 'Repository Blueprints'}
             </span>
             <div className="flex items-center gap-1">
@@ -661,7 +667,7 @@ export function GitHubPage({
                   onClick={loadRepositories}
                   disabled={loadingRepos}
                   aria-label="Refresh repositories"
-                  className="p-1 text-zinc-400 hover:text-zinc-100 rounded"
+                  className="p-1 text-slate-400 hover:text-white rounded"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loadingRepos ? 'animate-spin' : ''}`} />
                 </button>
@@ -669,14 +675,14 @@ export function GitHubPage({
               <button
                 type="button"
                 onClick={() => (authStatus.connected ? setImportRepoOpen(true) : setConnectModalOpen(true))}
-                className="px-2 py-1 text-[11px] text-zinc-300 bg-[#09090B] border border-zinc-800 hover:border-zinc-700 rounded"
+                className="px-2.5 py-1 text-[11px] text-slate-300 bg-[#080B14] border border-white/10 hover:border-[#8B5CF6]/40 rounded-lg transition-colors"
               >
                 Import
               </button>
               <button
                 type="button"
                 onClick={() => (authStatus.connected ? setCreateRepoOpen(true) : setConnectModalOpen(true))}
-                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-white rounded bg-violet-600 hover:bg-violet-500"
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-white rounded-lg bg-[#8B5CF6] hover:bg-[#7C3AED] transition-colors"
               >
                 <Plus className="w-3 h-3" aria-hidden="true" />
                 <span>New</span>
@@ -684,7 +690,7 @@ export function GitHubPage({
             </div>
           </div>
 
-          <div className="divide-y divide-zinc-800/70 max-h-[540px] overflow-y-auto">
+          <div className="divide-y divide-white/[0.06] max-h-[540px] overflow-y-auto">
             {displayedRepos.map((repo) => {
               const isLinked = projects.some((p) => p.githubLink?.fullName === repo.fullName);
               return (
@@ -693,14 +699,16 @@ export function GitHubPage({
                   type="button"
                   onClick={() => setSelectedRepoId(repo.id)}
                   className={`w-full text-left p-4 transition-colors ${
-                    selectedRepo?.id === repo.id ? 'bg-zinc-800/70' : 'hover:bg-zinc-900/50'
+                    selectedRepo?.id === repo.id
+                      ? 'bg-gradient-to-r from-[#8B5CF6]/15 to-transparent border-l-2 border-[#8B5CF6]'
+                      : 'hover:bg-white/[0.03]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-medium text-zinc-100 truncate">
+                    <span className="font-mono text-xs font-medium text-white truncate">
                       {repo.fullName}
                     </span>
-                    <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400 shrink-0">
+                    <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 shrink-0">
                       {repo.visibility === 'Private' ? (
                         <Lock className="w-3 h-3 text-amber-400" aria-hidden="true" />
                       ) : (
@@ -709,14 +717,14 @@ export function GitHubPage({
                       <span>{repo.visibility}</span>
                     </span>
                   </div>
-                  <div className="text-[11px] text-zinc-500 mt-1.5 flex flex-wrap items-center gap-2">
+                  <div className="text-[11px] text-slate-500 mt-1.5 flex flex-wrap items-center gap-2">
                     <span>{repo.language}</span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono">{repo.defaultBranch}</span>
                     {isLinked && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span className="text-violet-300">Linked</span>
+                        <span className="text-[#38BDF8]">Linked</span>
                       </>
                     )}
                   </div>
@@ -730,12 +738,12 @@ export function GitHubPage({
         {selectedRepo && (
           <div className="lg:col-span-8 space-y-5 min-w-0">
             {/* Repo Summary Header + Branch Selector */}
-            <div className="p-5 rounded-xl bg-[#111114] border border-zinc-800/80 space-y-4">
+            <div className="p-5 rounded-2xl card-glass-purple space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <FolderGit2 className="w-4 h-4 text-violet-400 shrink-0" aria-hidden="true" />
-                    <h2 className="font-mono text-sm font-semibold text-zinc-100 truncate">
+                    <FolderGit2 className="w-4 h-4 text-[#8B5CF6] shrink-0" aria-hidden="true" />
+                    <h2 className="font-mono text-sm font-semibold text-white truncate">
                       {selectedRepo.fullName}
                     </h2>
                     {selectedRepo.htmlUrl && (
@@ -744,28 +752,28 @@ export function GitHubPage({
                         target="_blank"
                         rel="noreferrer"
                         aria-label="Open on GitHub"
-                        className="text-zinc-500 hover:text-zinc-200"
+                        className="text-slate-400 hover:text-[#38BDF8]"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                       </a>
                     )}
                   </div>
                   {selectedRepo.description && (
-                    <p className="text-xs text-zinc-400 mt-1">{selectedRepo.description}</p>
+                    <p className="text-xs text-slate-400 mt-1">{selectedRepo.description}</p>
                   )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#09090B] border border-zinc-800">
-                    <GitBranch className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#080B14] border border-white/10">
+                    <GitBranch className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
                     <select
                       aria-label="Select branch"
                       value={activeBranch}
                       onChange={(e) => void loadRepoDetails(selectedRepo, e.target.value)}
-                      className="bg-transparent text-xs font-mono text-zinc-100 focus:outline-none"
+                      className="bg-transparent text-xs font-mono text-slate-100 focus:outline-none"
                     >
                       {(branches.length > 0 ? branches : selectedRepo.branches).map((b) => (
-                        <option key={b.name} value={b.name} className="bg-[#111114]">
+                        <option key={b.name} value={b.name} className="bg-[#101525]">
                           {b.name} {b.name === selectedRepo.defaultBranch ? '(default)' : ''}
                         </option>
                       ))}
@@ -776,7 +784,7 @@ export function GitHubPage({
                     type="button"
                     disabled={isSyncing}
                     onClick={() => void handleOpenSyncReview('pull')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-200 bg-[#09090B] border border-zinc-800 hover:border-zinc-700 rounded-lg"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-[#080B14] border border-white/10 hover:border-[#8B5CF6]/45 rounded-xl transition-colors"
                   >
                     <ArrowDownToLine className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Pull</span>
@@ -785,7 +793,7 @@ export function GitHubPage({
                     type="button"
                     disabled={isSyncing}
                     onClick={() => void handleOpenSyncReview('push')}
-                    className="btn-red-gradient inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white rounded-lg shadow-sm"
+                    className="btn-purple-gradient inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white rounded-xl shadow-sm"
                   >
                     <ArrowUpFromLine className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Commit &amp; Push</span>
@@ -794,7 +802,7 @@ export function GitHubPage({
               </div>
 
               {/* Sub-tabs */}
-              <div className="flex items-center gap-1 p-1 rounded-lg bg-[#080808] border border-[rgba(255,50,50,0.18)] overflow-x-auto">
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-[#080B14]/85 border border-white/10 overflow-x-auto">
                 {(
                   [
                     { id: 'sync', label: 'Project Sync & Changes' },
@@ -802,82 +810,90 @@ export function GitHubPage({
                     { id: 'files', label: 'Repository Files' },
                     { id: 'commits', label: 'Commit History' },
                   ] as const
-                ).map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setActiveTab(t.id)}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap transition-colors ${
-                      activeTab === t.id
-                        ? 'bg-red-500/20 text-red-100 border border-red-500/40 shadow-sm'
-                        : 'text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
+                ).map((t) => {
+                  const active = activeTab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setActiveTab(t.id)}
+                      className={`relative px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${
+                        active ? 'text-white' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="githubPageTabPill"
+                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          className="absolute inset-0 rounded-lg bg-gradient-to-r from-[#8B5CF6]/25 to-[#38BDF8]/15 border border-[#8B5CF6]/40"
+                        />
+                      )}
+                      <span className="relative z-10">{t.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
             {loadingDetail && (
-              <div className="p-4 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.18)] text-xs text-zinc-400 flex items-center gap-2">
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-red-400" aria-hidden="true" />
+              <div className="p-4 rounded-2xl card-glass-purple text-xs text-slate-400 flex items-center gap-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8B5CF6]" aria-hidden="true" />
                 <span>Loading repository metadata from GitHub...</span>
               </div>
             )}
 
             {/* TAB 1: PROJECT SYNCHRONIZATION */}
             {activeTab === 'sync' && (
-              <div className="p-5 rounded-xl bg-[#171313] border border-[rgba(255,50,50,0.18)] space-y-5">
+              <div className="p-5 rounded-2xl card-glass-purple space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h3 className="text-sm font-medium text-zinc-100">
+                    <h3 className="text-sm font-medium text-white">
                       ProjectForge Synchronization
                     </h3>
-                    <p className="text-xs text-zinc-400 mt-0.5">
+                    <p className="text-xs text-slate-400 mt-0.5">
                       Link a ProjectForge project to sync files, inspect diffs, resolve conflicts,
                       and push commits.
                     </p>
                   </div>
-                  <span className="text-xs font-mono text-red-400">{syncStatusLabel}</span>
+                  <span className="text-xs font-mono text-[#38BDF8]">{syncStatusLabel}</span>
                 </div>
 
                 {linkedProject ? (
-                  <div className="p-4 rounded-lg bg-[#09090B] border border-zinc-800 space-y-3">
+                  <div className="p-4 rounded-xl bg-[#080B14]/85 border border-white/10 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div>
-                        <span className="text-zinc-400">Linked Project: </span>
-                        <span className="font-medium text-zinc-100">{linkedProject.name}</span>
-                        <span className="text-zinc-500 ml-2 font-mono">
+                        <span className="text-slate-400">Linked Project: </span>
+                        <span className="font-medium text-white">{linkedProject.name}</span>
+                        <span className="text-slate-500 ml-2 font-mono">
                           ({linkedProject.files.length} files)
                         </span>
                       </div>
                       <button
                         type="button"
                         onClick={() => onLinkProjectToRepo(linkedProject.id, undefined)}
-                        className="text-zinc-400 hover:text-rose-400 text-[11px]"
+                        className="text-slate-400 hover:text-rose-400 text-[11px]"
                       >
                         Unlink Repository
                       </button>
                     </div>
 
                     <div className="space-y-1.5">
-                      <div className="text-[11px] font-medium text-zinc-400">
+                      <div className="text-[11px] font-medium text-slate-400">
                         Modified / Tracked Local Files
                       </div>
-                      <div className="max-h-44 overflow-y-auto divide-y divide-zinc-800/70 rounded border border-zinc-800/80">
+                      <div className="max-h-44 overflow-y-auto divide-y divide-white/[0.06] rounded-lg border border-white/10">
                         {linkedProject.files.map((file) => (
                           <div
                             key={file.id}
                             className="px-3 py-2 flex items-center justify-between text-xs"
                           >
-                            <span className="font-mono text-zinc-200 flex items-center gap-1.5">
-                              <FileCode className="w-3.5 h-3.5 text-blue-400" aria-hidden="true" />
+                            <span className="font-mono text-slate-200 flex items-center gap-1.5">
+                              <FileCode className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
                               {file.path}
                             </span>
                             <span
                               className={`text-[11px] ${
-                                file.modified ? 'text-amber-300' : 'text-zinc-500'
+                                file.modified ? 'text-amber-300' : 'text-slate-500'
                               }`}
                             >
                               {file.modified ? 'Modified' : 'Tracked'}
@@ -888,14 +904,14 @@ export function GitHubPage({
                     </div>
                   </div>
                 ) : (
-                  <div className="p-4 rounded-lg bg-[#09090B] border border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="p-4 rounded-xl bg-[#080B14]/85 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5 flex-1">
-                      <Link2 className="w-4 h-4 text-zinc-400 shrink-0" aria-hidden="true" />
+                      <Link2 className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
                       <select
                         aria-label="Select ProjectForge project to link"
                         value={linkProjectId}
                         onChange={(e) => setLinkProjectId(e.target.value)}
-                        className="flex-1 bg-[#111114] border border-zinc-800 rounded-lg px-3 py-1.5 text-xs text-zinc-100"
+                        className="flex-1 bg-[#101525] border border-white/10 rounded-lg px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-[#8B5CF6]"
                       >
                         {projects.map((p) => (
                           <option key={p.id} value={p.id}>
@@ -907,7 +923,7 @@ export function GitHubPage({
                     <button
                       type="button"
                       onClick={handleLinkProject}
-                      className="px-3.5 py-1.5 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 shrink-0"
+                      className="btn-purple-gradient px-3.5 py-1.5 text-xs font-medium text-white rounded-lg shrink-0"
                     >
                       Link Project to Repo
                     </button>
@@ -919,20 +935,20 @@ export function GitHubPage({
             {/* TAB 2: BRANCHES & COMPARE */}
             {activeTab === 'branches' && (
               <div className="space-y-5">
-                <div className="p-5 rounded-xl bg-[#111114] border border-zinc-800/80 space-y-4">
+                <div className="p-5 rounded-2xl card-glass-purple space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h3 className="text-sm font-medium text-zinc-100">Branch Management</h3>
+                    <h3 className="text-sm font-medium text-white">Branch Management</h3>
                     <form onSubmit={handleCreateBranch} className="flex items-center gap-2">
                       <input
                         type="text"
                         value={newBranchName}
                         onChange={(e) => setNewBranchName(e.target.value)}
                         placeholder="feat/profile-page"
-                        className="px-3 py-1.5 text-xs font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100"
+                        className="px-3 py-1.5 text-xs font-mono rounded-lg bg-[#080B14] border border-white/10 text-slate-100 focus:outline-none focus:border-[#8B5CF6]"
                       />
                       <button
                         type="submit"
-                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white rounded-lg bg-violet-600 hover:bg-violet-500"
+                        className="btn-purple-gradient inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white rounded-lg"
                       >
                         <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Create from {activeBranch}</span>
@@ -940,7 +956,7 @@ export function GitHubPage({
                     </form>
                   </div>
 
-                  <div className="divide-y divide-zinc-800/70 rounded-lg bg-[#09090B] border border-zinc-800">
+                  <div className="divide-y divide-white/[0.06] rounded-xl bg-[#080B14]/85 border border-white/10">
                     {(branches.length > 0 ? branches : selectedRepo.branches).map((b) => {
                       const isDef = b.name === selectedRepo.defaultBranch;
                       return (
@@ -949,14 +965,14 @@ export function GitHubPage({
                           className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
                         >
                           <div className="flex items-center gap-2 font-mono">
-                            <GitBranch className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
+                            <GitBranch className="w-3.5 h-3.5 text-[#8B5CF6]" aria-hidden="true" />
                             <button
                               type="button"
                               onClick={() => void loadRepoDetails(selectedRepo, b.name)}
                               className={
                                 activeBranch === b.name
-                                  ? 'text-violet-300 font-semibold'
-                                  : 'text-zinc-200 hover:text-white'
+                                  ? 'text-[#38BDF8] font-semibold'
+                                  : 'text-slate-200 hover:text-white'
                               }
                             >
                               {b.name}
@@ -973,7 +989,7 @@ export function GitHubPage({
                               <button
                                 type="button"
                                 onClick={() => void handleSetDefaultBranch(b.name)}
-                                className="px-2 py-1 text-[11px] text-zinc-300 rounded border border-zinc-800 hover:bg-zinc-900"
+                                className="px-2 py-1 text-[11px] text-slate-300 rounded border border-white/10 hover:bg-white/5"
                               >
                                 Set Default
                               </button>
@@ -991,7 +1007,7 @@ export function GitHubPage({
                                   <button
                                     type="button"
                                     onClick={() => setConfirmDeleteBranch(null)}
-                                    className="text-[11px] text-zinc-400 px-1"
+                                    className="text-[11px] text-slate-400 px-1"
                                   >
                                     Cancel
                                   </button>
@@ -1001,7 +1017,7 @@ export function GitHubPage({
                                   type="button"
                                   onClick={() => setConfirmDeleteBranch(b.name)}
                                   aria-label={`Delete branch ${b.name}`}
-                                  className="p-1 text-zinc-500 hover:text-rose-400"
+                                  className="p-1 text-slate-500 hover:text-rose-400"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -1015,17 +1031,17 @@ export function GitHubPage({
                 </div>
 
                 {/* Compare Branches */}
-                <div className="p-5 rounded-xl bg-[#111114] border border-zinc-800/80 space-y-4">
+                <div className="p-5 rounded-2xl card-glass-purple space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 text-sm font-medium text-zinc-100">
-                      <GitCompare className="w-4 h-4 text-blue-400" aria-hidden="true" />
+                    <div className="flex items-center gap-2 text-sm font-medium text-white">
+                      <GitCompare className="w-4 h-4 text-[#38BDF8]" aria-hidden="true" />
                       <span>Compare Changes</span>
                     </div>
                     <div className="flex items-center gap-2 text-xs">
                       <select
                         value={compareBaseBranch}
                         onChange={(e) => setCompareBaseBranch(e.target.value)}
-                        className="px-2.5 py-1.5 rounded bg-[#09090B] border border-zinc-800 font-mono text-zinc-200"
+                        className="px-2.5 py-1.5 rounded-lg bg-[#080B14] border border-white/10 font-mono text-slate-200"
                       >
                         {(branches.length > 0 ? branches : selectedRepo.branches).map((b) => (
                           <option key={b.name} value={b.name}>
@@ -1033,15 +1049,15 @@ export function GitHubPage({
                           </option>
                         ))}
                       </select>
-                      <span className="text-zinc-500">...</span>
-                      <span className="px-2.5 py-1.5 rounded bg-[#09090B] border border-zinc-800 font-mono text-violet-300">
+                      <span className="text-slate-500">...</span>
+                      <span className="px-2.5 py-1.5 rounded-lg bg-[#080B14] border border-white/10 font-mono text-[#8B5CF6]">
                         head: {activeBranch}
                       </span>
                       <button
                         type="button"
                         disabled={!authStatus.connected}
                         onClick={handleCompareBranches}
-                        className="px-3 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-100 disabled:opacity-40"
+                        className="px-3 py-1.5 rounded-lg bg-[#8B5CF6]/20 border border-[#8B5CF6]/40 hover:bg-[#8B5CF6]/30 text-white disabled:opacity-40 transition-colors"
                       >
                         Compare
                       </button>
@@ -1050,25 +1066,25 @@ export function GitHubPage({
 
                   {compareResult && (
                     <div className="space-y-3 text-xs">
-                      <div className="text-zinc-400">
-                        Status: <span className="text-zinc-100 font-mono">{compareResult.status}</span> ·{' '}
+                      <div className="text-slate-400">
+                        Status: <span className="text-slate-100 font-mono">{compareResult.status}</span> ·{' '}
                         {compareResult.aheadBy} ahead, {compareResult.behindBy} behind ·{' '}
                         {compareResult.files.length} changed file(s)
                       </div>
                       {compareResult.files.map((f) => (
                         <div
                           key={f.filename}
-                          className="rounded-lg bg-[#09090B] border border-zinc-800 overflow-hidden"
+                          className="rounded-xl bg-[#080B14] border border-white/10 overflow-hidden"
                         >
-                          <div className="px-3 py-2 border-b border-zinc-800 flex items-center justify-between font-mono">
-                            <span className="text-zinc-200">{f.filename}</span>
+                          <div className="px-3 py-2 border-b border-white/10 flex items-center justify-between font-mono">
+                            <span className="text-slate-200">{f.filename}</span>
                             <span className="text-[11px]">
                               <span className="text-emerald-400">+{f.additions}</span>{' '}
                               <span className="text-rose-400">-{f.deletions}</span>
                             </span>
                           </div>
                           {f.patch && (
-                            <pre className="p-3 text-[11px] font-mono text-zinc-400 overflow-x-auto max-h-40">
+                            <pre className="p-3 text-[11px] font-mono text-slate-400 overflow-x-auto max-h-40">
                               <code>{f.patch}</code>
                             </pre>
                           )}
@@ -1083,30 +1099,30 @@ export function GitHubPage({
             {/* TAB 3: REPOSITORY FILE BROWSER */}
             {activeTab === 'files' && (
               <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-                <div className="md:col-span-5 rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden max-h-96 overflow-y-auto">
-                  <div className="px-4 py-2.5 border-b border-zinc-800 text-xs font-medium text-zinc-300">
+                <div className="md:col-span-5 rounded-2xl card-glass-purple overflow-hidden max-h-96 overflow-y-auto">
+                  <div className="px-4 py-2.5 border-b border-white/10 text-xs font-medium text-slate-300">
                     Files on {activeBranch} ({treeEntries.length})
                   </div>
                   {!authStatus.connected ? (
-                    <div className="p-4 text-xs text-zinc-500">
+                    <div className="p-4 text-xs text-slate-500">
                       Connect GitHub OAuth to browse live repository files.
                     </div>
                   ) : treeEntries.length === 0 ? (
-                    <div className="p-4 text-xs text-zinc-500">No files found on this branch.</div>
+                    <div className="p-4 text-xs text-slate-500">No files found on this branch.</div>
                   ) : (
-                    <div className="divide-y divide-zinc-800/60">
+                    <div className="divide-y divide-white/[0.06]">
                       {treeEntries.map((entry) => (
                         <button
                           key={entry.path}
                           type="button"
                           onClick={() => void handleOpenRemoteFile(entry.path)}
-                          className={`w-full text-left px-3.5 py-2 text-xs font-mono truncate flex items-center gap-2 ${
+                          className={`w-full text-left px-3.5 py-2 text-xs font-mono truncate flex items-center gap-2 transition-colors ${
                             selectedFile?.path === entry.path
-                              ? 'bg-zinc-800 text-zinc-100'
-                              : 'text-zinc-300 hover:bg-zinc-900/50'
+                              ? 'bg-[#8B5CF6]/20 text-white'
+                              : 'text-slate-300 hover:bg-white/[0.04]'
                           }`}
                         >
-                          <FileCode className="w-3.5 h-3.5 text-blue-400 shrink-0" aria-hidden="true" />
+                          <FileCode className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" aria-hidden="true" />
                           <span className="truncate">{entry.path}</span>
                         </button>
                       ))}
@@ -1114,11 +1130,11 @@ export function GitHubPage({
                   )}
                 </div>
 
-                <div className="md:col-span-7 rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden">
-                  <div className="px-4 py-2.5 border-b border-zinc-800 text-xs font-mono text-zinc-300">
+                <div className="md:col-span-7 rounded-2xl card-glass-purple overflow-hidden">
+                  <div className="px-4 py-2.5 border-b border-white/10 text-xs font-mono text-slate-300">
                     {selectedFile ? selectedFile.path : 'Select a file to inspect'}
                   </div>
-                  <pre className="p-4 text-xs font-mono text-zinc-300 bg-[#09090B] overflow-auto max-h-80">
+                  <pre className="p-4 text-xs font-mono text-slate-300 bg-[#080B14] overflow-auto max-h-80">
                     <code>
                       {selectedFile
                         ? selectedFile.content
@@ -1131,33 +1147,33 @@ export function GitHubPage({
 
             {/* TAB 4: COMMIT HISTORY */}
             {activeTab === 'commits' && (
-              <div className="rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden">
-                <div className="px-5 py-3.5 border-b border-zinc-800/80 text-xs font-medium text-zinc-300">
+              <div className="rounded-2xl card-glass-purple overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-white/10 text-xs font-medium text-slate-300">
                   Commit History ({activeBranch})
                 </div>
-                <div className="divide-y divide-zinc-800/70">
+                <div className="divide-y divide-white/[0.06]">
                   {(commits.length > 0 ? commits : selectedRepo.commits).map((commit) => (
                     <div
                       key={commit.sha}
-                      className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-white/[0.02] transition-colors"
                     >
                       <div className="flex items-start gap-2.5 min-w-0">
                         <GitCommitHorizontal
-                          className="w-4 h-4 text-violet-400 shrink-0 mt-0.5"
+                          className="w-4 h-4 text-[#8B5CF6] shrink-0 mt-0.5"
                           aria-hidden="true"
                         />
                         <div className="min-w-0">
-                          <p className="text-xs font-medium text-zinc-100 truncate">
+                          <p className="text-xs font-medium text-slate-100 truncate">
                             {commit.message}
                           </p>
-                          <p className="text-[11px] text-zinc-500 mt-0.5">
+                          <p className="text-[11px] text-slate-500 mt-0.5">
                             {commit.author} · {commit.branch}
                           </p>
                         </div>
                       </div>
                       <div className="flex items-center gap-3 text-xs shrink-0">
-                        <span className="font-mono text-zinc-400">{commit.sha}</span>
-                        <span className="text-zinc-500">{commit.timestamp}</span>
+                        <span className="font-mono text-slate-400">{commit.sha}</span>
+                        <span className="text-slate-500">{commit.timestamp}</span>
                       </div>
                     </div>
                   ))}
@@ -1177,42 +1193,42 @@ export function GitHubPage({
       >
         <form onSubmit={handleCreateRepo} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-zinc-300 mb-1.5">Repository Name</label>
+            <label className="block text-xs font-medium text-slate-300 mb-1.5">Repository Name</label>
             <input
               type="text"
               required
               value={newRepoName}
               onChange={(e) => setNewRepoName(e.target.value)}
               placeholder="my-projectforge-app"
-              className="w-full px-3.5 py-2 text-sm font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100"
+              className="w-full px-3.5 py-2 text-sm font-mono rounded-xl bg-[#080B14] border border-white/10 text-slate-100 focus:outline-none focus:border-[#8B5CF6]"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-zinc-300 mb-1.5">Description</label>
+            <label className="block text-xs font-medium text-slate-300 mb-1.5">Description</label>
             <input
               type="text"
               value={newRepoDesc}
               onChange={(e) => setNewRepoDesc(e.target.value)}
               placeholder="Full-stack web application built with ProjectForge AI"
-              className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100"
+              className="w-full px-3.5 py-2 text-sm rounded-xl bg-[#080B14] border border-white/10 text-slate-100 focus:outline-none focus:border-[#8B5CF6]"
             />
           </div>
           <div className="flex gap-3 text-xs">
-            <label className="flex-1 flex items-center gap-2 p-2.5 rounded-lg bg-[#09090B] border border-zinc-800 cursor-pointer">
+            <label className="flex-1 flex items-center gap-2 p-2.5 rounded-xl bg-[#080B14] border border-white/10 cursor-pointer">
               <input
                 type="radio"
                 checked={newRepoPrivate}
                 onChange={() => setNewRepoPrivate(true)}
-                className="accent-violet-500"
+                className="accent-[#8B5CF6]"
               />
               <span>Private</span>
             </label>
-            <label className="flex-1 flex items-center gap-2 p-2.5 rounded-lg bg-[#09090B] border border-zinc-800 cursor-pointer">
+            <label className="flex-1 flex items-center gap-2 p-2.5 rounded-xl bg-[#080B14] border border-white/10 cursor-pointer">
               <input
                 type="radio"
                 checked={!newRepoPrivate}
                 onChange={() => setNewRepoPrivate(false)}
-                className="accent-violet-500"
+                className="accent-[#8B5CF6]"
               />
               <span>Public</span>
             </label>
@@ -1221,13 +1237,13 @@ export function GitHubPage({
             <button
               type="button"
               onClick={() => setCreateRepoOpen(false)}
-              className="px-4 py-2 text-xs text-zinc-300 rounded-lg border border-zinc-800"
+              className="px-4 py-2 text-xs text-slate-300 rounded-xl border border-white/10 hover:bg-white/5"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600"
+              className="btn-purple-gradient px-4 py-2 text-xs font-medium text-white rounded-xl"
             >
               Create Repository
             </button>
@@ -1244,7 +1260,7 @@ export function GitHubPage({
       >
         <form onSubmit={handleImportRepo} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+            <label className="block text-xs font-medium text-slate-300 mb-1.5">
               Repository (owner/repo or URL)
             </label>
             <input
@@ -1253,20 +1269,20 @@ export function GitHubPage({
               value={importRepoName}
               onChange={(e) => setImportRepoName(e.target.value)}
               placeholder="owner/repository-name"
-              className="w-full px-3.5 py-2 text-sm font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100"
+              className="w-full px-3.5 py-2 text-sm font-mono rounded-xl bg-[#080B14] border border-white/10 text-slate-100 focus:outline-none focus:border-[#8B5CF6]"
             />
           </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setImportRepoOpen(false)}
-              className="px-4 py-2 text-xs text-zinc-300 rounded-lg border border-zinc-800"
+              className="px-4 py-2 text-xs text-slate-300 rounded-xl border border-white/10 hover:bg-white/5"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600"
+              className="btn-purple-gradient px-4 py-2 text-xs font-medium text-white rounded-xl"
             >
               Import Repository
             </button>
@@ -1301,6 +1317,6 @@ export function GitHubPage({
           onConfirmPull={handleConfirmPull}
         />
       )}
-    </div>
+    </motion.div>
   );
 }

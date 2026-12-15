@@ -32,14 +32,6 @@ interface CloudRuntimeBarProps {
   onToggleTerminal: () => void;
 }
 
-function mapCloudStatusLabel(status: CloudWorkspaceStatus): string {
-  if (status === 'starting') return 'Building';
-  if (status === 'installing') return 'Building';
-  if (status === 'running') return 'Live';
-  if (status === 'error') return 'Failed';
-  return 'Draft';
-}
-
 export function CloudRuntimeBar({
   providers,
   selectedProvider,
@@ -62,12 +54,12 @@ export function CloudRuntimeBar({
   const isRunning = status === 'running';
 
   return (
-    <div className="bg-[#0B0B0E] border-b border-zinc-800/80 shrink-0">
+    <div className="bg-[#080B14]/95 border-b border-white/[0.08] shrink-0">
       <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-3">
         {/* Left: Cloud Provider & Status */}
         <div className="flex flex-wrap items-center gap-3">
-          <div className="inline-flex items-center gap-2 text-xs text-zinc-300">
-            <Box className="w-3.5 h-3.5 text-violet-400 shrink-0" aria-hidden="true" />
+          <div className="inline-flex items-center gap-2 text-xs text-slate-200">
+            <Box className="w-3.5 h-3.5 text-[#8B5CF6] shrink-0" aria-hidden="true" />
             <span className="font-medium">Cloud Execution</span>
           </div>
 
@@ -76,7 +68,7 @@ export function CloudRuntimeBar({
             value={selectedProvider}
             disabled={isRunning || isBusy}
             onChange={(e) => onSelectProvider(e.target.value as CloudProviderId)}
-            className="bg-[#111114] border border-zinc-800 text-zinc-200 text-xs rounded-md px-2.5 py-1 focus:outline-none focus:border-violet-500 disabled:opacity-50"
+            className="bg-[#101525] border border-white/[0.1] text-slate-200 text-xs rounded-lg px-2.5 py-1 focus:outline-none focus:border-[#8B5CF6] disabled:opacity-50"
           >
             {providers.map((p) => (
               <option key={p.id} value={p.id}>
@@ -99,7 +91,7 @@ export function CloudRuntimeBar({
             }
           />
 
-          <span className="text-[11px] text-zinc-500 font-mono">
+          <span className="text-[11px] text-slate-400 font-mono">
             {status === 'starting'
               ? 'Provisioning isolated container...'
               : status === 'installing'
@@ -128,7 +120,7 @@ export function CloudRuntimeBar({
                   : `Optional: configure ${activeProvider?.envVarName ?? 'cloud provider key'} later to start cloud containers`
               }
               onClick={onStartWorkspace}
-              className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-white rounded-md bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 disabled:opacity-40 disabled:pointer-events-none transition-all whitespace-nowrap"
+              className="btn-purple-gradient inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-white rounded-lg disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap"
             >
               <Play className="w-3 h-3" aria-hidden="true" />
               <span>
@@ -145,9 +137,9 @@ export function CloudRuntimeBar({
                 type="button"
                 disabled={isBusy}
                 onClick={onInstallDeps}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-zinc-200 bg-[#111114] border border-zinc-800 hover:border-zinc-700 rounded-md transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-200 bg-[#101525] border border-white/[0.1] hover:border-[#38BDF8]/40 rounded-lg transition-colors whitespace-nowrap"
               >
-                <PackageCheck className="w-3.5 h-3.5 text-blue-400" aria-hidden="true" />
+                <PackageCheck className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
                 <span>npm install</span>
               </button>
 
@@ -155,7 +147,7 @@ export function CloudRuntimeBar({
                 type="button"
                 disabled={isBusy}
                 onClick={onStartDevServer}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-zinc-200 bg-[#111114] border border-zinc-800 hover:border-zinc-700 rounded-md transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-200 bg-[#101525] border border-white/[0.1] hover:border-emerald-500/40 rounded-lg transition-colors whitespace-nowrap"
               >
                 <Play className="w-3 h-3 text-emerald-400" aria-hidden="true" />
                 <span>Run Dev Server</span>
@@ -165,7 +157,7 @@ export function CloudRuntimeBar({
                 type="button"
                 disabled={isBusy}
                 onClick={onRestartWorkspace}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-zinc-300 bg-[#111114] border border-zinc-800 hover:border-zinc-700 rounded-md transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-300 bg-[#101525] border border-white/[0.1] hover:border-white/25 rounded-lg transition-colors whitespace-nowrap"
               >
                 <RotateCcw className="w-3 h-3" aria-hidden="true" />
                 <span>Restart</span>
@@ -174,7 +166,7 @@ export function CloudRuntimeBar({
               <button
                 type="button"
                 onClick={onStopWorkspace}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-rose-300 bg-rose-500/10 border border-rose-500/30 hover:bg-rose-500/20 rounded-md transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-rose-300 bg-rose-500/10 border border-rose-500/30 hover:bg-rose-500/20 rounded-lg transition-colors whitespace-nowrap"
               >
                 <Square className="w-3 h-3 fill-current" aria-hidden="true" />
                 <span>Stop</span>
@@ -185,13 +177,13 @@ export function CloudRuntimeBar({
           <button
             type="button"
             onClick={onToggleTerminal}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
               terminalOpen
-                ? 'text-violet-200 bg-violet-500/15 border-violet-500/40'
-                : 'text-zinc-300 bg-[#111114] border-zinc-800 hover:border-zinc-700'
+                ? 'text-white bg-[#8B5CF6]/20 border-[#8B5CF6]/45'
+                : 'text-slate-300 bg-[#101525] border-white/[0.1] hover:border-[#38BDF8]/40'
             }`}
           >
-            <TerminalSquare className="w-3.5 h-3.5" aria-hidden="true" />
+            <TerminalSquare className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
             <span>Terminal</span>
           </button>
         </div>
@@ -199,17 +191,17 @@ export function CloudRuntimeBar({
 
       {/* Clear Configuration Status / Error Banner */}
       {errorMessage ? (
-        <div className="px-4 py-1.5 border-t border-zinc-800/70 bg-[#111114] flex items-center gap-2 text-xs">
+        <div className="px-4 py-1.5 border-t border-white/[0.06] bg-[#101525]/80 flex items-center gap-2 text-xs">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-rose-400" aria-hidden="true" />
           <span className="text-rose-200">{errorMessage}</span>
         </div>
       ) : !isProviderConfigured ? (
-        <div className="px-4 py-1.5 border-t border-zinc-800/70 bg-[#0D0D10] flex items-center justify-between gap-2 text-[11px] text-zinc-400">
+        <div className="px-4 py-1.5 border-t border-white/[0.06] bg-[#101525]/50 flex items-center justify-between gap-2 text-[11px] text-slate-400">
           <span className="inline-flex items-center gap-1.5">
-            <Info className="w-3.5 h-3.5 shrink-0 text-blue-400" aria-hidden="true" />
+            <Info className="w-3.5 h-3.5 shrink-0 text-[#38BDF8]" aria-hidden="true" />
             <span>
               Cloud Execution is optional and not configured yet ({activeProvider?.name}:{' '}
-              <span className="font-mono text-zinc-300">{activeProvider?.envVarName}</span>).
+              <span className="font-mono text-slate-200">{activeProvider?.envVarName}</span>).
               AI Builder, Code Editor, and React Sandbox run independently.
             </span>
           </span>

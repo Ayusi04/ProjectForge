@@ -72,7 +72,7 @@ export function GitSyncReviewModal({
   const destructiveItems =
     mode === 'push'
       ? resolvedDiffs.filter((d) => d.status === 'deleted')
-      : resolvedDiffs.filter((d) => d.status === 'added'); // pulling would overwrite/drop local-only files if not kept
+      : resolvedDiffs.filter((d) => d.status === 'added');
 
   const activeItem =
     resolvedDiffs.find((d) => d.path === selectedPath) ?? resolvedDiffs[0];
@@ -104,7 +104,7 @@ export function GitSyncReviewModal({
       <form onSubmit={handleSubmit} className="space-y-4">
         {mode === 'push' && (
           <div>
-            <label htmlFor="sync-commit-msg" className="block text-xs font-medium text-zinc-300 mb-1.5">
+            <label htmlFor="sync-commit-msg" className="block text-xs font-medium text-slate-300 mb-1.5">
               Commit Message
             </label>
             <input
@@ -114,30 +114,32 @@ export function GitSyncReviewModal({
               value={commitMessage}
               onChange={(e) => setCommitMessage(e.target.value)}
               placeholder="feat: add user profile page"
-              className="w-full px-3.5 py-2 text-xs rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 focus:outline-none focus:border-violet-500"
+              className="w-full px-3.5 py-2 text-xs rounded-xl bg-[#080B14] border border-white/10 text-white focus:outline-none focus:border-[#8B5CF6]"
             />
           </div>
         )}
 
         {diffs.length === 0 ? (
-          <div className="p-6 rounded-lg bg-[#09090B] border border-zinc-800 text-center text-xs text-zinc-400">
-            Workspace matches remote branch <span className="font-mono text-zinc-200">{branch}</span>. No file differences detected.
+          <div className="p-6 rounded-xl bg-[#080B14] border border-white/10 text-center text-xs text-slate-400">
+            Workspace matches remote branch <span className="font-mono text-white">{branch}</span>. No file differences detected.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3 h-72">
             {/* Changed Files List */}
-            <div className="md:col-span-5 rounded-lg bg-[#09090B] border border-zinc-800 overflow-y-auto divide-y divide-zinc-800/70">
+            <div className="md:col-span-5 rounded-xl bg-[#080B14] border border-white/10 overflow-y-auto divide-y divide-white/10">
               {resolvedDiffs.map((item) => (
                 <button
                   key={item.path}
                   type="button"
                   onClick={() => setSelectedPath(item.path)}
-                  className={`w-full text-left px-3 py-2.5 text-xs flex items-center justify-between gap-2 ${
-                    activeItem?.path === item.path ? 'bg-zinc-800/80' : 'hover:bg-zinc-900/60'
+                  className={`w-full text-left px-3 py-2.5 text-xs flex items-center justify-between gap-2 transition-colors ${
+                    activeItem?.path === item.path
+                      ? 'bg-[#8B5CF6]/15 text-white'
+                      : 'hover:bg-white/[0.03]'
                   }`}
                 >
-                  <span className="font-mono text-zinc-200 truncate flex items-center gap-1.5 min-w-0">
-                    <FileCode className="w-3.5 h-3.5 text-blue-400 shrink-0" aria-hidden="true" />
+                  <span className="font-mono text-slate-200 truncate flex items-center gap-1.5 min-w-0">
+                    <FileCode className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" aria-hidden="true" />
                     <span className="truncate">{item.path}</span>
                   </span>
                   <span
@@ -150,7 +152,7 @@ export function GitSyncReviewModal({
                           ? 'text-rose-400'
                           : item.status === 'added'
                             ? 'text-emerald-400'
-                            : 'text-violet-300'
+                            : 'text-[#8B5CF6]'
                     }`}
                   >
                     {item.status === 'conflict' && item.resolution
@@ -162,11 +164,11 @@ export function GitSyncReviewModal({
             </div>
 
             {/* Diff & Conflict Inspector */}
-            <div className="md:col-span-7 rounded-lg bg-[#09090B] border border-zinc-800 flex flex-col overflow-hidden">
+            <div className="md:col-span-7 rounded-xl bg-[#080B14] border border-white/10 flex flex-col overflow-hidden">
               {activeItem && (
                 <>
-                  <div className="px-3 py-2 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <span className="font-mono text-zinc-300 truncate">{activeItem.path}</span>
+                  <div className="px-3 py-2 border-b border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="font-mono text-slate-300 truncate">{activeItem.path}</span>
                     {activeItem.status === 'conflict' && (
                       <div className="flex items-center gap-1.5">
                         <button
@@ -174,10 +176,10 @@ export function GitSyncReviewModal({
                           onClick={() =>
                             setResolutions((p) => ({ ...p, [activeItem.path]: 'local' }))
                           }
-                          className={`px-2 py-0.5 rounded border text-[11px] ${
+                          className={`px-2 py-0.5 rounded-lg border text-[11px] transition-colors ${
                             activeItem.resolution === 'local'
-                              ? 'bg-violet-600 border-violet-500 text-white'
-                              : 'border-zinc-700 text-zinc-300 hover:bg-zinc-900'
+                              ? 'bg-[#8B5CF6] border-[#8B5CF6] text-white'
+                              : 'border-white/15 text-slate-300 hover:bg-white/5'
                           }`}
                         >
                           Keep Local
@@ -187,10 +189,10 @@ export function GitSyncReviewModal({
                           onClick={() =>
                             setResolutions((p) => ({ ...p, [activeItem.path]: 'remote' }))
                           }
-                          className={`px-2 py-0.5 rounded border text-[11px] ${
+                          className={`px-2 py-0.5 rounded-lg border text-[11px] transition-colors ${
                             activeItem.resolution === 'remote'
-                              ? 'bg-blue-600 border-blue-500 text-white'
-                              : 'border-zinc-700 text-zinc-300 hover:bg-zinc-900'
+                              ? 'bg-[#38BDF8] border-[#38BDF8] text-[#080B14] font-medium'
+                              : 'border-white/15 text-slate-300 hover:bg-white/5'
                           }`}
                         >
                           Accept Remote
@@ -201,14 +203,14 @@ export function GitSyncReviewModal({
 
                   <div className="flex-1 overflow-y-auto p-3 grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono">
                     <div className="space-y-1">
-                      <div className="text-zinc-500">Local (ProjectForge)</div>
-                      <pre className="p-2 rounded bg-[#111114] border border-zinc-800/80 text-zinc-300 overflow-x-auto max-h-48">
+                      <div className="text-slate-500">Local (ProjectForge)</div>
+                      <pre className="p-2 rounded-lg bg-[#101525] border border-white/10 text-slate-300 overflow-x-auto max-h-48">
                         <code>{activeItem.localContent ?? '// Not present locally'}</code>
                       </pre>
                     </div>
                     <div className="space-y-1">
-                      <div className="text-zinc-500">Remote ({branch})</div>
-                      <pre className="p-2 rounded bg-[#111114] border border-zinc-800/80 text-zinc-300 overflow-x-auto max-h-48">
+                      <div className="text-slate-500">Remote ({branch})</div>
+                      <pre className="p-2 rounded-lg bg-[#101525] border border-white/10 text-slate-300 overflow-x-auto max-h-48">
                         <code>{activeItem.remoteContent ?? '// Not present on remote'}</code>
                       </pre>
                     </div>
@@ -220,7 +222,7 @@ export function GitSyncReviewModal({
         )}
 
         {unresolvedConflicts.length > 0 && (
-          <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex items-center gap-2">
+          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
             <span>
               Resolve {unresolvedConflicts.length} merge conflict(s) by choosing Keep Local or Accept
@@ -230,7 +232,7 @@ export function GitSyncReviewModal({
         )}
 
         {destructiveItems.length > 0 && (
-          <label className="flex items-start gap-2.5 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 cursor-pointer">
+          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 cursor-pointer">
             <input
               type="checkbox"
               checked={approvedDestructive}
@@ -248,7 +250,7 @@ export function GitSyncReviewModal({
         )}
 
         {error && (
-          <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200">
+          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200">
             {error}
           </div>
         )}
@@ -257,7 +259,7 @@ export function GitSyncReviewModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-2 text-xs font-medium text-zinc-300 rounded-lg border border-zinc-800 hover:bg-zinc-900"
+            className="px-3.5 py-2 text-xs font-medium text-slate-300 rounded-xl border border-white/10 hover:bg-white/5 transition-colors"
           >
             Cancel
           </button>
@@ -269,7 +271,7 @@ export function GitSyncReviewModal({
               unresolvedConflicts.length > 0 ||
               (destructiveItems.length > 0 && !approvedDestructive)
             }
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white rounded-xl btn-purple-gradient disabled:opacity-40"
           >
             {isSubmitting ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />

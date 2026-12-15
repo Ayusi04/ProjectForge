@@ -398,7 +398,7 @@ export function VisualTableEditor({
   return (
     <div className="space-y-4">
       {opError && (
-        <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-center justify-between gap-3">
+        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-center justify-between gap-3">
           <span className="inline-flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" aria-hidden="true" />
             <span>{opError}</span>
@@ -407,7 +407,7 @@ export function VisualTableEditor({
             <button
               type="button"
               onClick={onOpenConnectModal}
-              className="px-2.5 py-1 text-[11px] font-medium rounded border border-rose-400/40 text-rose-100 hover:bg-rose-500/20 shrink-0"
+              className="px-2.5 py-1 text-[11px] font-medium rounded-lg border border-rose-400/40 text-rose-100 hover:bg-rose-500/20 shrink-0 transition-colors"
             >
               Setup Instructions
             </button>
@@ -417,9 +417,9 @@ export function VisualTableEditor({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Table List */}
-        <div className="lg:col-span-3 rounded-xl bg-[#111114] border border-zinc-800/80 p-3 space-y-2 self-start">
+        <div className="lg:col-span-3 rounded-2xl card-glass-purple p-3 space-y-2 self-start">
           <div className="px-2 py-1 flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-zinc-400">Tables ({tables.length})</span>
+            <span className="text-xs font-medium text-slate-400">Tables ({tables.length})</span>
             <div className="flex items-center gap-1">
               {sqlConnected && (
                 <button
@@ -427,7 +427,7 @@ export function VisualTableEditor({
                   onClick={onRefreshLiveTables}
                   title="Refresh live tables"
                   aria-label="Refresh live tables"
-                  className="p-1 text-zinc-400 hover:text-zinc-100 rounded"
+                  className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                 </button>
@@ -435,7 +435,7 @@ export function VisualTableEditor({
               <button
                 type="button"
                 onClick={() => setCreateTableOpen(true)}
-                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-zinc-200 bg-[#09090B] border border-zinc-800 hover:border-zinc-700 rounded"
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-200 bg-[#080B14] border border-white/10 hover:border-[#8B5CF6]/40 rounded-lg transition-colors"
               >
                 <Plus className="w-3 h-3" aria-hidden="true" />
                 <span>New</span>
@@ -444,7 +444,7 @@ export function VisualTableEditor({
           </div>
 
           {tables.length === 0 ? (
-            <div className="p-3 text-xs text-zinc-500">
+            <div className="p-3 text-xs text-slate-500">
               No tables in this schema yet. Click New Table or use the AI Assistant.
             </div>
           ) : (
@@ -459,16 +459,16 @@ export function VisualTableEditor({
                     setRenamingTable(false);
                     setConfirmDropTable(false);
                   }}
-                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 text-xs rounded-lg transition-colors ${
+                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 text-xs rounded-xl transition-all ${
                     selectedTable?.id === t.id
-                      ? 'bg-zinc-800 text-zinc-100'
-                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60'
+                      ? 'bg-[#8B5CF6]/20 border border-[#8B5CF6]/40 text-white'
+                      : 'border border-transparent text-slate-400 hover:text-white hover:bg-white/5'
                   }`}
                 >
                   <span className="font-mono truncate">
                     {t.schema}.{t.name}
                   </span>
-                  <span className="text-[11px] text-zinc-500 tabular-nums">{t.columns.length}c</span>
+                  <span className="text-[11px] text-slate-500 tabular-nums">{t.columns.length}c</span>
                 </button>
               ))}
             </div>
@@ -478,18 +478,18 @@ export function VisualTableEditor({
         {/* Main Editor */}
         <div className="lg:col-span-9 min-w-0 space-y-4">
           {!selectedTable ? (
-            <div className="p-10 rounded-xl bg-[#111114] border border-zinc-800/80 text-center space-y-3">
-              <Table2 className="w-7 h-7 text-zinc-600 mx-auto" aria-hidden="true" />
-              <p className="text-sm font-medium text-zinc-200">Select or create a table</p>
-              <p className="text-xs text-zinc-500 max-w-md mx-auto">
+            <div className="p-10 rounded-2xl card-glass-purple text-center space-y-3">
+              <Table2 className="w-7 h-7 text-slate-500 mx-auto" aria-hidden="true" />
+              <p className="text-sm font-medium text-white">Select or create a table</p>
+              <p className="text-xs text-slate-400 max-w-md mx-auto">
                 Design columns, primary keys, foreign keys, unique constraints, and RLS policies
                 visually, or generate tables via natural language in the AI Assistant.
               </p>
             </div>
           ) : (
-            <div className="rounded-xl bg-[#111114] border border-zinc-800/80 overflow-hidden">
+            <div className="rounded-2xl card-glass-purple overflow-hidden">
               {/* Table Toolbar */}
-              <div className="px-5 py-3.5 border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-3">
+              <div className="px-5 py-3.5 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-3 min-w-0">
                   {renamingTable ? (
                     <form onSubmit={handleRenameTable} className="flex items-center gap-2">
@@ -497,26 +497,26 @@ export function VisualTableEditor({
                         type="text"
                         value={renameValue}
                         onChange={(e) => setRenameValue(e.target.value)}
-                        className="px-2.5 py-1 text-xs font-mono rounded bg-[#09090B] border border-violet-500 text-zinc-100"
+                        className="px-2.5 py-1 text-xs font-mono rounded-lg bg-[#080B14] border border-[#8B5CF6] text-white"
                       />
                       <button
                         type="submit"
                         disabled={isBusy}
-                        className="px-2.5 py-1 text-xs bg-violet-600 text-white rounded"
+                        className="px-2.5 py-1 text-xs btn-purple-gradient text-white rounded-lg"
                       >
                         Save
                       </button>
                       <button
                         type="button"
                         onClick={() => setRenamingTable(false)}
-                        className="px-2 py-1 text-xs text-zinc-400"
+                        className="px-2 py-1 text-xs text-slate-400 hover:text-white"
                       >
                         Cancel
                       </button>
                     </form>
                   ) : (
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-sm font-medium text-zinc-100">
+                      <span className="font-mono text-sm font-medium text-white">
                         {selectedTable.schema}.{selectedTable.name}
                       </span>
                       <button
@@ -527,28 +527,28 @@ export function VisualTableEditor({
                         }}
                         aria-label="Rename table"
                         title="Rename table"
-                        className="p-1 text-zinc-500 hover:text-zinc-200 rounded"
+                        className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   )}
 
-                  <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400">
+                  <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
                     <Shield className="w-3 h-3 text-emerald-400" aria-hidden="true" />
                     <span>{selectedTable.rlsEnabled ? 'RLS Enabled' : 'RLS Off'}</span>
                   </span>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center p-0.5 rounded-md bg-[#09090B] border border-zinc-800">
+                  <div className="flex items-center p-0.5 rounded-xl bg-[#080B14] border border-white/10">
                     <button
                       type="button"
                       onClick={() => setViewMode('schema')}
-                      className={`px-2.5 py-1 text-xs rounded ${
+                      className={`px-2.5 py-1 text-xs rounded-lg transition-colors ${
                         viewMode === 'schema'
-                          ? 'bg-zinc-800 text-zinc-100'
-                          : 'text-zinc-400 hover:text-zinc-200'
+                          ? 'bg-[#8B5CF6]/25 text-white border border-[#8B5CF6]/40'
+                          : 'text-slate-400 hover:text-white'
                       }`}
                     >
                       Columns ({selectedTable.columns.length})
@@ -556,10 +556,10 @@ export function VisualTableEditor({
                     <button
                       type="button"
                       onClick={() => setViewMode('records')}
-                      className={`px-2.5 py-1 text-xs rounded ${
+                      className={`px-2.5 py-1 text-xs rounded-lg transition-colors ${
                         viewMode === 'records'
-                          ? 'bg-zinc-800 text-zinc-100'
-                          : 'text-zinc-400 hover:text-zinc-200'
+                          ? 'bg-[#8B5CF6]/25 text-white border border-[#8B5CF6]/40'
+                          : 'text-slate-400 hover:text-white'
                       }`}
                     >
                       Records ({selectedTable.rows.length})
@@ -569,9 +569,9 @@ export function VisualTableEditor({
                   <button
                     type="button"
                     onClick={handleInspectDdl}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-zinc-300 bg-[#09090B] border border-zinc-800 hover:border-zinc-700 rounded-md"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-slate-200 bg-[#080B14] border border-white/10 hover:border-[#8B5CF6]/40 rounded-xl transition-colors"
                   >
-                    <Code2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <Code2 className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
                     <span>DDL</span>
                   </button>
 
@@ -579,7 +579,7 @@ export function VisualTableEditor({
                     <button
                       type="button"
                       onClick={openAddColumnModal}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white rounded-md bg-gradient-to-r from-violet-600 to-blue-600"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white rounded-xl btn-purple-gradient"
                     >
                       <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Add Column</span>
@@ -588,7 +588,7 @@ export function VisualTableEditor({
                     <button
                       type="button"
                       onClick={openInsertRowModal}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white rounded-md bg-gradient-to-r from-violet-600 to-blue-600"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white rounded-xl btn-purple-gradient"
                     >
                       <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Insert Record</span>
@@ -601,14 +601,14 @@ export function VisualTableEditor({
                         type="button"
                         disabled={isBusy}
                         onClick={handleDropTable}
-                        className="px-2.5 py-1.5 text-xs font-medium bg-rose-600 text-white rounded-md"
+                        className="px-2.5 py-1.5 text-xs font-medium bg-rose-600 text-white rounded-xl"
                       >
                         Confirm Delete
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmDropTable(false)}
-                        className="px-2 py-1.5 text-xs text-zinc-400"
+                        className="px-2 py-1.5 text-xs text-slate-400"
                       >
                         Cancel
                       </button>
@@ -619,7 +619,7 @@ export function VisualTableEditor({
                       onClick={() => setConfirmDropTable(true)}
                       aria-label="Delete table"
                       title="Delete table"
-                      className="p-1.5 text-zinc-500 hover:text-rose-400 rounded-md border border-zinc-800"
+                      className="p-1.5 text-slate-400 hover:text-rose-400 rounded-xl border border-white/10 hover:border-rose-500/40 transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -628,11 +628,11 @@ export function VisualTableEditor({
               </div>
 
               {ddlPreview && (
-                <div className="p-4 border-b border-zinc-800/80 bg-[#09090B]">
-                  <div className="text-[11px] font-medium text-zinc-400 mb-2">
+                <div className="p-4 border-b border-white/10 bg-[#080B14]">
+                  <div className="text-[11px] font-medium text-slate-400 mb-2">
                     Generated PostgreSQL DDL
                   </div>
-                  <pre className="text-xs font-mono text-zinc-300 overflow-x-auto">
+                  <pre className="text-xs font-mono text-slate-300 overflow-x-auto">
                     <code>{ddlPreview}</code>
                   </pre>
                 </div>
@@ -642,7 +642,7 @@ export function VisualTableEditor({
               {viewMode === 'schema' ? (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-[#0E0E11] text-zinc-400 border-b border-zinc-800/80">
+                    <thead className="bg-[#080B14]/70 text-slate-400 border-b border-white/10">
                       <tr>
                         <th className="px-4 py-3 font-medium">Column</th>
                         <th className="px-4 py-3 font-medium">Type</th>
@@ -652,14 +652,14 @@ export function VisualTableEditor({
                         <th className="px-4 py-3 font-medium text-right">Edit</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-zinc-800/70">
+                    <tbody className="divide-y divide-white/10">
                       {selectedTable.columns.map((col, idx) => (
-                        <tr key={col.name} className="hover:bg-zinc-900/40">
-                          <td className="px-4 py-3 font-mono text-zinc-100 font-medium">
+                        <tr key={col.name} className="hover:bg-white/[0.02] transition-colors">
+                          <td className="px-4 py-3 font-mono text-white font-medium">
                             {col.name}
                           </td>
-                          <td className="px-4 py-3 font-mono text-blue-300">{col.type}</td>
-                          <td className="px-4 py-3 text-zinc-300 space-x-2">
+                          <td className="px-4 py-3 font-mono text-[#38BDF8]">{col.type}</td>
+                          <td className="px-4 py-3 text-slate-300 space-x-2">
                             {col.isPrimary && (
                               <span className="inline-flex items-center gap-1 text-[11px] text-amber-300 font-mono">
                                 <KeyRound className="w-3 h-3" aria-hidden="true" />
@@ -667,16 +667,16 @@ export function VisualTableEditor({
                               </span>
                             )}
                             {col.unique && (
-                              <span className="text-[11px] text-violet-300 font-mono">UNIQUE</span>
+                              <span className="text-[11px] text-[#8B5CF6] font-mono">UNIQUE</span>
                             )}
-                            <span className="text-[11px] text-zinc-500">
+                            <span className="text-[11px] text-slate-500">
                               {col.nullable ? 'NULLABLE' : 'NOT NULL'}
                             </span>
                           </td>
-                          <td className="px-4 py-3 font-mono text-zinc-400">
+                          <td className="px-4 py-3 font-mono text-slate-400">
                             {col.defaultValue || '—'}
                           </td>
-                          <td className="px-4 py-3 font-mono text-zinc-400">
+                          <td className="px-4 py-3 font-mono text-slate-400">
                             {col.referencesTable ? (
                               <span className="inline-flex items-center gap-1 text-emerald-300">
                                 <Link2 className="w-3 h-3" aria-hidden="true" />
@@ -690,7 +690,7 @@ export function VisualTableEditor({
                             <button
                               type="button"
                               onClick={() => openEditColumnModal(idx, col)}
-                              className="text-xs text-zinc-400 hover:text-zinc-100 px-2 py-1 rounded border border-zinc-800"
+                              className="text-xs text-slate-400 hover:text-white px-2.5 py-1 rounded-lg border border-white/10 hover:border-[#8B5CF6]/40 transition-colors"
                             >
                               Edit
                             </button>
@@ -704,16 +704,16 @@ export function VisualTableEditor({
                 /* RECORDS VIEW */
                 <div>
                   {!sqlConnected && (
-                    <div className="px-5 py-2.5 border-b border-zinc-800/80 bg-[#0D0D10] flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+                    <div className="px-5 py-2.5 border-b border-white/10 bg-[#080B14]/70 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
                       <span>
-                        <strong className="text-zinc-200 font-medium">Supabase: Not Configured.</strong>{' '}
+                        <strong className="text-white font-medium">Supabase: Not Configured.</strong>{' '}
                         Showing sample preview rows; live record mutations require{' '}
-                        <span className="font-mono text-zinc-300">SUPABASE_DB_URL</span>.
+                        <span className="font-mono text-[#38BDF8]">SUPABASE_DB_URL</span>.
                       </span>
                       <button
                         type="button"
                         onClick={onOpenConnectModal}
-                        className="text-violet-400 hover:text-violet-300 font-medium"
+                        className="text-[#38BDF8] hover:text-white font-medium transition-colors"
                       >
                         Setup Instructions
                       </button>
@@ -721,13 +721,13 @@ export function VisualTableEditor({
                   )}
 
                   {selectedTable.rows.length === 0 ? (
-                    <div className="p-8 text-center text-xs text-zinc-500">
+                    <div className="p-8 text-center text-xs text-slate-500">
                       No records in this table yet.
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs">
-                        <thead className="bg-[#0E0E11] text-zinc-400 border-b border-zinc-800/80">
+                        <thead className="bg-[#080B14]/70 text-slate-400 border-b border-white/10">
                           <tr>
                             {selectedTable.columns.map((col) => (
                               <th
@@ -740,13 +740,13 @@ export function VisualTableEditor({
                             <th className="px-4 py-3 text-right font-medium">Actions</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-zinc-800/70">
+                        <tbody className="divide-y divide-white/10">
                           {selectedTable.rows.map((row, idx) => (
-                            <tr key={idx} className="hover:bg-zinc-900/40">
+                            <tr key={idx} className="hover:bg-white/[0.02] transition-colors">
                               {selectedTable.columns.map((col) => (
                                 <td
                                   key={col.name}
-                                  className="px-4 py-3 font-mono text-zinc-300 whitespace-nowrap max-w-[220px] truncate"
+                                  className="px-4 py-3 font-mono text-slate-300 whitespace-nowrap max-w-[220px] truncate"
                                 >
                                   {row[col.name] === null || row[col.name] === undefined
                                     ? 'null'
@@ -757,7 +757,7 @@ export function VisualTableEditor({
                                 <button
                                   type="button"
                                   onClick={() => openEditRowModal(idx, row)}
-                                  className="text-xs text-zinc-400 hover:text-zinc-100"
+                                  className="text-xs text-slate-400 hover:text-white"
                                 >
                                   Edit
                                 </button>
@@ -773,7 +773,7 @@ export function VisualTableEditor({
                                   <button
                                     type="button"
                                     onClick={() => setConfirmDeleteRowIdx(idx)}
-                                    className="text-xs text-zinc-500 hover:text-rose-400"
+                                    className="text-xs text-slate-500 hover:text-rose-400"
                                   >
                                     Delete
                                   </button>
@@ -807,7 +807,7 @@ export function VisualTableEditor({
         <form onSubmit={handleCreateTable} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="new-tbl-name" className="block text-xs font-medium text-zinc-300 mb-1.5">
+              <label htmlFor="new-tbl-name" className="block text-xs font-medium text-slate-300 mb-1.5">
                 Table Name
               </label>
               <input
@@ -817,17 +817,17 @@ export function VisualTableEditor({
                 value={newTableName}
                 onChange={(e) => setNewTableName(e.target.value)}
                 placeholder="e.g., orders"
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100"
+                className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-[#080B14] border border-white/10 text-white focus:outline-none focus:border-[#8B5CF6]"
               />
             </div>
 
             <div className="flex items-end pb-2">
-              <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={newTableRls}
                   onChange={(e) => setNewTableRls(e.target.checked)}
-                  className="accent-violet-500"
+                  className="accent-[#8B5CF6]"
                 />
                 <span>Enable Row Level Security (RLS)</span>
               </label>
@@ -836,7 +836,7 @@ export function VisualTableEditor({
 
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-zinc-300">Initial Columns</span>
+              <span className="font-medium text-slate-300">Initial Columns</span>
               <button
                 type="button"
                 onClick={() =>
@@ -845,7 +845,7 @@ export function VisualTableEditor({
                     { name: `col_${prev.length + 1}`, type: 'text', nullable: true },
                   ])
                 }
-                className="text-violet-400 hover:text-violet-300 font-medium"
+                className="text-[#38BDF8] hover:text-white font-medium transition-colors"
               >
                 + Add Column
               </button>
@@ -863,7 +863,7 @@ export function VisualTableEditor({
                       )
                     }
                     placeholder="column_name"
-                    className="col-span-4 px-2.5 py-1.5 text-xs font-mono rounded bg-[#09090B] border border-zinc-800 text-zinc-100"
+                    className="col-span-4 px-2.5 py-1.5 text-xs font-mono rounded-lg bg-[#080B14] border border-white/10 text-white"
                   />
                   <select
                     value={col.type}
@@ -872,7 +872,7 @@ export function VisualTableEditor({
                         prev.map((c, i) => (i === idx ? { ...c, type: e.target.value } : c))
                       )
                     }
-                    className="col-span-3 px-2 py-1.5 text-xs font-mono rounded bg-[#09090B] border border-zinc-800 text-zinc-200"
+                    className="col-span-3 px-2 py-1.5 text-xs font-mono rounded-lg bg-[#080B14] border border-white/10 text-slate-200"
                   >
                     {COLUMN_TYPES.map((t) => (
                       <option key={t} value={t}>
@@ -880,7 +880,7 @@ export function VisualTableEditor({
                       </option>
                     ))}
                   </select>
-                  <label className="col-span-2 inline-flex items-center gap-1 text-[11px] text-zinc-400">
+                  <label className="col-span-2 inline-flex items-center gap-1 text-[11px] text-slate-400">
                     <input
                       type="checkbox"
                       checked={Boolean(col.isPrimary)}
@@ -891,10 +891,11 @@ export function VisualTableEditor({
                           )
                         )
                       }
+                      className="accent-[#8B5CF6]"
                     />
                     PK
                   </label>
-                  <label className="col-span-2 inline-flex items-center gap-1 text-[11px] text-zinc-400">
+                  <label className="col-span-2 inline-flex items-center gap-1 text-[11px] text-slate-400">
                     <input
                       type="checkbox"
                       checked={!col.nullable}
@@ -905,6 +906,7 @@ export function VisualTableEditor({
                           )
                         )
                       }
+                      className="accent-[#8B5CF6]"
                     />
                     Req
                   </label>
@@ -913,7 +915,7 @@ export function VisualTableEditor({
                     onClick={() =>
                       setNewTableCols((prev) => prev.filter((_, i) => i !== idx))
                     }
-                    className="col-span-1 text-zinc-500 hover:text-rose-400"
+                    className="col-span-1 text-slate-500 hover:text-rose-400"
                     aria-label="Remove column"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -927,14 +929,14 @@ export function VisualTableEditor({
             <button
               type="button"
               onClick={() => setCreateTableOpen(false)}
-              className="px-4 py-2 text-xs text-zinc-300 rounded-lg border border-zinc-800"
+              className="px-4 py-2 text-xs text-slate-300 rounded-xl border border-white/10 hover:bg-white/5"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isBusy}
-              className="px-4 py-2 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600"
+              className="px-4 py-2 text-xs font-medium text-white rounded-xl btn-purple-gradient"
             >
               {isBusy ? 'Creating...' : 'Create Table'}
             </button>
@@ -952,23 +954,23 @@ export function VisualTableEditor({
         <form onSubmit={handleSaveColumn} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-zinc-300 mb-1.5">Column Name</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">Column Name</label>
               <input
                 type="text"
                 required
                 value={colDraft.name}
                 onChange={(e) => setColDraft((p) => ({ ...p, name: e.target.value }))}
                 placeholder="e.g., total_cents"
-                className="w-full px-3 py-2 text-xs font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100"
+                className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-[#080B14] border border-white/10 text-white focus:outline-none focus:border-[#8B5CF6]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-300 mb-1.5">Data Type</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">Data Type</label>
               <select
                 value={colDraft.type}
                 onChange={(e) => setColDraft((p) => ({ ...p, type: e.target.value }))}
-                className="w-full px-3 py-2 text-xs font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100"
+                className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-[#080B14] border border-white/10 text-white focus:outline-none focus:border-[#8B5CF6]"
               >
                 {COLUMN_TYPES.map((t) => (
                   <option key={t} value={t}>
@@ -980,22 +982,23 @@ export function VisualTableEditor({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-zinc-300 mb-1.5">Default Value</label>
+            <label className="block text-xs font-medium text-slate-300 mb-1.5">Default Value</label>
             <input
               type="text"
               value={colDraft.defaultValue ?? ''}
               onChange={(e) => setColDraft((p) => ({ ...p, defaultValue: e.target.value }))}
               placeholder="e.g., now(), gen_random_uuid(), 0, 'pending'"
-              className="w-full px-3 py-2 text-xs font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100"
+              className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-[#080B14] border border-white/10 text-white focus:outline-none focus:border-[#8B5CF6]"
             />
           </div>
 
-          <div className="flex flex-wrap gap-4 text-xs text-zinc-300">
+          <div className="flex flex-wrap gap-4 text-xs text-slate-300">
             <label className="inline-flex items-center gap-1.5">
               <input
                 type="checkbox"
                 checked={Boolean(colDraft.isPrimary)}
                 onChange={(e) => setColDraft((p) => ({ ...p, isPrimary: e.target.checked }))}
+                className="accent-[#8B5CF6]"
               />
               Primary Key
             </label>
@@ -1004,6 +1007,7 @@ export function VisualTableEditor({
                 type="checkbox"
                 checked={Boolean(colDraft.unique)}
                 onChange={(e) => setColDraft((p) => ({ ...p, unique: e.target.checked }))}
+                className="accent-[#8B5CF6]"
               />
               Unique
             </label>
@@ -1012,14 +1016,15 @@ export function VisualTableEditor({
                 type="checkbox"
                 checked={!colDraft.nullable}
                 onChange={(e) => setColDraft((p) => ({ ...p, nullable: !e.target.checked }))}
+                className="accent-[#8B5CF6]"
               />
               NOT NULL
             </label>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-zinc-800/80">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-white/10">
             <div>
-              <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
                 Foreign Key Table (optional)
               </label>
               <select
@@ -1031,7 +1036,7 @@ export function VisualTableEditor({
                     referencesColumn: e.target.value ? p.referencesColumn || 'id' : '',
                   }))
                 }
-                className="w-full px-3 py-2 text-xs font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100"
+                className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-[#080B14] border border-white/10 text-white focus:outline-none focus:border-[#8B5CF6]"
               >
                 <option value="">None</option>
                 {tables
@@ -1044,7 +1049,7 @@ export function VisualTableEditor({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
                 Referenced Column
               </label>
               <input
@@ -1053,7 +1058,7 @@ export function VisualTableEditor({
                 onChange={(e) => setColDraft((p) => ({ ...p, referencesColumn: e.target.value }))}
                 placeholder="id"
                 disabled={!colDraft.referencesTable}
-                className="w-full px-3 py-2 text-xs font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 disabled:opacity-40"
+                className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-[#080B14] border border-white/10 text-white disabled:opacity-40 focus:outline-none focus:border-[#8B5CF6]"
               />
             </div>
           </div>
@@ -1062,14 +1067,14 @@ export function VisualTableEditor({
             <button
               type="button"
               onClick={() => setColModalOpen(false)}
-              className="px-4 py-2 text-xs text-zinc-300 rounded-lg border border-zinc-800"
+              className="px-4 py-2 text-xs text-slate-300 rounded-xl border border-white/10 hover:bg-white/5"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isBusy}
-              className="px-4 py-2 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600"
+              className="px-4 py-2 text-xs font-medium text-white rounded-xl btn-purple-gradient"
             >
               {isBusy ? 'Saving...' : 'Save Column'}
             </button>
@@ -1087,8 +1092,8 @@ export function VisualTableEditor({
         <form onSubmit={handleSaveRow} className="space-y-3">
           {selectedTable?.columns.map((col) => (
             <div key={col.name}>
-              <label className="block text-xs font-mono text-zinc-300 mb-1">
-                {col.name} <span className="text-zinc-500">({col.type})</span>
+              <label className="block text-xs font-mono text-slate-300 mb-1">
+                {col.name} <span className="text-slate-500">({col.type})</span>
               </label>
               <input
                 type="text"
@@ -1097,7 +1102,7 @@ export function VisualTableEditor({
                   setRowValues((prev) => ({ ...prev, [col.name]: e.target.value }))
                 }
                 placeholder={col.defaultValue ? `Default: ${col.defaultValue}` : 'Enter value...'}
-                className="w-full px-3 py-1.5 text-xs font-mono rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100"
+                className="w-full px-3 py-1.5 text-xs font-mono rounded-xl bg-[#080B14] border border-white/10 text-white focus:outline-none focus:border-[#8B5CF6]"
               />
             </div>
           ))}
@@ -1106,14 +1111,14 @@ export function VisualTableEditor({
             <button
               type="button"
               onClick={() => setRowModalOpen(false)}
-              className="px-4 py-2 text-xs text-zinc-300 rounded-lg border border-zinc-800"
+              className="px-4 py-2 text-xs text-slate-300 rounded-xl border border-white/10 hover:bg-white/5"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isBusy}
-              className="px-4 py-2 text-xs font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600"
+              className="px-4 py-2 text-xs font-medium text-white rounded-xl btn-purple-gradient"
             >
               {isBusy ? 'Saving...' : editingRowIdx === null ? 'Insert Row' : 'Update Row'}
             </button>

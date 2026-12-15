@@ -63,7 +63,7 @@ export function CreateProjectModal({
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
         <div>
-          <label htmlFor="project-name" className="block text-xs font-medium text-zinc-300 mb-1.5">
+          <label htmlFor="project-name" className="block text-xs font-medium text-slate-300 mb-1.5">
             Project Name
           </label>
           <input
@@ -75,10 +75,10 @@ export function CreateProjectModal({
               if (error) setError('');
             }}
             placeholder="e.g. Atlas Billing Portal"
-            className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-violet-500 focus:ring-1 focus:ring-violet-500"
+            className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#080B14] border border-white/[0.1] text-white placeholder:text-slate-500 focus:outline-none focus:border-[#8B5CF6] focus:ring-1 focus:ring-[#8B5CF6]"
           />
           {error && (
-            <div className="mt-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-2">
+            <div className="mt-2 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-2">
               <span>{error}</span>
               {onUpgradePlan && (
                 <button
@@ -87,7 +87,7 @@ export function CreateProjectModal({
                     onClose();
                     onUpgradePlan();
                   }}
-                  className="px-2 py-1 rounded bg-[#09090B] border border-rose-400/40 text-rose-200 hover:text-white shrink-0"
+                  className="px-2.5 py-1 rounded-lg bg-[#080B14] border border-rose-400/40 text-rose-200 hover:text-white shrink-0"
                 >
                   Upgrade
                 </button>
@@ -97,14 +97,14 @@ export function CreateProjectModal({
         </div>
 
         <div>
-          <label htmlFor="project-framework" className="block text-xs font-medium text-zinc-300 mb-1.5">
+          <label htmlFor="project-framework" className="block text-xs font-medium text-slate-300 mb-1.5">
             Runtime Preset
           </label>
           <select
             id="project-framework"
             value={framework}
             onChange={(e) => setFramework(e.target.value as ProjectFramework)}
-            className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 focus:outline-none focus:border-violet-500 focus:ring-1 focus:ring-violet-500"
+            className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#080B14] border border-white/[0.1] text-white focus:outline-none focus:border-[#8B5CF6] focus:ring-1 focus:ring-[#8B5CF6]"
           >
             {FRAMEWORKS.map((fw) => (
               <option key={fw} value={fw}>
@@ -115,7 +115,7 @@ export function CreateProjectModal({
         </div>
 
         <div>
-          <label htmlFor="project-desc" className="block text-xs font-medium text-zinc-300 mb-1.5">
+          <label htmlFor="project-desc" className="block text-xs font-medium text-slate-300 mb-1.5">
             Initial Prompt or Brief
           </label>
           <textarea
@@ -124,7 +124,7 @@ export function CreateProjectModal({
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Describe the application layout, key data models, and workflows..."
-            className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#09090B] border border-zinc-800 text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-violet-500 focus:ring-1 focus:ring-violet-500 resize-none"
+            className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#080B14] border border-white/[0.1] text-white placeholder:text-slate-500 focus:outline-none focus:border-[#8B5CF6] focus:ring-1 focus:ring-[#8B5CF6] resize-none"
           />
         </div>
 
@@ -132,14 +132,14 @@ export function CreateProjectModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-medium text-zinc-300 hover:text-zinc-100 rounded-lg border border-zinc-800 hover:bg-zinc-800/60 transition-colors whitespace-nowrap shrink-0"
+            className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white rounded-xl border border-white/[0.1] hover:bg-white/[0.05] transition-colors whitespace-nowrap shrink-0"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={submitting}
-            className="px-4 py-2 text-sm font-medium text-white rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 disabled:opacity-50 transition-all whitespace-nowrap shrink-0"
+            className="px-4 py-2 text-sm font-semibold text-white rounded-xl btn-purple-gradient disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             {submitting ? 'Checking Quota...' : 'Open in AI Builder'}
           </button>

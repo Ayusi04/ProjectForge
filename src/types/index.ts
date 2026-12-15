@@ -4,12 +4,12 @@ export type AppRoute =
   | { name: 'register' }
   | { name: 'dashboard' }
   | { name: 'projects' }
-  | { name: 'builder'; projectId: string }
+  | { name: 'builder'; projectId: string; focusPanel?: 'ai' | 'code' | 'preview' | 'terminal' }
   | { name: 'templates' }
   | { name: 'database' }
   | { name: 'github' }
   | { name: 'integrations' }
-  | { name: 'deployments' }
+  | { name: 'deployments'; initialTab?: 'history' | 'logs' | 'env' | 'domains' }
   | { name: 'pricing' }
   | { name: 'billing' }
   | { name: 'admin' }

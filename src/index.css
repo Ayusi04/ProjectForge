@@ -7,10 +7,19 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+:root {
+  --pf-bg: #080B14;
+  --pf-surface: #101525;
+  --pf-surface-elevated: #141B30;
+  --pf-accent-purple: #8B5CF6;
+  --pf-accent-blue: #38BDF8;
+  --pf-border: rgba(139, 92, 246, 0.2);
+}
+
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #07080f;
+    background-color: #080B14;
     color: #F8FAFC;
     scroll-behavior: smooth;
   }
@@ -39,82 +48,118 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom smooth scrollbar */
+/* Custom midnight scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #07080f;
+  background: #080B14;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(147, 51, 234, 0.25);
-  border-radius: 3px;
+  background: rgba(139, 92, 246, 0.28);
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(168, 85, 247, 0.45);
+  background: rgba(56, 189, 248, 0.45);
 }
 
-/* Futuristic ambient background drift */
-@keyframes futuristic-ambient-drift {
+/* Ambient orb & particle motion */
+@keyframes pf-ambient-drift {
   0%, 100% {
-    opacity: 0.25;
-    transform: translate(0, 0) scale(1);
+    opacity: 0.28;
+    transform: translate3d(0, 0, 0) scale(1);
   }
   50% {
-    opacity: 0.45;
-    transform: translate(-30px, 20px) scale(1.12);
+    opacity: 0.44;
+    transform: translate3d(-26px, 18px, 0) scale(1.08);
   }
 }
 
-@keyframes purple-glow-pulse {
+@keyframes pf-particle-float {
   0%, 100% {
-    box-shadow: 0 0 20px rgba(147, 51, 234, 0.25);
+    transform: translate3d(0, 0, 0);
+    opacity: 0.15;
   }
   50% {
-    box-shadow: 0 0 45px rgba(168, 85, 247, 0.45), 0 0 60px rgba(59, 130, 246, 0.2);
+    transform: translate3d(10px, -22px, 0);
+    opacity: 0.6;
+  }
+}
+
+@keyframes pf-gradient-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes pf-glow-pulse {
+  0%, 100% {
+    box-shadow: 0 0 22px rgba(139, 92, 246, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 38px rgba(139, 92, 246, 0.45), 0 0 60px rgba(56, 189, 248, 0.22);
   }
 }
 
 .animate-futuristic-ambient {
-  animation: futuristic-ambient-drift 14s ease-in-out infinite;
+  animation: pf-ambient-drift 16s ease-in-out infinite;
+}
+
+.animate-pf-particle {
+  animation: pf-particle-float 7s ease-in-out infinite;
 }
 
 .animate-purple-glow {
-  animation: purple-glow-pulse 3.5s ease-in-out infinite;
+  animation: pf-glow-pulse 3.6s ease-in-out infinite;
 }
 
-/* Electric Purple / Violet / Blue Gradient Button */
+/* Animated gradient border wrapper for AI Builder & flagship surfaces */
+.pf-animated-border {
+  position: relative;
+  background: linear-gradient(120deg, rgba(139, 92, 246, 0.55), rgba(56, 189, 248, 0.55), rgba(167, 139, 250, 0.55), rgba(139, 92, 246, 0.55));
+  background-size: 260% 260%;
+  animation: pf-gradient-flow 7s ease infinite;
+}
+
+/* Primary Electric Purple -> Neon Blue CTA */
 .btn-purple-gradient {
-  background: linear-gradient(135deg, #9333EA 0%, #6366F1 50%, #3B82F6 100%);
+  background: linear-gradient(135deg, #8B5CF6 0%, #6366F1 52%, #38BDF8 100%);
   color: #FFFFFF;
-  box-shadow: 0 4px 25px rgba(147, 51, 234, 0.35);
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 4px 24px rgba(139, 92, 246, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, filter 0.2s ease;
 }
 
-.btn-purple-gradient:hover {
-  box-shadow: 0 6px 32px rgba(168, 85, 247, 0.5), 0 0 20px rgba(59, 130, 246, 0.4);
-  filter: brightness(1.08);
+.btn-purple-gradient:hover:not(:disabled) {
+  box-shadow: 0 8px 32px rgba(139, 92, 246, 0.5), 0 0 22px rgba(56, 189, 248, 0.35);
+  filter: brightness(1.07);
   transform: translateY(-1px);
 }
 
-.btn-purple-gradient:active {
-  transform: translateY(0) scale(0.97);
+.btn-purple-gradient:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
 }
 
-/* Glassmorphism Dark Card with Violet/Blue Hairline Border */
-.card-glass-purple {
-  background-color: rgba(15, 17, 26, 0.75);
-  backdrop-filter: blur(16px);
-  border: 1px solid rgba(168, 85, 247, 0.18);
-  transition: all 0.25s ease-in-out;
+/* Glassmorphism Midnight Surfaces */
+.card-glass-purple,
+.pf-glass {
+  background-color: rgba(16, 21, 37, 0.78);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(139, 92, 246, 0.2);
+  box-shadow: 0 12px 40px -12px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease;
 }
 
 .card-glass-purple:hover {
-  border-color: rgba(168, 85, 247, 0.45);
-  box-shadow: 0 0 30px rgba(147, 51, 234, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  transform: translateY(-2px);
+  border-color: rgba(56, 189, 248, 0.4);
+  box-shadow: 0 16px 45px -10px rgba(139, 92, 246, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }

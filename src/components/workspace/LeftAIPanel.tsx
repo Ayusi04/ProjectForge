@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import {
   AlertTriangle,
   Check,
@@ -10,6 +11,7 @@ import {
   Paperclip,
   RotateCcw,
   Send,
+  Sparkles,
   Square,
   Trash2,
   X,
@@ -108,20 +110,23 @@ export function LeftAIPanel({
   return (
     <section
       aria-label="AI conversation panel"
-      className="flex flex-col h-full bg-[#101010] border-r border-[rgba(255,50,50,0.15)] min-h-0"
+      className="flex flex-col h-full bg-[#101525]/70 backdrop-blur-xl min-h-0"
     >
-      {/* Header with Clear Confirmation */}
-      <div className="px-4 py-2.5 border-b border-[rgba(255,50,50,0.15)] flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="text-xs font-semibold text-white whitespace-nowrap">AI Architect</span>
-          <div className="flex items-center p-0.5 rounded-lg bg-[#080808] border border-[rgba(255,50,50,0.2)]">
+      {/* Header with Mode Toggle & Clear Confirmation */}
+      <div className="px-4 py-2.5 border-b border-white/[0.08] bg-[#080B14]/60 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5 text-[#8B5CF6]" />
+            <span className="text-xs font-semibold text-white whitespace-nowrap">AI Architect</span>
+          </div>
+          <div className="flex items-center p-0.5 rounded-lg bg-[#080B14] border border-white/[0.08]">
             <button
               type="button"
               onClick={() => onChangeAiMode('edit')}
-              className={`px-2 py-0.5 text-[11px] font-semibold rounded transition-colors ${
+              className={`px-2 py-0.5 text-[11px] font-semibold rounded-md transition-colors ${
                 aiMode === 'edit'
-                  ? 'bg-[rgba(255,32,32,0.22)] border border-[rgba(255,50,50,0.4)] text-white'
-                  : 'text-[#A1A1AA] hover:text-white'
+                  ? 'bg-[#8B5CF6]/25 border border-[#8B5CF6]/45 text-white'
+                  : 'text-slate-400 hover:text-white'
               }`}
             >
               Edit
@@ -129,10 +134,10 @@ export function LeftAIPanel({
             <button
               type="button"
               onClick={() => onChangeAiMode('scaffold')}
-              className={`px-2 py-0.5 text-[11px] font-semibold rounded transition-colors ${
+              className={`px-2 py-0.5 text-[11px] font-semibold rounded-md transition-colors ${
                 aiMode === 'scaffold'
-                  ? 'bg-[rgba(255,32,32,0.22)] border border-[rgba(255,50,50,0.4)] text-white'
-                  : 'text-[#A1A1AA] hover:text-white'
+                  ? 'bg-[#38BDF8]/20 border border-[#38BDF8]/40 text-white'
+                  : 'text-slate-400 hover:text-white'
               }`}
             >
               Scaffold
@@ -150,14 +155,14 @@ export function LeftAIPanel({
                     onClearConversation();
                     setConfirmClear(false);
                   }}
-                  className="text-[11px] font-medium text-rose-400 hover:text-rose-300 px-1.5 py-0.5 rounded bg-rose-500/10 border border-rose-500/30"
+                  className="text-[11px] font-medium text-rose-300 hover:text-rose-200 px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/35"
                 >
                   Confirm
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmClear(false)}
-                  className="text-[11px] text-zinc-400 hover:text-zinc-200 px-1 py-0.5"
+                  className="text-[11px] text-slate-400 hover:text-slate-200 px-1.5 py-0.5"
                 >
                   Cancel
                 </button>
@@ -168,7 +173,7 @@ export function LeftAIPanel({
                 onClick={() => setConfirmClear(true)}
                 aria-label="Clear conversation"
                 title="Clear conversation"
-                className="p-1.5 text-zinc-500 hover:text-zinc-200 rounded transition-colors"
+                className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -177,14 +182,30 @@ export function LeftAIPanel({
         )}
       </div>
 
-      {/* Unconfigured Provider Configuration Notice */}
+      {/* Live Generation Progress Indicator */}
+      <AnimatePresence>
+        {isStreaming && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="px-4 py-2 bg-gradient-to-r from-[#8B5CF6]/15 to-[#38BDF8]/10 border-b border-[#8B5CF6]/25 flex items-center justify-between gap-2 text-[11px] shrink-0"
+          >
+            <span className="flex items-center gap-2 text-[#38BDF8] font-medium">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>Synthesizing code &amp; file diffs...</span>
+            </span>
+            <span className="font-mono text-[10px] text-violet-300 animate-pulse">LIVE</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Unconfigured Provider Notice */}
       {!isModelConfigured && activeModelOption && (
-        <div className="mx-3 mt-3 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex items-start gap-2 shrink-0">
+        <div className="mx-3 mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex items-start gap-2 shrink-0">
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
           <div className="min-w-0 flex-1 space-y-1.5">
-            <p className="font-medium">
-              {activeModelOption.providerLabel} is not configured
-            </p>
+            <p className="font-medium">{activeModelOption.providerLabel} is not configured</p>
             <p className="text-[11px] text-amber-200/80 leading-relaxed">
               {activeModelOption.optional
                 ? `${activeModelOption.providerLabel} is an optional integration. Configure ${activeModelOption.envVarName} on the server later, or use Gemini as the default provider.`
@@ -194,11 +215,9 @@ export function LeftAIPanel({
               <button
                 type="button"
                 onClick={() =>
-                  onSelectModel(
-                    models.find((m) => m.isDefault)?.id ?? 'gemini-4-hydrogen'
-                  )
+                  onSelectModel(models.find((m) => m.isDefault)?.id ?? 'gemini-4-hydrogen')
                 }
-                className="inline-flex items-center px-2.5 py-1 text-[11px] font-medium rounded bg-amber-400/15 border border-amber-400/30 text-amber-100 hover:bg-amber-400/25 transition-colors"
+                className="inline-flex items-center px-2.5 py-1 text-[11px] font-medium rounded-lg bg-amber-400/15 border border-amber-400/30 text-amber-100 hover:bg-amber-400/25 transition-colors"
               >
                 Switch to Gemini (Default)
               </button>
@@ -210,26 +229,34 @@ export function LeftAIPanel({
       {/* Conversation History */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {messages.length === 0 ? (
-          <div className="p-6 rounded-xl bg-[#111114] border border-zinc-800/80 text-center space-y-2 mt-4">
-            <p className="text-xs font-medium text-zinc-200">Start building with ProjectForge AI</p>
-            <p className="text-[11px] text-zinc-500 leading-relaxed">
-              Use <span className="text-zinc-300">Scaffold</span> mode to generate multi-file
-              projects, or <span className="text-zinc-300">Edit</span> mode to modify existing files
+          <div className="p-6 rounded-2xl bg-[#080B14]/80 border border-white/[0.08] text-center space-y-2 mt-4">
+            <Sparkles className="w-5 h-5 text-[#8B5CF6] mx-auto" />
+            <p className="text-xs font-semibold text-white">Start building with ProjectForge AI</p>
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              Use <span className="text-[#38BDF8]">Scaffold</span> mode to generate multi-file
+              projects, or <span className="text-[#8B5CF6]">Edit</span> mode to modify existing files
               with reviewable diffs.
             </p>
           </div>
         ) : (
           messages.map((msg) => (
-            <div
+            <motion.div
               key={msg.id}
-              className={`rounded-xl p-3.5 text-sm leading-relaxed border shadow-md ${
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.18 }}
+              className={`rounded-2xl p-3.5 text-sm leading-relaxed border shadow-md ${
                 msg.role === 'user'
-                  ? 'bg-[#1F0E0E] border-[rgba(255,50,50,0.25)] text-white ml-4'
-                  : 'bg-[#171313] border-[rgba(255,50,50,0.15)] text-zinc-200'
+                  ? 'bg-gradient-to-br from-[#8B5CF6]/18 to-[#101525] border-[#8B5CF6]/35 text-white ml-4'
+                  : 'bg-[#080B14]/80 border-white/[0.08] text-slate-200'
               }`}
             >
-              <div className="flex items-center justify-between gap-2 text-[11px] text-[#A1A1AA] mb-1.5">
-                <span className={`font-semibold truncate ${msg.role === 'assistant' ? 'text-[#FF4D4D]' : 'text-zinc-200'}`}>
+              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 mb-1.5">
+                <span
+                  className={`font-semibold truncate ${
+                    msg.role === 'assistant' ? 'text-[#38BDF8]' : 'text-violet-200'
+                  }`}
+                >
                   {msg.role === 'user'
                     ? 'You'
                     : models.find((m) => m.id === msg.modelId)?.name ?? 'ProjectForge AI'}
@@ -243,7 +270,7 @@ export function LeftAIPanel({
                         onClick={() => handleCopyMessage(msg)}
                         aria-label="Copy response"
                         title="Copy response"
-                        className="p-1 text-zinc-500 hover:text-zinc-200 rounded"
+                        className="p-1 text-slate-400 hover:text-white rounded"
                       >
                         {copiedId === msg.id ? (
                           <Check className="w-3 h-3 text-emerald-400" />
@@ -257,7 +284,7 @@ export function LeftAIPanel({
                           onClick={() => onRegenerateMessage(msg.id)}
                           aria-label="Regenerate response"
                           title="Regenerate response"
-                          className="p-1 text-zinc-500 hover:text-zinc-200 rounded"
+                          className="p-1 text-slate-400 hover:text-white rounded"
                         >
                           <RotateCcw className="w-3 h-3" />
                         </button>
@@ -268,7 +295,7 @@ export function LeftAIPanel({
               </div>
 
               {msg.error ? (
-                <div className="p-2.5 rounded-md bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 space-y-1.5">
+                <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 space-y-1.5">
                   <div className="flex items-center gap-1.5 font-medium text-rose-300">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>
@@ -293,11 +320,9 @@ export function LeftAIPanel({
                       <button
                         type="button"
                         onClick={() =>
-                          onSelectModel(
-                            models.find((m) => m.isDefault)?.id ?? 'gemini-4-hydrogen'
-                          )
+                          onSelectModel(models.find((m) => m.isDefault)?.id ?? 'gemini-4-hydrogen')
                         }
-                        className="inline-flex items-center px-2 py-1 text-[11px] font-medium rounded bg-zinc-900 border border-zinc-700 text-zinc-200 hover:bg-zinc-800 transition-colors"
+                        className="inline-flex items-center px-2.5 py-1 text-[11px] font-medium rounded-lg bg-[#101525] border border-white/10 text-slate-200 hover:bg-white/10 transition-colors"
                       >
                         Use Gemini (Default)
                       </button>
@@ -310,7 +335,7 @@ export function LeftAIPanel({
                       <button
                         type="button"
                         onClick={onOpenPricing}
-                        className="inline-flex items-center px-2.5 py-1 text-[11px] font-medium rounded bg-gradient-to-r from-violet-600 to-blue-600 text-white hover:from-violet-500 hover:to-blue-500 transition-colors"
+                        className="btn-purple-gradient inline-flex items-center px-2.5 py-1 text-[11px] font-medium rounded-lg"
                       >
                         View Plans &amp; Upgrade
                       </button>
@@ -320,7 +345,7 @@ export function LeftAIPanel({
                 <div className="whitespace-pre-wrap text-[13px]">
                   {msg.content || (msg.isStreaming ? 'Thinking...' : '')}
                   {msg.isStreaming && (
-                    <span className="inline-flex items-center gap-1.5 ml-2 text-xs text-[#FF2020]">
+                    <span className="inline-flex items-center gap-1.5 ml-2 text-xs text-[#38BDF8]">
                       <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
                     </span>
                   )}
@@ -332,7 +357,7 @@ export function LeftAIPanel({
                   {msg.attachments.map((att) => (
                     <span
                       key={att.id}
-                      className="text-[11px] font-mono text-zinc-400 bg-[#09090B] border border-zinc-800 rounded px-2 py-0.5"
+                      className="text-[11px] font-mono text-slate-300 bg-[#101525] border border-white/10 rounded-md px-2 py-0.5"
                     >
                       {att.name} ({att.sizeLabel})
                     </span>
@@ -342,9 +367,9 @@ export function LeftAIPanel({
 
               {/* Pending or Applied AI Change Set */}
               {msg.pendingChanges && (
-                <div className="mt-3 p-3 rounded-lg bg-[#09090B] border border-zinc-800/90 space-y-2.5">
+                <div className="mt-3 p-3 rounded-xl bg-[#101525] border border-[#8B5CF6]/25 space-y-2.5">
                   <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-medium text-zinc-200">
+                    <span className="font-medium text-white">
                       Proposed Changes ({msg.pendingChanges.operations.length})
                     </span>
                     <span
@@ -352,8 +377,8 @@ export function LeftAIPanel({
                         msg.pendingChanges.status === 'applied'
                           ? 'text-emerald-400'
                           : msg.pendingChanges.status === 'rejected'
-                            ? 'text-zinc-500'
-                            : 'text-violet-400'
+                            ? 'text-slate-500'
+                            : 'text-[#38BDF8]'
                       }`}
                     >
                       {msg.pendingChanges.status === 'applied'
@@ -364,21 +389,21 @@ export function LeftAIPanel({
                     </span>
                   </div>
 
-                  <p className="text-[11px] text-zinc-400">{msg.pendingChanges.summary}</p>
+                  <p className="text-[11px] text-slate-400">{msg.pendingChanges.summary}</p>
 
                   <ul className="space-y-1">
                     {msg.pendingChanges.operations.map((op) => (
                       <li
                         key={op.path}
-                        className="flex items-center justify-between gap-2 text-[11px] font-mono text-zinc-300 py-1 px-2 rounded bg-[#111114] border border-zinc-800/70"
+                        className="flex items-center justify-between gap-2 text-[11px] font-mono text-slate-200 py-1 px-2 rounded-lg bg-[#080B14] border border-white/[0.06]"
                       >
                         <span className="inline-flex items-center gap-1.5 min-w-0">
-                          <FileCode className="w-3 h-3 text-blue-400 shrink-0" aria-hidden="true" />
+                          <FileCode className="w-3 h-3 text-[#38BDF8] shrink-0" aria-hidden="true" />
                           <span className="truncate">{op.path}</span>
                         </span>
                         <span
                           className={`text-[10px] shrink-0 ${
-                            op.action === 'delete' ? 'text-rose-400' : 'text-violet-300'
+                            op.action === 'delete' ? 'text-rose-400' : 'text-[#8B5CF6]'
                           }`}
                         >
                           {op.action === 'delete' ? 'DEL' : 'UPD'}
@@ -389,10 +414,8 @@ export function LeftAIPanel({
 
                   <button
                     type="button"
-                    onClick={() =>
-                      setExpandedOpsId(expandedOpsId === msg.id ? null : msg.id)
-                    }
-                    className="text-[11px] text-zinc-400 hover:text-zinc-200 underline underline-offset-2"
+                    onClick={() => setExpandedOpsId(expandedOpsId === msg.id ? null : msg.id)}
+                    className="text-[11px] text-slate-400 hover:text-[#38BDF8] underline underline-offset-2"
                   >
                     {expandedOpsId === msg.id ? 'Hide code diff preview' : 'Inspect proposed code'}
                   </button>
@@ -400,11 +423,11 @@ export function LeftAIPanel({
                   {expandedOpsId === msg.id && (
                     <div className="space-y-2 max-h-48 overflow-y-auto">
                       {msg.pendingChanges.operations.map((op) => (
-                        <div key={op.path} className="rounded border border-zinc-800 overflow-hidden">
-                          <div className="px-2 py-1 bg-[#111114] font-mono text-[10px] text-zinc-400">
+                        <div key={op.path} className="rounded-lg border border-white/10 overflow-hidden">
+                          <div className="px-2 py-1 bg-[#080B14] font-mono text-[10px] text-slate-400">
                             {op.path}
                           </div>
-                          <pre className="p-2 text-[10px] font-mono text-zinc-300 overflow-x-auto max-h-32">
+                          <pre className="p-2 text-[10px] font-mono text-slate-200 overflow-x-auto max-h-32 bg-[#080B14]/70">
                             <code>{op.action === 'delete' ? '// File will be deleted' : op.content}</code>
                           </pre>
                         </div>
@@ -417,14 +440,14 @@ export function LeftAIPanel({
                       <button
                         type="button"
                         onClick={() => onApplyChanges(msg.id)}
-                        className="flex-1 py-1.5 px-3 text-xs font-medium text-white rounded-md bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 transition-all"
+                        className="flex-1 py-1.5 px-3 text-xs font-semibold text-white rounded-lg btn-purple-gradient"
                       >
                         Apply Changes
                       </button>
                       <button
                         type="button"
                         onClick={() => onRejectChanges(msg.id)}
-                        className="py-1.5 px-3 text-xs font-medium text-zinc-300 rounded-md border border-zinc-800 hover:bg-zinc-900 transition-colors"
+                        className="py-1.5 px-3 text-xs font-medium text-slate-300 rounded-lg border border-white/10 hover:bg-white/[0.06] transition-colors"
                       >
                         Reject
                       </button>
@@ -432,16 +455,16 @@ export function LeftAIPanel({
                   )}
 
                   {msg.pendingChanges.status === 'applied' && onPushAppliedChanges && (
-                    <div className="pt-1 border-t border-zinc-800/80 flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-zinc-500 font-mono truncate">
+                    <div className="pt-1 border-t border-white/[0.08] flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-slate-400 font-mono truncate">
                         {linkedRepoLabel || 'GitHub not linked'}
                       </span>
                       <button
                         type="button"
                         onClick={() => onPushAppliedChanges(msg)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-zinc-100 rounded-md bg-[#111114] border border-zinc-700 hover:border-violet-500/60 hover:bg-zinc-900 transition-colors whitespace-nowrap shrink-0"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-white rounded-lg bg-[#080B14] border border-white/10 hover:border-[#8B5CF6]/50 transition-colors whitespace-nowrap shrink-0"
                       >
-                        <GitBranch className="w-3 h-3 text-violet-400" aria-hidden="true" />
+                        <GitBranch className="w-3 h-3 text-[#8B5CF6]" aria-hidden="true" />
                         <span>Commit &amp; Push</span>
                       </button>
                     </div>
@@ -450,12 +473,12 @@ export function LeftAIPanel({
               )}
 
               {!msg.pendingChanges && msg.changedFiles && msg.changedFiles.length > 0 && (
-                <div className="mt-3 pt-2.5 border-t border-zinc-800/80 space-y-1">
-                  <span className="block text-[11px] text-zinc-500">Modified files</span>
+                <div className="mt-3 pt-2.5 border-t border-white/[0.08] space-y-1">
+                  <span className="block text-[11px] text-slate-400">Modified files</span>
                   {msg.changedFiles.map((file) => (
                     <div
                       key={file}
-                      className="flex items-center gap-1.5 text-[11px] font-mono text-violet-300"
+                      className="flex items-center gap-1.5 text-[11px] font-mono text-[#38BDF8]"
                     >
                       <FileCode className="w-3 h-3 shrink-0" aria-hidden="true" />
                       <span className="truncate">{file}</span>
@@ -463,18 +486,18 @@ export function LeftAIPanel({
                   ))}
                 </div>
               )}
-            </div>
+            </motion.div>
           ))
         )}
         <div ref={scrollEndRef} />
       </div>
 
       {/* Prompt Suggestions */}
-      <div className="px-4 py-2 border-t border-zinc-800/80 space-y-1.5 shrink-0 bg-[#0A0A0D]">
-        <div className="flex items-center justify-between text-[11px] text-zinc-500">
+      <div className="px-4 py-2 border-t border-white/[0.08] space-y-1.5 shrink-0 bg-[#080B14]/70">
+        <div className="flex items-center justify-between text-[11px] text-slate-400">
           <span>Prompt examples</span>
           <span className="inline-flex items-center gap-1">
-            <Info className="w-3 h-3" aria-hidden="true" />
+            <Info className="w-3 h-3 text-[#38BDF8]" aria-hidden="true" />
             <span>{aiMode === 'edit' ? 'Incremental diffs' : 'Multi-file scaffold'}</span>
           </span>
         </div>
@@ -484,7 +507,7 @@ export function LeftAIPanel({
               key={suggestion}
               type="button"
               onClick={() => setInput(suggestion)}
-              className="text-left text-[11px] text-zinc-300 hover:text-zinc-100 bg-[#111114] border border-zinc-800 hover:border-zinc-700 rounded-md px-2.5 py-1 transition-colors truncate max-w-full"
+              className="text-left text-[11px] text-slate-300 hover:text-white bg-[#101525] border border-white/[0.08] hover:border-[#8B5CF6]/45 rounded-lg px-2.5 py-1 transition-colors truncate max-w-full"
             >
               {suggestion}
             </button>
@@ -495,21 +518,21 @@ export function LeftAIPanel({
       {/* Composer */}
       <form
         onSubmit={handleSubmit}
-        className="p-3.5 border-t border-zinc-800/80 bg-[#0C0C0F] space-y-2.5 shrink-0"
+        className="p-3.5 border-t border-white/[0.08] bg-[#080B14]/85 space-y-2.5 shrink-0"
       >
         {attachments.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {attachments.map((att) => (
               <span
                 key={att.id}
-                className="inline-flex items-center gap-1.5 text-[11px] font-mono text-zinc-300 bg-[#111114] border border-zinc-800 rounded px-2 py-1"
+                className="inline-flex items-center gap-1.5 text-[11px] font-mono text-slate-200 bg-[#101525] border border-white/10 rounded-md px-2 py-1"
               >
                 <span className="truncate max-w-[140px]">{att.name}</span>
                 <button
                   type="button"
                   onClick={() => setAttachments((prev) => prev.filter((a) => a.id !== att.id))}
                   aria-label={`Remove ${att.name}`}
-                  className="text-zinc-500 hover:text-zinc-200"
+                  className="text-slate-400 hover:text-white"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -518,24 +541,26 @@ export function LeftAIPanel({
           </div>
         )}
 
-        <textarea
-          rows={3}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault();
-              handleSubmit(e);
+        <div className="pf-animated-border p-[1px] rounded-xl">
+          <textarea
+            rows={3}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                handleSubmit(e);
+              }
+            }}
+            placeholder={
+              aiMode === 'edit'
+                ? 'Request targeted edits (e.g., "Change the navbar to a transparent glass effect")...'
+                : 'Describe an app to generate (e.g., "Build a modern SaaS landing page...")...'
             }
-          }}
-          placeholder={
-            aiMode === 'edit'
-              ? 'Request targeted edits (e.g., "Change the navbar to a transparent glass effect")...'
-              : 'Describe an app to generate (e.g., "Build a modern SaaS landing page...")...'
-          }
-          aria-label="Prompt input"
-          className="w-full px-3 py-2.5 text-sm rounded-xl bg-[#080808] border border-[rgba(255,50,50,0.2)] text-white placeholder:text-[#A1A1AA]/60 focus:outline-none focus:border-[#FF2020] resize-none leading-relaxed"
-        />
+            aria-label="Prompt input"
+            className="w-full px-3 py-2.5 text-sm rounded-[11px] bg-[#080B14] text-white placeholder:text-slate-500 focus:outline-none resize-none leading-relaxed block"
+          />
+        </div>
 
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -550,9 +575,9 @@ export function LeftAIPanel({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               aria-label="Attach specification or schema file"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-[#A1A1AA] hover:text-white rounded-lg border border-[rgba(255,50,50,0.2)] bg-[#101010] hover:bg-[rgba(255,32,32,0.1)] transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-slate-300 hover:text-white rounded-lg border border-white/[0.1] bg-[#101525] hover:border-[#8B5CF6]/45 transition-colors whitespace-nowrap shrink-0"
             >
-              <Paperclip className="w-3.5 h-3.5 text-[#FF4D4D]" aria-hidden="true" />
+              <Paperclip className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
               <span>Attach</span>
             </button>
 
@@ -560,7 +585,7 @@ export function LeftAIPanel({
               aria-label="Select AI model"
               value={selectedModel}
               onChange={(e) => onSelectModel(e.target.value as AIModelId)}
-              className="bg-[#101010] border border-[rgba(255,50,50,0.2)] text-white text-xs rounded-lg px-2 py-1.5 max-w-[148px] truncate focus:outline-none focus:border-[#FF2020]"
+              className="bg-[#101525] border border-white/[0.1] text-white text-xs rounded-lg px-2 py-1.5 max-w-[148px] truncate focus:outline-none focus:border-[#8B5CF6]"
             >
               <optgroup label="Google Gemini (Default)">
                 {groupedModels.gemini.map((m) => (
@@ -590,7 +615,7 @@ export function LeftAIPanel({
             <button
               type="button"
               onClick={onStopGeneration}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-red-200 rounded-xl bg-red-600/25 border border-red-500/50 hover:bg-red-600/35 transition-all whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-rose-200 rounded-xl bg-rose-500/20 border border-rose-500/45 hover:bg-rose-500/30 transition-all whitespace-nowrap shrink-0"
             >
               <Square className="w-3 h-3 fill-current" aria-hidden="true" />
               <span>Stop</span>
@@ -599,7 +624,7 @@ export function LeftAIPanel({
             <button
               type="submit"
               disabled={!input.trim()}
-              className="btn-red-gradient inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-xl disabled:opacity-40 disabled:pointer-events-none transition-all whitespace-nowrap shrink-0 active:scale-95"
+              className="btn-purple-gradient inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-xl disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap shrink-0"
             >
               <span>Send</span>
               <Send className="w-3.5 h-3.5" aria-hidden="true" />
