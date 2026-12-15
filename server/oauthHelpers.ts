@@ -1,4 +1,9 @@
 import crypto from 'node:crypto';
+import type express from 'express';
+import {
+  getCanonicalAppUrl,
+  isTrustedOrigin,
+} from './config/runtime.ts';
 
 const STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const MAX_PENDING_STATES = 1000;
@@ -34,24 +39,20 @@ const sessions = (globalStore.__oauthSessions ??= new Map());
 export const STATE_COOKIE_NAME = 'oauth_state_nonce';
 export const SESSION_COOKIE_NAME = 'oauth_session';
 
-export function getAppUrl(): string {
-  const raw = process.env['APP_URL'] || 'http://localhost:3000';
-  return raw.replace(/\/+$/, '');
+export function getAppUrl(req?: express.Request): string {
+  return getCanonicalAppUrl(req);
 }
 
-export function getExpectedOrigin(): string {
-  return new URL(getAppUrl()).origin;
+export function getExpectedOrigin(req?: express.Request): string {
+  return new URL(getAppUrl(req)).origin;
 }
 
 export function isAllowedRequestOrigin(originHeader: string | undefined): boolean {
-  if (!originHeader) return false;
-  if (originHeader === getExpectedOrigin()) return true;
-  if (originHeader === 'http://localhost:3000' || originHeader === 'http://127.0.0.1:3000') return true;
-  return false;
+  return isTrustedOrigin(originHeader);
 }
 
-export function getRedirectUri(callbackPath = '/auth/callback'): string {
-  return `${getAppUrl()}${callbackPath}`;
+export function getRedirectUri(callbackPath = '/auth/callback', req?: express.Request): string {
+  return `${getAppUrl(req)}${callbackPath}`;
 }
 
 function sha256Hex(value: string): string {

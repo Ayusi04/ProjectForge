@@ -1,8 +1,14 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import path from 'path';
+import {
+  isProductionRuntime,
+  isServerlessRuntime,
+  isVercelRuntime,
+} from './server/config/runtime.ts';
 import {
   DEFAULT_AI_MODEL_ID,
   getProviderCatalogWithStatus,
@@ -27,7 +33,6 @@ import {
   consumeOAuthState,
   createOAuthState,
   deleteSessionToken,
-  getExpectedOrigin,
   getRedirectUri,
   getSessionEntry,
   getSessionToken,
@@ -132,14 +137,10 @@ import {
   syncProjectMetrics,
 } from './server/services/usageService.ts';
 
-const PORT = Number(process.env.PORT || 3000);
-const IS_PROD = process.env.NODE_ENV === 'production';
-
-async function startServer() {
+export function createApp(): express.Express {
   const app = express();
   app.set('trust proxy', 1);
   app.use(cookieParser());
-  void syncBillingToPostgresIfConfigured();
   app.use('/api/billing/webhooks/stripe', express.raw({ type: 'application/json', limit: '2mb' }));
   app.use('/api/billing/webhooks/razorpay', express.raw({ type: 'application/json', limit: '2mb' }));
   app.use('/api/database/storage/upload', express.json({ limit: '8mb' }));
@@ -874,21 +875,13 @@ async function startServer() {
   function requireAllowedOrigin(req: express.Request, res: express.Response): boolean {
     const origin = req.headers.origin;
     if (!origin) {
-      if (process.env['NODE_ENV'] !== 'production') return true;
+      if (!isProductionRuntime() && !isServerlessRuntime()) return true;
       res.status(403).json({ error: 'Forbidden origin' });
       return false;
     }
-    const expected = getExpectedOrigin();
-    const dynamicHost = `${req.protocol}://${req.headers.host}`;
-    if (
-      origin === expected ||
-      origin === dynamicHost ||
-      origin === 'http://localhost:3000' ||
-      origin === 'http://127.0.0.1:3000'
-    ) {
+    if (isAllowedRequestOrigin(origin)) {
       return true;
     }
-    console.log('ORIGIN REJECTED:', origin, 'expected:', expected, 'dynamicHost:', dynamicHost);
     res.status(403).json({ error: 'Forbidden origin' });
     return false;
   }
@@ -904,7 +897,7 @@ async function startServer() {
       clientSecretConfigured,
       connected: Boolean(session),
       user: session?.user ?? null,
-      callbackUrl: getRedirectUri('/auth/callback'),
+      callbackUrl: getRedirectUri('/auth/callback', req),
     });
   });
 
@@ -926,7 +919,7 @@ async function startServer() {
         clientSecretConfigured,
         connected: Boolean(session),
         user: session?.user ?? null,
-        callbackUrl: getRedirectUri('/auth/callback'),
+        callbackUrl: getRedirectUri('/auth/callback', req),
       },
       aiProviders: getProviderCatalogWithStatus(),
       cloudProviders: getCloudProvidersStatus(),
@@ -934,7 +927,7 @@ async function startServer() {
     });
   });
 
-  app.get('/api/github/auth/url', (_req, res) => {
+  app.get('/api/github/auth/url', (req, res) => {
     const clientId = process.env['GITHUB_CLIENT_ID']?.trim();
     const clientSecret = process.env['GITHUB_CLIENT_SECRET']?.trim();
     if (!clientId || !clientSecret) {
@@ -942,7 +935,7 @@ async function startServer() {
         error:
           'GitHub OAuth is not configured yet. Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Settings > Secrets.',
         code: 'GITHUB_OAUTH_NOT_CONFIGURED',
-        callbackUrl: getRedirectUri('/auth/callback'),
+        callbackUrl: getRedirectUri('/auth/callback', req),
       });
       return;
     }
@@ -955,7 +948,7 @@ async function startServer() {
 
     const params = new URLSearchParams({
       client_id: clientId,
-      redirect_uri: getRedirectUri('/auth/callback'),
+      redirect_uri: getRedirectUri('/auth/callback', req),
       scope: GITHUB_SCOPE,
       state,
     });
@@ -986,7 +979,7 @@ async function startServer() {
           client_id: process.env['GITHUB_CLIENT_ID'] || '',
           client_secret: process.env['GITHUB_CLIENT_SECRET'] || '',
           code,
-          redirect_uri: getRedirectUri('/auth/callback'),
+          redirect_uri: getRedirectUri('/auth/callback', req),
         }),
       });
 
@@ -1591,14 +1584,27 @@ async function startServer() {
     }
   });
 
-  if (!IS_PROD) {
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API route not found.' });
+  });
+
+  return app;
+}
+
+export async function startServer(options?: { port?: number }) {
+  const port = options?.port ?? Number(process.env.PORT || 3000);
+  const isProd = isProductionRuntime();
+  const app = createApp();
+  void syncBillingToPostgresIfConfigured();
+
+  if (!isProd && !isServerlessRuntime()) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else {
+  } else if (!isServerlessRuntime()) {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
@@ -1606,12 +1612,20 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`ProjectForge AI server listening on port ${PORT}`);
+  return app.listen(port, '0.0.0.0', () => {
+    console.log(`ProjectForge AI server listening on port ${port}`);
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start ProjectForge AI server:', err);
-  process.exit(1);
-});
+const isDirectExecution =
+  !isVercelRuntime() &&
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectExecution) {
+  startServer().catch((err) => {
+    console.error('Failed to start ProjectForge AI server:', err);
+    process.exit(1);
+  });
+}
+

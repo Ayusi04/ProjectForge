@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type express from 'express';
+import { isServerlessRuntime } from '../config/runtime.ts';
 import {
   ensureUserBillingAccount,
   getBillingState,
@@ -12,12 +13,24 @@ export const AUTH_SESSION_COOKIE = 'pf_user_session';
 
 const globalAuth = globalThis as typeof globalThis & {
   __pfSessionSecret?: string;
+  __pfSessionSecretWarned?: boolean;
 };
 
 function getSessionSecret(): string {
   const fromEnv = process.env['AUTH_SESSION_SECRET']?.trim();
   if (fromEnv && fromEnv.length >= 16) return fromEnv;
   if (globalAuth.__pfSessionSecret) return globalAuth.__pfSessionSecret;
+
+  if (isServerlessRuntime()) {
+    if (!globalAuth.__pfSessionSecretWarned) {
+      globalAuth.__pfSessionSecretWarned = true;
+      console.warn(
+        '[ProjectForge] AUTH_SESSION_SECRET is not set in serverless environment; using ephemeral per-instance signing key.'
+      );
+    }
+    globalAuth.__pfSessionSecret = crypto.randomBytes(32).toString('hex');
+    return globalAuth.__pfSessionSecret;
+  }
 
   const dataDir = path.resolve(process.cwd(), '.data');
   const secretFile = path.join(dataDir, 'auth-secret.txt');

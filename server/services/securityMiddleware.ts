@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type express from 'express';
+import { isServerlessRuntime } from '../config/runtime.ts';
 
 export interface SecurityEventRecord {
   id: string;
@@ -57,6 +58,11 @@ export function logSecurityEvent(params: {
   };
   events.unshift(record);
   if (events.length > 500) events.length = 500;
+
+  if (isServerlessRuntime()) {
+    console.warn('[ProjectForge SecurityEvent]', JSON.stringify(record));
+    return;
+  }
 
   try {
     const dir = path.dirname(SECURITY_EVENTS_FILE);

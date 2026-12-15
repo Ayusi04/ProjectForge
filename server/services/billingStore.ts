@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { isServerlessRuntime } from '../config/runtime.ts';
 import { getSupabaseEnvFlags, getSupabasePgPool } from './supabaseService.ts';
 
 export type PlanTier = 'FREE' | 'STARTER' | 'PRO' | 'ENTERPRISE';
@@ -399,6 +400,7 @@ const STATE_FILE = path.join(DATA_DIR, 'billing-state.json');
 const globalState = globalThis as typeof globalThis & {
   __pfBillingState?: BillingStateSnapshot;
   __pfPgSchemaReady?: boolean;
+  __pfBillingServerlessWarned?: boolean;
 };
 
 function loadStateFromDisk(): BillingStateSnapshot {
@@ -429,6 +431,15 @@ function loadStateFromDisk(): BillingStateSnapshot {
 }
 
 function persistStateToDisk(state: BillingStateSnapshot) {
+  if (isServerlessRuntime()) {
+    if (!globalState.__pfBillingServerlessWarned) {
+      globalState.__pfBillingServerlessWarned = true;
+      console.warn(
+        '[ProjectForge] Serverless runtime detected: local .data/billing-state.json writes are disabled. Configure Supabase Postgres billing persistence to retain changes across invocations.'
+      );
+    }
+    return;
+  }
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
