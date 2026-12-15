@@ -10,8 +10,8 @@
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #080808;
-    color: #FFFFFF;
+    background-color: #07080f;
+    color: #F8FAFC;
     scroll-behavior: smooth;
   }
 
@@ -39,27 +39,27 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle red custom scrollbar */
+/* Custom smooth scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #080808;
+  background: #07080f;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(220, 20, 60, 0.25);
+  background: rgba(147, 51, 234, 0.25);
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 32, 32, 0.45);
+  background: rgba(168, 85, 247, 0.45);
 }
 
-/* Red-themed animation keyframes */
-@keyframes red-ambient-drift {
+/* Futuristic ambient background drift */
+@keyframes futuristic-ambient-drift {
   0%, 100% {
     opacity: 0.25;
     transform: translate(0, 0) scale(1);
@@ -70,89 +70,51 @@
   }
 }
 
-@keyframes red-streak-slide {
-  0% {
-    transform: translateX(-120%) rotate(-30deg);
-    opacity: 0;
-  }
-  20% {
-    opacity: 0.4;
-  }
-  80% {
-    opacity: 0.3;
-  }
-  100% {
-    transform: translateX(250%) rotate(-30deg);
-    opacity: 0;
-  }
-}
-
-@keyframes particle-rise {
-  0% {
-    transform: translateY(0px) translateX(0px);
-    opacity: 0.1;
-  }
-  50% {
-    transform: translateY(-40px) translateX(12px);
-    opacity: 0.5;
-  }
-  100% {
-    transform: translateY(-90px) translateX(-8px);
-    opacity: 0;
-  }
-}
-
-@keyframes crimson-glow-pulse {
+@keyframes purple-glow-pulse {
   0%, 100% {
-    box-shadow: 0 0 15px rgba(255, 32, 32, 0.25);
+    box-shadow: 0 0 20px rgba(147, 51, 234, 0.25);
   }
   50% {
-    box-shadow: 0 0 35px rgba(255, 32, 32, 0.5), 0 0 50px rgba(220, 20, 60, 0.25);
+    box-shadow: 0 0 45px rgba(168, 85, 247, 0.45), 0 0 60px rgba(59, 130, 246, 0.2);
   }
 }
 
-.animate-red-ambient {
-  animation: red-ambient-drift 14s ease-in-out infinite;
+.animate-futuristic-ambient {
+  animation: futuristic-ambient-drift 14s ease-in-out infinite;
 }
 
-.animate-red-streak {
-  animation: red-streak-slide 20s ease-in-out infinite;
+.animate-purple-glow {
+  animation: purple-glow-pulse 3.5s ease-in-out infinite;
 }
 
-.animate-red-glow {
-  animation: crimson-glow-pulse 3.5s ease-in-out infinite;
-}
-
-.red-particle {
-  animation: particle-rise 6s ease-in-out infinite;
-}
-
-/* Primary Red Gradient Button */
-.btn-red-gradient {
-  background: linear-gradient(135deg, #FF2020 0%, #DC143C 50%, #8B0000 100%);
+/* Electric Purple / Violet / Blue Gradient Button */
+.btn-purple-gradient {
+  background: linear-gradient(135deg, #9333EA 0%, #6366F1 50%, #3B82F6 100%);
   color: #FFFFFF;
-  box-shadow: 0 4px 20px rgba(255, 32, 32, 0.3);
+  box-shadow: 0 4px 25px rgba(147, 51, 234, 0.35);
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.btn-red-gradient:hover {
-  box-shadow: 0 6px 28px rgba(255, 32, 32, 0.5), 0 0 15px rgba(255, 32, 32, 0.4);
+.btn-purple-gradient:hover {
+  box-shadow: 0 6px 32px rgba(168, 85, 247, 0.5), 0 0 20px rgba(59, 130, 246, 0.4);
   filter: brightness(1.08);
   transform: translateY(-1px);
 }
 
-.btn-red-gradient:active {
+.btn-purple-gradient:active {
   transform: translateY(0) scale(0.97);
 }
 
-/* Dark Card with Crimson Hairline Border */
-.card-dark-red {
-  background-color: #171313;
-  border: 1px solid rgba(255, 50, 50, 0.15);
-  transition: all 0.2s ease-in-out;
+/* Glassmorphism Dark Card with Violet/Blue Hairline Border */
+.card-glass-purple {
+  background-color: rgba(15, 17, 26, 0.75);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(168, 85, 247, 0.18);
+  transition: all 0.25s ease-in-out;
 }
 
-.card-dark-red:hover {
-  border-color: rgba(255, 32, 32, 0.4);
-  box-shadow: 0 0 25px rgba(255, 32, 32, 0.15);
+.card-glass-purple:hover {
+  border-color: rgba(168, 85, 247, 0.45);
+  box-shadow: 0 0 30px rgba(147, 51, 234, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transform: translateY(-2px);
 }
