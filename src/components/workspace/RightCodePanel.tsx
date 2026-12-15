@@ -23,11 +23,18 @@ interface RightCodePanelProps {
   files: ProjectFile[];
   folders: string[];
   selectedFilePath: string;
+  editorPreferences?: {
+    editorFont?: string;
+    tabSize?: number;
+    wordWrap?: boolean;
+  };
   onSelectFile: (path: string) => void;
   onChangeFileContent: (path: string, content: string) => void;
   onSaveFile: (path: string) => void;
   onCreateFile: (path: string) => void;
   onCreateFolder: (folderPath: string) => void;
+  onRenameFolder?: (oldFolderPath: string, newFolderPath: string) => void;
+  onDeleteFolder?: (folderPath: string) => void;
   onRenameFile: (oldPath: string, newPath: string) => void;
   onDeleteFile: (path: string) => void;
 }
@@ -47,11 +54,14 @@ export function RightCodePanel({
   files,
   folders,
   selectedFilePath,
+  editorPreferences,
   onSelectFile,
   onChangeFileContent,
   onSaveFile,
   onCreateFile,
   onCreateFolder,
+  onRenameFolder,
+  onDeleteFolder,
   onRenameFile,
   onDeleteFile,
 }: RightCodePanelProps) {
@@ -64,6 +74,8 @@ export function RightCodePanel({
   const [newPathInput, setNewPathInput] = useState('');
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [renamingFolderPath, setRenamingFolderPath] = useState<string | null>(null);
+  const [renameFolderValue, setRenameFolderValue] = useState('');
 
   const treeNodes = useMemo(
     () => buildNestedFolderTree(files, folders),
@@ -128,6 +140,16 @@ export function RightCodePanel({
     setRenameValue('');
   };
 
+  const handleRenameFolderSubmit = (e: FormEvent, oldFolderPath: string) => {
+    e.preventDefault();
+    const clean = renameFolderValue.trim().replace(/^\/+|\/+$/g, '');
+    if (clean && clean !== oldFolderPath && onRenameFolder) {
+      onRenameFolder(oldFolderPath, clean);
+    }
+    setRenamingFolderPath(null);
+    setRenameFolderValue('');
+  };
+
   const handleEditorMount: OnMount = (editor, monaco) => {
     monaco.editor.defineTheme('projectforge-midnight', {
       base: 'vs-dark',
@@ -165,28 +187,100 @@ export function RightCodePanel({
     return nodes.map((node) => {
       if (node.type === 'folder') {
         const isCollapsed = !!collapsedFolders[node.path];
+        if (renamingFolderPath === node.path) {
+          return (
+            <div key={`folder:${node.path}`}>
+              <form
+                onSubmit={(e) => handleRenameFolderSubmit(e, node.path)}
+                style={{ paddingLeft: `${depth * 10 + 8}px` }}
+                className="pr-2 py-1 flex items-center gap-1"
+              >
+                <input
+                  type="text"
+                  autoFocus
+                  value={renameFolderValue}
+                  onChange={(e) => setRenameFolderValue(e.target.value)}
+                  className="flex-1 min-w-0 px-2 py-0.5 text-[11px] font-mono rounded bg-[#080817] border border-[#8257FF]/60 text-white focus:outline-none focus:ring-1 focus:ring-[#8257FF]"
+                />
+                <button type="submit" aria-label="Confirm folder rename" className="p-0.5 text-[#42B9FF]">
+                  <Check className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRenamingFolderPath(null)}
+                  aria-label="Cancel folder rename"
+                  className="p-0.5 text-[#B6A8D9]"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </form>
+              {!isCollapsed && node.children && (
+                <div>{renderTreeNodes(node.children, depth + 1)}</div>
+              )}
+            </div>
+          );
+        }
+
         return (
           <div key={`folder:${node.path}`}>
-            <button
-              type="button"
-              onClick={() =>
-                setCollapsedFolders((prev) => ({ ...prev, [node.path]: !prev[node.path] }))
-              }
+            <div
               style={{ paddingLeft: `${depth * 10 + 8}px` }}
-              className="w-full flex items-center gap-1.5 py-1 pr-2 text-xs text-[#B6A8D9] hover:text-white rounded-md hover:bg-white/[0.04] transition-colors"
+              className="group flex items-center justify-between gap-1 pr-2 py-1 text-xs text-[#B6A8D9] hover:text-white rounded-md hover:bg-white/[0.04] transition-colors"
             >
-              {isCollapsed ? (
-                <ChevronRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() =>
+                  setCollapsedFolders((prev) => ({ ...prev, [node.path]: !prev[node.path] }))
+                }
+                className="flex-1 flex items-center gap-1.5 min-w-0 text-left"
+              >
+                {isCollapsed ? (
+                  <ChevronRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                )}
+                {isCollapsed ? (
+                  <Folder className="w-3.5 h-3.5 text-[#B6A8D9]/75 shrink-0" aria-hidden="true" />
+                ) : (
+                  <FolderOpen className="w-3.5 h-3.5 text-[#8257FF] shrink-0" aria-hidden="true" />
+                )}
+                <span className="font-mono text-[11px] truncate">{node.name}</span>
+              </button>
+
+              {(onRenameFolder || onDeleteFolder) && (
+                <div className="flex items-center gap-1 shrink-0">
+                  {onRenameFolder && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setRenamingFolderPath(node.path);
+                        setRenameFolderValue(node.path);
+                      }}
+                      aria-label={`Rename folder ${node.name}`}
+                      title="Rename folder"
+                      className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-0.5 text-[#B6A8D9] hover:text-white transition-opacity"
+                    >
+                      <Edit3 className="w-3 h-3" />
+                    </button>
+                  )}
+                  {onDeleteFolder && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeleteFolder(node.path);
+                      }}
+                      aria-label={`Delete folder ${node.name}`}
+                      title="Delete folder"
+                      className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-0.5 text-[#B6A8D9] hover:text-[#C4B5FD] transition-opacity"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
               )}
-              {isCollapsed ? (
-                <Folder className="w-3.5 h-3.5 text-[#B6A8D9]/75 shrink-0" aria-hidden="true" />
-              ) : (
-                <FolderOpen className="w-3.5 h-3.5 text-[#8257FF] shrink-0" aria-hidden="true" />
-              )}
-              <span className="font-mono text-[11px] truncate">{node.name}</span>
-            </button>
+            </div>
             {!isCollapsed && node.children && (
               <div>{renderTreeNodes(node.children, depth + 1)}</div>
             )}
@@ -458,11 +552,14 @@ export function RightCodePanel({
                   minimap: { enabled: false },
                   fontSize: 12,
                   lineHeight: 20,
-                  fontFamily: '"JetBrains Mono", ui-monospace, monospace',
+                  fontFamily: `"${editorPreferences?.editorFont || 'JetBrains Mono'}", ui-monospace, monospace`,
                   scrollBeyondLastLine: false,
-                  wordWrap: 'on',
+                  wordWrap: editorPreferences?.wordWrap === false ? 'off' : 'on',
                   automaticLayout: true,
-                  tabSize: 2,
+                  tabSize:
+                    typeof editorPreferences?.tabSize === 'number'
+                      ? editorPreferences.tabSize
+                      : 2,
                   padding: { top: 12, bottom: 12 },
                 }}
               />

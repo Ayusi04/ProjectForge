@@ -20,6 +20,7 @@ interface ProjectCardProps {
   onNavigateToGitHub?: () => void;
   onNavigateToDatabase?: () => void;
   onNavigateToDeployments?: () => void;
+  onRenameProject?: (project: Project) => void;
   onDuplicateProject?: (projectId: string) => void;
   onDeleteProject?: (projectId: string) => void;
 }
@@ -30,6 +31,7 @@ export function ProjectCard({
   onNavigateToGitHub,
   onNavigateToDatabase,
   onNavigateToDeployments,
+  onRenameProject,
   onDuplicateProject,
   onDeleteProject,
 }: ProjectCardProps) {
@@ -208,6 +210,19 @@ export function ProjectCard({
                     </div>
 
                     <div className="py-1">
+                      {onRenameProject && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            onRenameProject(project);
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-[#B6A8D9] hover:bg-white/[0.06] hover:text-white transition-colors text-left"
+                        >
+                          <Code2 className="w-3.5 h-3.5 text-[#C4B5FD]" />
+                          <span>Rename / Details</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -232,9 +247,9 @@ export function ProjectCard({
                             showFeedback('Project preserved');
                           }
                         }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 text-[#B6A8D9] hover:text-white hover:bg-[#8257FF]/15 transition-colors text-left"
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-[#B6A8D9] hover:text-rose-200 hover:bg-rose-500/15 transition-colors text-left"
                       >
-                        <Trash2 className="w-3.5 h-3.5 text-[#B6A8D9]" />
+                        <Trash2 className="w-3.5 h-3.5 text-rose-300/80" />
                         <span>Delete Project</span>
                       </button>
                     </div>

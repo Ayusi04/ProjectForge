@@ -7,8 +7,10 @@ import {
   EyeOff,
   FolderGit2,
   History,
+  Loader2,
   Rocket,
   Save,
+  Settings2,
   Share2,
   Sparkles,
 } from 'lucide-react';
@@ -20,6 +22,8 @@ interface WorkspaceTopBarProps {
   models: AIModelOption[];
   selectedModel: AIModelId;
   hasUnsavedChanges: boolean;
+  isSaving?: boolean;
+  saveError?: string | null;
   showPreview: boolean;
   versionCount: number;
   onBackToDashboard: () => void;
@@ -27,6 +31,7 @@ interface WorkspaceTopBarProps {
   onSaveProject: () => void;
   onSelectModel: (modelId: AIModelId) => void;
   onOpenHistory: () => void;
+  onOpenProjectSettings?: () => void;
   onOpenGitHub: () => void;
   onOpenDatabase: () => void;
   onTogglePreview: () => void;
@@ -39,6 +44,8 @@ export function WorkspaceTopBar({
   models,
   selectedModel,
   hasUnsavedChanges,
+  isSaving = false,
+  saveError = null,
   showPreview,
   versionCount,
   onBackToDashboard,
@@ -46,6 +53,7 @@ export function WorkspaceTopBar({
   onSaveProject,
   onSelectModel,
   onOpenHistory,
+  onOpenProjectSettings,
   onOpenGitHub,
   onOpenDatabase,
   onTogglePreview,
@@ -95,14 +103,30 @@ export function WorkspaceTopBar({
         <button
           type="button"
           onClick={onSaveProject}
-          title={hasUnsavedChanges ? 'Save workspace changes (Cmd+S)' : 'All workspace files saved'}
+          disabled={isSaving}
+          title={
+            saveError
+              ? saveError
+              : isSaving
+                ? 'Syncing workspace changes...'
+                : hasUnsavedChanges
+                  ? 'Save workspace changes (Cmd+S)'
+                  : 'All workspace files saved'
+          }
           className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 border ${
-            hasUnsavedChanges
-              ? 'text-[#42B9FF] bg-[#42B9FF]/15 border-[#42B9FF]/40 hover:bg-[#42B9FF]/25 shadow-sm'
-              : 'text-[#DDD6FE] border-white/[0.08] bg-[#080817] hover:text-white'
+            saveError
+              ? 'text-rose-200 bg-rose-500/15 border-rose-400/40'
+              : hasUnsavedChanges
+                ? 'text-[#42B9FF] bg-[#42B9FF]/15 border-[#42B9FF]/40 hover:bg-[#42B9FF]/25 shadow-sm'
+                : 'text-[#DDD6FE] border-white/[0.08] bg-[#080817] hover:text-white'
           }`}
         >
-          {hasUnsavedChanges ? (
+          {isSaving ? (
+            <>
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#42B9FF]" aria-hidden="true" />
+              <span>Saving...</span>
+            </>
+          ) : hasUnsavedChanges ? (
             <>
               <Save className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Save Changes</span>
@@ -131,6 +155,18 @@ export function WorkspaceTopBar({
             </option>
           ))}
         </select>
+
+        {onOpenProjectSettings && (
+          <button
+            type="button"
+            onClick={onOpenProjectSettings}
+            title="Project settings & build configuration"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#DDD6FE] bg-[#080817] border border-white/[0.08] hover:border-[#8257FF]/45 hover:text-white rounded-lg transition-colors whitespace-nowrap shrink-0 hidden sm:inline-flex"
+          >
+            <Settings2 className="w-3.5 h-3.5 text-[#C4B5FD]" aria-hidden="true" />
+            <span>Settings</span>
+          </button>
+        )}
 
         <button
           type="button"

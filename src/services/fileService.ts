@@ -46,6 +46,22 @@ export function formatTimestampNow(): string {
   return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+export function formatIsoDisplayTime(isoOrDisplay?: string): string {
+  if (!isoOrDisplay) return 'Just now';
+  const parsed = Date.parse(isoOrDisplay);
+  if (!Number.isFinite(parsed)) return isoOrDisplay;
+  const diffMs = Date.now() - parsed;
+  if (diffMs >= 0 && diffMs < 60_000) return 'Just now';
+  if (diffMs >= 0 && diffMs < 3_600_000) return `${Math.floor(diffMs / 60_000)}m ago`;
+  if (diffMs >= 0 && diffMs < 86_400_000) return `${Math.floor(diffMs / 3_600_000)}h ago`;
+  return new Date(parsed).toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 export function createFileObject(
   rawPath: string,
   content = '',

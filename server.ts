@@ -144,10 +144,15 @@ import {
   recordCloudUsage,
   syncProjectMetrics,
 } from './server/services/usageService.ts';
+import {
+  createWorkspaceService,
+  type WorkspaceService,
+} from './server/services/workspaceService.ts';
 
 export interface CreateAppOptions {
   verifyToken?: TokenVerifier;
   resolveUserRole?: RoleResolver;
+  workspaceStore?: WorkspaceService;
 }
 
 export function createApp(options?: CreateAppOptions): express.Express {
@@ -158,7 +163,10 @@ export function createApp(options?: CreateAppOptions): express.Express {
   app.use('/api/billing/webhooks/razorpay', express.raw({ type: 'application/json', limit: '2mb' }));
   app.use('/api/database/storage/upload', express.json({ limit: '8mb' }));
   app.use('/api/github/repos', express.json({ limit: '10mb' }));
+  app.use('/api/projects', express.json({ limit: '6mb' }));
   app.use(express.json({ limit: '2mb' }));
+
+  const workspaceService = options?.workspaceStore ?? createWorkspaceService();
 
   const { requireAuth, requireAdmin } = createAuthMiddlewares(options);
   const authRateLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 30 });
@@ -1508,6 +1516,282 @@ export function createApp(options?: CreateAppOptions): express.Express {
     }
 
     res.json({ ok: true });
+  });
+
+  // --- Workspace Persistence Routes (Profile, Projects, Files, Folders, Versions, Settings) ---
+
+  const handleWorkspaceError = (res: express.Response, err: unknown, fallbackMessage: string) => {
+    const e = err as Error & { status?: number; code?: string };
+    const status = typeof e.status === 'number' && e.status >= 400 && e.status < 600 ? e.status : 500;
+    const code = e.code || (status >= 500 ? 'WORKSPACE_INTERNAL_ERROR' : 'WORKSPACE_REQUEST_ERROR');
+    const message = status >= 500 && code === 'WORKSPACE_INTERNAL_ERROR' ? fallbackMessage : e.message || fallbackMessage;
+    res.status(status).json({ error: message, code });
+  };
+
+  app.get('/api/profile', requireAuth, async (req, res) => {
+    try {
+      const data = await workspaceService.getUserProfileAndPreferences(req.authUser!);
+      res.json(data);
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to load user profile.');
+    }
+  });
+
+  app.patch('/api/profile', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const data = await workspaceService.updateUserProfileAndPreferences(
+        req.authUser!,
+        (req.body ?? {}) as Record<string, unknown>
+      );
+      res.json(data);
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to update user profile.');
+    }
+  });
+
+  app.get('/api/projects', requireAuth, async (req, res) => {
+    try {
+      const projects = await workspaceService.listUserProjects(req.authUser!.userId);
+      res.json({ projects });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to load projects.');
+    }
+  });
+
+  app.post('/api/projects', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const project = await workspaceService.createProject(
+        req.authUser!,
+        (req.body ?? {}) as Record<string, unknown>
+      );
+      res.status(201).json({ project });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to create project.');
+    }
+  });
+
+  app.post('/api/projects/import-local', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const result = await workspaceService.importLocalProjects(
+        req.authUser!,
+        (req.body ?? {}) as Record<string, unknown>
+      );
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to import local workspace projects.');
+    }
+  });
+
+  app.get('/api/projects/:projectId', requireAuth, async (req, res) => {
+    try {
+      const project = await workspaceService.getProject(req.params.projectId, req.authUser!.userId);
+      res.json({ project });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to load project.');
+    }
+  });
+
+  app.patch('/api/projects/:projectId', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const project = await workspaceService.updateProject(
+        req.params.projectId,
+        req.authUser!.userId,
+        (req.body ?? {}) as Record<string, unknown>
+      );
+      res.json({ project });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to update project.');
+    }
+  });
+
+  app.delete('/api/projects/:projectId', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const result = await workspaceService.deleteProject(req.params.projectId, req.authUser!.userId);
+      res.json(result);
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to delete project.');
+    }
+  });
+
+  app.post('/api/projects/:projectId/files', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const result = await workspaceService.upsertSingleFile(
+        req.params.projectId,
+        req.authUser!.userId,
+        (req.body ?? {}) as Record<string, unknown>
+      );
+      res.json(result);
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to save file.');
+    }
+  });
+
+  app.put('/api/projects/:projectId/files/batch', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const result = await workspaceService.saveFilesBatch(
+        req.params.projectId,
+        req.authUser!.userId,
+        (req.body ?? {}) as Record<string, unknown>
+      );
+      res.json(result);
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to save project files.');
+    }
+  });
+
+  app.post('/api/projects/:projectId/files/rename', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const result = await workspaceService.renameProjectFile(
+        req.params.projectId,
+        req.authUser!.userId,
+        (req.body ?? {}) as Record<string, unknown>
+      );
+      res.json(result);
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to rename file.');
+    }
+  });
+
+  app.delete('/api/projects/:projectId/files', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const filePath = (req.body as { path?: unknown } | undefined)?.path ?? req.query.path;
+      const result = await workspaceService.deleteProjectFile(
+        req.params.projectId,
+        req.authUser!.userId,
+        filePath
+      );
+      res.json(result);
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to delete file.');
+    }
+  });
+
+  app.post('/api/projects/:projectId/folders', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const folderPath = (req.body as { folderPath?: unknown; path?: unknown } | undefined)?.folderPath ??
+        (req.body as { path?: unknown } | undefined)?.path;
+      const result = await workspaceService.createProjectFolder(
+        req.params.projectId,
+        req.authUser!.userId,
+        folderPath
+      );
+      res.json(result);
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to create folder.');
+    }
+  });
+
+  app.patch('/api/projects/:projectId/folders/rename', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const project = await workspaceService.renameProjectFolder(
+        req.params.projectId,
+        req.authUser!.userId,
+        (req.body ?? {}) as Record<string, unknown>
+      );
+      res.json({ project });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to rename folder.');
+    }
+  });
+
+  app.delete('/api/projects/:projectId/folders', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const body = (req.body ?? {}) as { folderPath?: unknown; deleteFiles?: unknown };
+      const project = await workspaceService.deleteProjectFolder(req.params.projectId, req.authUser!.userId, {
+        folderPath: body.folderPath ?? req.query.folderPath,
+        deleteFiles: body.deleteFiles ?? (req.query.deleteFiles !== 'false'),
+      });
+      res.json({ project });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to delete folder.');
+    }
+  });
+
+  app.get('/api/projects/:projectId/versions', requireAuth, async (req, res) => {
+    try {
+      const versions = await workspaceService.listProjectVersions(req.params.projectId, req.authUser!.userId);
+      res.json({ versions });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to load version history.');
+    }
+  });
+
+  app.post('/api/projects/:projectId/versions', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const version = await workspaceService.createProjectVersion(
+        req.params.projectId,
+        req.authUser!.userId,
+        (req.body ?? {}) as Record<string, unknown>
+      );
+      res.status(201).json({ version });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to save version snapshot.');
+    }
+  });
+
+  app.post('/api/projects/:projectId/versions/:versionId/restore', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const result = await workspaceService.restoreProjectVersion(
+        req.params.projectId,
+        req.params.versionId,
+        req.authUser!.userId
+      );
+      res.json(result);
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to restore project version.');
+    }
+  });
+
+  app.get('/api/projects/:projectId/settings', requireAuth, async (req, res) => {
+    try {
+      const settings = await workspaceService.getProjectSettings(req.params.projectId, req.authUser!.userId);
+      res.json({ settings });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to load project settings.');
+    }
+  });
+
+  app.put('/api/projects/:projectId/settings', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const settings = await workspaceService.updateProjectSettings(
+        req.params.projectId,
+        req.authUser!.userId,
+        (req.body ?? {}) as Record<string, unknown>
+      );
+      res.json({ settings });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to update project settings.');
+    }
+  });
+
+  app.put('/api/projects/:projectId/messages', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const body = (req.body ?? {}) as { messages?: unknown };
+      const messages = await workspaceService.syncProjectMessages(
+        req.params.projectId,
+        req.authUser!.userId,
+        body.messages
+      );
+      res.json({ messages });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to save AI conversation history.');
+    }
   });
 
   // --- SaaS Billing, Subscriptions, Usage Metering & Payment Routes ---

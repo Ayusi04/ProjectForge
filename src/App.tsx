@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ShieldAlert } from 'lucide-react';
+import { FolderKanban, Loader2, Plus, ShieldAlert } from 'lucide-react';
 import { CreateProjectModal } from './components/ui/CreateProjectModal';
 import { DashboardLayout } from './components/layout/DashboardLayout';
 import { useNavigation } from './hooks/useNavigation';
@@ -32,14 +32,16 @@ export default function App() {
   const [serverUser, setServerUser] = useState<ServerSessionUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [recoveryMode, setRecoveryMode] = useState(false);
-  const store = useProjectStore(Boolean(serverUser));
+  const store = useProjectStore(Boolean(serverUser), serverUser?.userId);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [templateNotice, setTemplateNotice] = useState<string | null>(null);
 
   const activeProject =
     store.projects.find(
       (p) => p.id === (route.name === 'builder' ? route.projectId : store.activeProjectId)
-    ) ?? store.projects[0];
+    ) ??
+    store.projects[0] ??
+    null;
 
   const syncVerifiedSession = useCallback(async () => {
     const token = await getAuthAccessToken();
@@ -101,7 +103,7 @@ export default function App() {
 
   // Keep server-side project count and workspace storage metrics synchronized for signed-in users
   useEffect(() => {
-    if (!serverUser) return;
+    if (!serverUser || store.projectsLoading) return;
     const totalBytes = store.projects.reduce(
       (sum, proj) => sum + proj.files.reduce((fSum, f) => fSum + (f.content?.length ?? 0), 0),
       0
@@ -111,7 +113,7 @@ export default function App() {
       projectCount: store.projects.length,
       storageMb,
     });
-  }, [serverUser, store.projects]);
+  }, [serverUser, store.projects, store.projectsLoading]);
 
   const handlePlanUpdated = useCallback(
     (planName: string) => {
@@ -122,7 +124,7 @@ export default function App() {
             ? 'Pro'
             : 'Starter';
       if (store.user.plan !== normalized) {
-        store.updateUser({ plan: normalized });
+        void store.updateUser({ plan: normalized });
       }
     },
     [store]
@@ -142,8 +144,11 @@ export default function App() {
     if (!check.ok) {
       return check.error || 'Project quota exceeded for your current plan.';
     }
-    const created = store.createProject(input);
-    navigate({ name: 'builder', projectId: created.id });
+    const res = await store.createProject(input);
+    if (res.error || !res.project) {
+      return res.error || 'Failed to create project.';
+    }
+    navigate({ name: 'builder', projectId: res.project.id });
   };
 
   const handleCreateWithPrompt = async (
@@ -158,18 +163,17 @@ export default function App() {
     }
     const words = promptText.trim().split(/\s+/).slice(0, 4).join(' ');
     const name = words.length > 0 ? words : 'New AI Project';
-    const created = store.createProject({
+    const res = await store.createProject({
       name,
       description: promptText,
       framework,
+      initialPrompt: promptText,
     });
-    store.appendProjectMessage(created.id, {
-      id: `msg_u_${Date.now()}`,
-      role: 'user',
-      content: promptText,
-      timestamp: 'Just now',
-    });
-    navigate({ name: 'builder', projectId: created.id });
+    if (res.error || !res.project) {
+      setTemplateNotice(res.error || 'Failed to create project.');
+      return;
+    }
+    navigate({ name: 'builder', projectId: res.project.id });
   };
 
   const handleUseTemplate = async (template: {
@@ -184,13 +188,17 @@ export default function App() {
       setTemplateNotice(check.error || 'Project quota exceeded. Upgrade your plan to create more projects.');
       return;
     }
-    const created = store.createProject({
+    const res = await store.createProject({
       name: template.name,
       description: template.description,
       framework: template.framework,
       previewVariant: template.previewVariant,
     });
-    navigate({ name: 'builder', projectId: created.id });
+    if (res.error || !res.project) {
+      setTemplateNotice(res.error || 'Failed to create project from template.');
+      return;
+    }
+    navigate({ name: 'builder', projectId: res.project.id });
   };
 
   const handleDuplicateProject = async (projectId: string) => {
@@ -202,13 +210,23 @@ export default function App() {
       setTemplateNotice(check.error || 'Project quota exceeded for your current plan.');
       return;
     }
-    const duplicated = store.createProject({
+    const res = await store.createProject({
       name: `${source.name} Copy`,
       description: source.description,
       framework: source.framework,
       previewVariant: source.previewVariant,
+      folders: source.folders,
+      files: source.files.map((f) => ({
+        path: f.path,
+        content: f.content,
+        language: f.language,
+      })),
     });
-    navigate({ name: 'builder', projectId: duplicated.id });
+    if (res.error || !res.project) {
+      setTemplateNotice(res.error || 'Failed to duplicate project.');
+      return;
+    }
+    navigate({ name: 'builder', projectId: res.project.id });
   };
 
   if (recoveryMode) {
@@ -241,7 +259,9 @@ export default function App() {
         onOpenDemoBuilder={() =>
           navigate(
             serverUser
-              ? { name: 'builder', projectId: activeProject.id }
+              ? activeProject
+                ? { name: 'builder', projectId: activeProject.id }
+                : { name: 'projects' }
               : { name: 'login' }
           )
         }
@@ -317,6 +337,62 @@ export default function App() {
   }
 
   if (route.name === 'builder') {
+    if (!activeProject) {
+      return (
+        <div className="min-h-screen bg-[#080808] text-slate-100 flex items-center justify-center p-6">
+          <div className="max-w-md w-full rounded-2xl bg-[#171313] border border-red-500/20 p-7 text-center space-y-4">
+            {store.projectsLoading ? (
+              <>
+                <Loader2 className="w-8 h-8 text-[#FF2020] animate-spin mx-auto" />
+                <h2 className="font-display text-lg font-semibold text-white">
+                  Loading Your Workspace...
+                </h2>
+                <p className="text-xs text-[#A1A1AA]">
+                  Fetching your projects, files, and settings from Supabase.
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="w-12 h-12 rounded-2xl bg-red-500/10 border border-red-500/25 flex items-center justify-center mx-auto text-[#FF2020]">
+                  <FolderKanban className="w-5 h-5" />
+                </div>
+                <h2 className="font-display text-lg font-semibold text-white">
+                  No Active Project Selected
+                </h2>
+                <p className="text-xs text-[#A1A1AA] leading-relaxed">
+                  {store.projectsError ||
+                    'Create your first Supabase-backed project or choose one from your workspace.'}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setCreateModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-xl bg-gradient-to-r from-[#8B0000] to-[#FF2020] text-white"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Create Project
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate({ name: 'projects' })}
+                    className="px-4 py-2 text-xs font-medium rounded-xl bg-[#101010] border border-white/10 text-[#A1A1AA] hover:text-white transition-colors"
+                  >
+                    Back to Projects
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+          <CreateProjectModal
+            open={createModalOpen}
+            onClose={() => setCreateModalOpen(false)}
+            onCreate={handleCreateProject}
+            onUpgradePlan={() => navigate({ name: 'pricing' })}
+          />
+        </div>
+      );
+    }
+
     return (
       <BuilderWorkspacePage
         project={activeProject}
@@ -325,16 +401,22 @@ export default function App() {
         cloudProviders={store.cloudProviders}
         selectedModel={store.selectedModel}
         focusPanel={route.focusPanel}
+        isSaving={store.workspaceSaving}
+        saveError={store.workspaceError}
         onSelectModel={store.setSelectedModel}
         onSelectProject={store.setActiveProject}
         onNavigate={navigate}
         onCreateFile={store.createFile}
         onCreateFolder={store.createFolder}
+        onRenameFolder={store.renameFolder}
+        onDeleteFolder={store.deleteFolder}
         onRenameFile={store.renameFile}
         onDeleteFile={store.deleteFile}
         onUpdateFile={(projectId, path, content) => store.updateProjectFile(projectId, path, content)}
         onSaveFile={store.saveSingleFile}
         onSaveProject={store.markProjectSaved}
+        onUpdateProject={store.updateProjectDetails}
+        onSaveProjectSettings={store.updateProjectSettings}
         onAppendMessage={store.appendProjectMessage}
         onUpdateMessage={store.updateProjectMessage}
         onRemoveMessagesFrom={store.removeMessagesFrom}
@@ -371,7 +453,7 @@ export default function App() {
         user={store.user}
         isAdmin={Boolean(serverUser.isAdmin)}
         projects={store.projects}
-        activeProjectId={activeProject.id}
+        activeProjectId={activeProject?.id ?? ''}
         breadcrumb={breadcrumbMap[route.name] ?? 'Overview'}
         onSelectProject={store.setActiveProject}
         onNavigate={navigate}
@@ -401,6 +483,9 @@ export default function App() {
           <DashboardOverviewPage
             user={store.user}
             projects={store.projects}
+            projectsLoading={store.projectsLoading}
+            projectsError={store.projectsError}
+            onRetryLoad={() => void store.refreshWorkspace()}
             deployments={store.deployments}
             models={store.aiModels}
             selectedModel={store.selectedModel}
@@ -410,6 +495,14 @@ export default function App() {
             onViewAllProjects={() => navigate({ name: 'projects' })}
             onCreateWithPrompt={handleCreateWithPrompt}
             onDuplicateProject={(pid) => void handleDuplicateProject(pid)}
+            onUpdateProject={store.updateProjectDetails}
+            onDeleteProject={store.deleteProject}
+            localImportCandidates={store.localImportCandidates}
+            isImportingLocal={store.isImportingLocal}
+            importLocalResult={store.importLocalResult}
+            localImportDismissed={store.localImportDismissed}
+            onImportLocalProjects={store.importLocalProjectsToAccount}
+            onDismissLocalImport={store.dismissLocalImportBanner}
             onNavigate={navigate}
           />
         )}
@@ -417,12 +510,23 @@ export default function App() {
         {route.name === 'projects' && (
           <ProjectsPage
             projects={store.projects}
+            projectsLoading={store.projectsLoading}
+            projectsError={store.projectsError}
+            onRetryLoad={() => void store.refreshWorkspace()}
             onOpenProject={handleOpenProject}
             onCreateProject={() => setCreateModalOpen(true)}
             onNavigateToGitHub={() => navigate({ name: 'github' })}
             onNavigateToDatabase={() => navigate({ name: 'database' })}
             onNavigateToDeployments={() => navigate({ name: 'deployments' })}
             onDuplicateProject={(pid) => void handleDuplicateProject(pid)}
+            onUpdateProject={store.updateProjectDetails}
+            onDeleteProject={store.deleteProject}
+            localImportCandidates={store.localImportCandidates}
+            isImportingLocal={store.isImportingLocal}
+            importLocalResult={store.importLocalResult}
+            localImportDismissed={store.localImportDismissed}
+            onImportLocalProjects={store.importLocalProjectsToAccount}
+            onDismissLocalImport={store.dismissLocalImportBanner}
           />
         )}
 
@@ -539,7 +643,15 @@ export default function App() {
             models={store.aiModels}
             cloudProviders={store.cloudProviders}
             selectedModel={store.selectedModel}
+            globalSettings={store.globalSettings}
+            isAuthenticated={Boolean(serverUser)}
+            profileSaving={store.profileSaving}
+            localImportCandidates={store.localImportCandidates}
+            isImportingLocal={store.isImportingLocal}
+            importLocalResult={store.importLocalResult}
+            onImportLocalProjects={store.importLocalProjectsToAccount}
             onUpdateUser={store.updateUser}
+            onSaveProfileAndPreferences={store.saveProfileAndPreferences}
             onSelectModel={store.setSelectedModel}
             onResetWorkspace={store.resetDemoWorkspace}
             onOpenIntegrations={() => navigate({ name: 'integrations' })}

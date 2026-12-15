@@ -4,38 +4,72 @@ import {
   FolderPlus,
   Grid,
   List,
+  Loader2,
+  RefreshCw,
   Search,
   ArrowUpRight,
   Sparkles,
 } from 'lucide-react';
-import type { Project, ProjectStatus } from '../types';
+import type { LocalMigrationCandidate, Project, ProjectFramework, ProjectStatus } from '../types';
 import { ProjectCard } from '../components/ui/ProjectCard';
+import {
+  DeleteProjectModal,
+  LocalMigrationBanner,
+  RenameProjectModal,
+} from '../components/ui/ProjectActionsModals';
 import { StatusBadge } from '../components/ui/StatusBadge';
 
 interface ProjectsPageProps {
   projects: Project[];
+  projectsLoading?: boolean;
+  projectsError?: string | null;
+  onRetryLoad?: () => void;
   onOpenProject: (projectId: string) => void;
   onCreateProject: () => void;
   onNavigateToGitHub?: () => void;
   onNavigateToDatabase?: () => void;
   onNavigateToDeployments?: () => void;
   onDuplicateProject?: (projectId: string) => void;
+  onUpdateProject?: (
+    projectId: string,
+    patch: { name: string; description: string; framework: ProjectFramework }
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onDeleteProject?: (projectId: string) => Promise<{ ok: boolean; error?: string }>;
+  localImportCandidates?: LocalMigrationCandidate[];
+  isImportingLocal?: boolean;
+  importLocalResult?: { importedCount: number; skippedCount: number; error?: string } | null;
+  localImportDismissed?: boolean;
+  onImportLocalProjects?: (localIds?: string[]) => Promise<unknown>;
+  onDismissLocalImport?: () => void;
 }
 
 const STATUS_FILTERS: ('All' | ProjectStatus)[] = ['All', 'Ready', 'Deployed', 'Building', 'Draft'];
 
 export function ProjectsPage({
   projects,
+  projectsLoading = false,
+  projectsError = null,
+  onRetryLoad,
   onOpenProject,
   onCreateProject,
   onNavigateToGitHub,
   onNavigateToDatabase,
   onNavigateToDeployments,
   onDuplicateProject,
+  onUpdateProject,
+  onDeleteProject,
+  localImportCandidates = [],
+  isImportingLocal = false,
+  importLocalResult = null,
+  localImportDismissed = false,
+  onImportLocalProjects,
+  onDismissLocalImport,
 }: ProjectsPageProps) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'All' | ProjectStatus>('All');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
+  const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const [deletingProject, setDeletingProject] = useState<Project | null>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -76,6 +110,33 @@ export function ProjectsPage({
           <span>New Project</span>
         </button>
       </div>
+
+      {onImportLocalProjects && (
+        <LocalMigrationBanner
+          candidates={localImportCandidates}
+          isImporting={isImportingLocal}
+          importResult={importLocalResult}
+          dismissed={localImportDismissed}
+          onImport={onImportLocalProjects}
+          onDismiss={onDismissLocalImport}
+        />
+      )}
+
+      {projectsError && (
+        <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-400/35 text-xs text-rose-200 flex items-center justify-between gap-3">
+          <span>{projectsError}</span>
+          {onRetryLoad && (
+            <button
+              type="button"
+              onClick={onRetryLoad}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#080817] border border-white/15 text-white hover:border-[#8257FF]/50 shrink-0"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Retry</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Quick Metrics Bar */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-2xl bg-[#211638]/75 backdrop-blur-xl border border-[#8257FF]/20 text-xs shadow-lg">
@@ -172,7 +233,30 @@ export function ProjectsPage({
       </div>
 
       {/* Content */}
-      {filtered.length === 0 ? (
+      {projectsLoading ? (
+        <div className="card-glass-purple p-14 rounded-2xl text-center space-y-3">
+          <Loader2 className="w-6 h-6 text-[#42B9FF] animate-spin mx-auto" />
+          <p className="text-sm font-semibold text-white">Loading your workspace projects...</p>
+          <p className="text-xs text-[#B6A8D9]">Syncing files, snapshots, and settings from Supabase.</p>
+        </div>
+      ) : projects.length === 0 ? (
+        <div className="card-glass-purple p-14 rounded-2xl text-center space-y-3">
+          <div className="w-10 h-10 rounded-xl bg-[#8257FF]/15 border border-[#8257FF]/35 flex items-center justify-center mx-auto text-[#42B9FF]">
+            <Sparkles className="w-5 h-5" />
+          </div>
+          <p className="text-sm font-semibold text-white">No workspace projects yet</p>
+          <p className="text-xs text-[#B6A8D9] max-w-sm mx-auto">
+            Create your first AI-powered project or import existing local workspace backups.
+          </p>
+          <button
+            type="button"
+            onClick={onCreateProject}
+            className="btn-purple-gradient px-4 py-2 text-xs font-semibold text-white rounded-xl"
+          >
+            Create First Project
+          </button>
+        </div>
+      ) : filtered.length === 0 ? (
         <div className="card-glass-purple p-14 rounded-2xl text-center space-y-3">
           <div className="w-10 h-10 rounded-xl bg-[#8257FF]/15 border border-[#8257FF]/35 flex items-center justify-center mx-auto text-[#42B9FF]">
             <Sparkles className="w-5 h-5" />
@@ -207,7 +291,9 @@ export function ProjectsPage({
                 onNavigateToGitHub={onNavigateToGitHub}
                 onNavigateToDatabase={onNavigateToDatabase}
                 onNavigateToDeployments={onNavigateToDeployments}
+                onRenameProject={onUpdateProject ? (p) => setEditingProject(p) : undefined}
                 onDuplicateProject={onDuplicateProject}
+                onDeleteProject={onDeleteProject ? () => setDeletingProject(project) : undefined}
               />
             </motion.div>
           ))}
@@ -274,6 +360,22 @@ export function ProjectsPage({
             </table>
           </div>
         </div>
+      )}
+
+      {onUpdateProject && (
+        <RenameProjectModal
+          project={editingProject}
+          onClose={() => setEditingProject(null)}
+          onSave={onUpdateProject}
+        />
+      )}
+
+      {onDeleteProject && (
+        <DeleteProjectModal
+          project={deletingProject}
+          onClose={() => setDeletingProject(null)}
+          onConfirmDelete={onDeleteProject}
+        />
       )}
     </div>
   );

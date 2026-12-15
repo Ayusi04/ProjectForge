@@ -4,6 +4,7 @@ import {
   Database,
   ExternalLink,
   FolderGit2,
+  HardDriveUpload,
   Palette,
   RefreshCw,
   Rocket,
@@ -18,8 +19,11 @@ import type {
   AIModelOption,
   CloudProviderInfo,
   GitHubAuthStatus,
+  LocalMigrationCandidate,
+  ProjectSettingsConfig,
   SupabaseConnectionStatus,
   UserProfile,
+  WorkspaceUiPreferences,
 } from '../types';
 import { FallbackImage } from '../components/ui/FallbackImage';
 
@@ -28,7 +32,21 @@ interface SettingsPageProps {
   models: AIModelOption[];
   cloudProviders: CloudProviderInfo[];
   selectedModel: AIModelId;
-  onUpdateUser: (patch: Partial<UserProfile>) => void;
+  globalSettings?: ProjectSettingsConfig;
+  isAuthenticated?: boolean;
+  profileSaving?: boolean;
+  localImportCandidates?: LocalMigrationCandidate[];
+  isImportingLocal?: boolean;
+  importLocalResult?: { importedCount: number; skippedCount: number; error?: string } | null;
+  onImportLocalProjects?: (localIds?: string[]) => Promise<unknown>;
+  onUpdateUser: (patch: Partial<UserProfile>) => Promise<{ ok: boolean; error?: string }> | void;
+  onSaveProfileAndPreferences?: (input: {
+    displayName?: string;
+    roleTitle?: string;
+    organization?: string;
+    uiPreferences?: WorkspaceUiPreferences;
+    preferences?: Partial<ProjectSettingsConfig>;
+  }) => Promise<{ ok: boolean; error?: string }>;
   onSelectModel: (modelId: AIModelId) => void;
   onResetWorkspace: () => void;
   onOpenIntegrations: () => void;
@@ -46,7 +64,15 @@ export function SettingsPage({
   user,
   models,
   selectedModel,
+  globalSettings,
+  isAuthenticated = false,
+  profileSaving = false,
+  localImportCandidates = [],
+  isImportingLocal = false,
+  importLocalResult = null,
+  onImportLocalProjects,
   onUpdateUser,
+  onSaveProfileAndPreferences,
   onSelectModel,
   onResetWorkspace,
   onOpenIntegrations,
@@ -55,26 +81,67 @@ export function SettingsPage({
 
   const [name, setName] = useState(user.name);
   const [role, setRole] = useState(user.role);
-  const [email] = useState(user.email);
-  const [organization, setOrganization] = useState('Northstar Labs');
+  const [email, setEmail] = useState(user.email);
+  const [organization, setOrganization] = useState(user.organization || '');
   const [profileSaved, setProfileSaved] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
 
-  const [themeMode, setThemeMode] = useState<'midnight' | 'obsidian' | 'nebula'>('midnight');
-  const [accentColor, setAccentColor] = useState<'purple' | 'blue' | 'violet'>('purple');
-  const [editorFont, setEditorFont] = useState('JetBrains Mono');
-  const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
+  const [themeMode, setThemeMode] = useState<'midnight' | 'obsidian' | 'nebula'>(
+    (user.uiPreferences?.themeMode as 'midnight' | 'obsidian' | 'nebula') || 'midnight'
+  );
+  const [accentColor, setAccentColor] = useState<'purple' | 'blue' | 'violet'>(
+    (user.uiPreferences?.accentColor as 'purple' | 'blue' | 'violet') || 'purple'
+  );
+  const [editorFont, setEditorFont] = useState(
+    (user.uiPreferences?.editorFont as string) || 'JetBrains Mono'
+  );
+  const [density, setDensity] = useState<'comfortable' | 'compact'>(
+    user.uiPreferences?.density === 'Compact' ? 'compact' : 'comfortable'
+  );
   const [appearanceSaved, setAppearanceSaved] = useState(false);
+  const [appearanceError, setAppearanceError] = useState<string | null>(null);
 
-  const [temperature, setTemperature] = useState(0.4);
+  const [temperature, setTemperature] = useState(globalSettings?.aiTemperature ?? 0.4);
   const [customSystemPrompt, setCustomSystemPrompt] = useState(
-    'Always generate modern React 19 functional components with TypeScript and Tailwind CSS v4.'
+    globalSettings?.customSystemPrompt ||
+      'Always generate modern React 19 functional components with TypeScript and Tailwind CSS v4.'
   );
   const [aiSaved, setAiSaved] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   const [supabaseStatus, setSupabaseStatus] = useState<SupabaseConnectionStatus | null>(null);
   const [githubStatus, setGithubStatus] = useState<GitHubAuthStatus | null>(null);
   const [demoNotice, setDemoNotice] = useState<string | null>(null);
   const [testingDb, setTestingDb] = useState(false);
+
+  useEffect(() => {
+    setName(user.name);
+    setRole(user.role);
+    setEmail(user.email);
+    setOrganization(user.organization || '');
+    if (user.uiPreferences) {
+      if (user.uiPreferences.themeMode) {
+        setThemeMode(user.uiPreferences.themeMode as 'midnight' | 'obsidian' | 'nebula');
+      }
+      if (user.uiPreferences.accentColor) {
+        setAccentColor(user.uiPreferences.accentColor as 'purple' | 'blue' | 'violet');
+      }
+      if (user.uiPreferences.editorFont) {
+        setEditorFont(String(user.uiPreferences.editorFont));
+      }
+      if (user.uiPreferences.density) {
+        setDensity(user.uiPreferences.density === 'Compact' ? 'compact' : 'comfortable');
+      }
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!globalSettings) return;
+    setTemperature(globalSettings.aiTemperature);
+    if (globalSettings.customSystemPrompt !== undefined) {
+      setCustomSystemPrompt(globalSettings.customSystemPrompt);
+    }
+  }, [globalSettings]);
 
   useEffect(() => {
     let active = true;
@@ -94,33 +161,82 @@ export function SettingsPage({
     window.setTimeout(() => setDemoNotice(null), 3000);
   };
 
-  const handleSaveProfile = (e: FormEvent) => {
+  const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault();
-    onUpdateUser({ name: name.trim() || user.name, role: role.trim() || user.role });
+    setProfileError(null);
+    const trimmedName = name.trim() || user.name;
+    const trimmedRole = role.trim() || user.role;
+    const trimmedOrg = organization.trim();
+
+    if (onSaveProfileAndPreferences) {
+      const res = await onSaveProfileAndPreferences({
+        displayName: trimmedName,
+        roleTitle: trimmedRole,
+        organization: trimmedOrg,
+      });
+      if (!res.ok) {
+        setProfileError(res.error || 'Failed to save profile.');
+        return;
+      }
+    } else {
+      await onUpdateUser({ name: trimmedName, role: trimmedRole, organization: trimmedOrg });
+    }
     setProfileSaved(true);
     window.setTimeout(() => setProfileSaved(false), 2400);
   };
 
-  const handleSaveAppearance = () => {
+  const handleSaveAppearance = async () => {
+    setAppearanceError(null);
+    if (onSaveProfileAndPreferences) {
+      const res = await onSaveProfileAndPreferences({
+        uiPreferences: {
+          themeMode: themeMode as WorkspaceUiPreferences['themeMode'],
+          accentColor,
+          editorFont,
+          density: density === 'compact' ? 'Compact' : 'Comfortable',
+        },
+      });
+      if (!res.ok) {
+        setAppearanceError(res.error || 'Failed to save appearance preferences.');
+        return;
+      }
+    }
     setAppearanceSaved(true);
     window.setTimeout(() => setAppearanceSaved(false), 2400);
   };
 
-  const handleSaveAiPrefs = () => {
+  const handleSaveAiPrefs = async () => {
+    setAiError(null);
+    if (onSaveProfileAndPreferences) {
+      const res = await onSaveProfileAndPreferences({
+        preferences: {
+          defaultModelId: selectedModel,
+          aiTemperature: temperature,
+          customSystemPrompt,
+        },
+      });
+      if (!res.ok) {
+        setAiError(res.error || 'Failed to save AI preferences.');
+        return;
+      }
+    }
     setAiSaved(true);
     window.setTimeout(() => setAiSaved(false), 2400);
   };
 
-  const handleTestDatabase = () => {
+  const handleTestDatabase = async () => {
     setTestingDb(true);
-    window.setTimeout(() => {
-      setTestingDb(false);
+    try {
+      const res = await fetchDatabaseStatus();
+      setSupabaseStatus(res.status);
       triggerDemoNotice(
-        supabaseStatus?.connected
-          ? 'Live Supabase connection healthy (42ms latency).'
-          : 'Database integration in demo state. Set SUPABASE_URL & SUPABASE_DB_URL on server.'
+        res.status.connected
+          ? `Live Supabase connection healthy${res.status.latencyMs ? ` (${res.status.latencyMs}ms)` : ''}.`
+          : 'Database integration not connected. Set SUPABASE_URL & SUPABASE_SERVICE_ROLE_KEY on server.'
       );
-    }, 800);
+    } finally {
+      setTestingDb(false);
+    }
   };
 
   const tabs: { id: SettingsTab; label: string; icon: typeof User }[] = [
@@ -170,7 +286,7 @@ export function SettingsPage({
       {/* Tab 1: Profile Settings */}
       {activeTab === 'profile' && (
         <form
-          onSubmit={handleSaveProfile}
+          onSubmit={(e) => void handleSaveProfile(e)}
           className="card-glass-purple p-6 rounded-2xl space-y-6"
         >
           <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">
@@ -245,7 +361,9 @@ export function SettingsPage({
           </div>
 
           <div className="flex items-center justify-between pt-3 border-t border-white/[0.08]">
-            {profileSaved ? (
+            {profileError ? (
+              <span className="text-xs text-rose-300">{profileError}</span>
+            ) : profileSaved ? (
               <span className="inline-flex items-center gap-1.5 text-xs text-[#42B9FF]">
                 <CheckCircle2 className="w-4 h-4" />
                 <span>Profile changes successfully saved</span>
@@ -256,9 +374,10 @@ export function SettingsPage({
 
             <button
               type="submit"
-              className="btn-purple-gradient px-4 py-2 text-xs font-semibold rounded-xl"
+              disabled={profileSaving}
+              className="btn-purple-gradient px-4 py-2 text-xs font-semibold rounded-xl disabled:opacity-50"
             >
-              Save Profile
+              {profileSaving ? 'Saving...' : 'Save Profile'}
             </button>
           </div>
         </form>
@@ -368,21 +487,24 @@ export function SettingsPage({
           </div>
 
           <div className="flex items-center justify-between pt-3 border-t border-white/[0.08]">
-            {appearanceSaved ? (
+            {appearanceError ? (
+              <span className="text-xs text-rose-300">{appearanceError}</span>
+            ) : appearanceSaved ? (
               <span className="inline-flex items-center gap-1.5 text-xs text-[#42B9FF]">
                 <CheckCircle2 className="w-4 h-4" />
                 <span>Appearance settings applied</span>
               </span>
             ) : (
-              <span className="text-xs text-[#B6A8D9]">Royal Midnight theme active</span>
+              <span className="text-xs text-[#B6A8D9]">Workspace theme preferences synced</span>
             )}
 
             <button
               type="button"
-              onClick={handleSaveAppearance}
-              className="btn-purple-gradient px-4 py-2 text-xs font-semibold rounded-xl"
+              disabled={profileSaving}
+              onClick={() => void handleSaveAppearance()}
+              className="btn-purple-gradient px-4 py-2 text-xs font-semibold rounded-xl disabled:opacity-50"
             >
-              Apply Appearance
+              {profileSaving ? 'Applying...' : 'Apply Appearance'}
             </button>
           </div>
         </div>
@@ -462,21 +584,24 @@ export function SettingsPage({
           </div>
 
           <div className="flex items-center justify-between pt-3 border-t border-white/[0.08]">
-            {aiSaved ? (
+            {aiError ? (
+              <span className="text-xs text-rose-300">{aiError}</span>
+            ) : aiSaved ? (
               <span className="inline-flex items-center gap-1.5 text-xs text-[#42B9FF]">
                 <CheckCircle2 className="w-4 h-4" />
                 <span>AI model preferences updated</span>
               </span>
             ) : (
-              <span className="text-xs text-[#B6A8D9]">Active engine: Gemini 4 Hydrogen</span>
+              <span className="text-xs text-[#B6A8D9]">Default workspace AI profile</span>
             )}
 
             <button
               type="button"
-              onClick={handleSaveAiPrefs}
-              className="btn-purple-gradient px-4 py-2 text-xs font-semibold rounded-xl"
+              disabled={profileSaving}
+              onClick={() => void handleSaveAiPrefs()}
+              className="btn-purple-gradient px-4 py-2 text-xs font-semibold rounded-xl disabled:opacity-50"
             >
-              Save AI Preferences
+              {profileSaving ? 'Saving...' : 'Save AI Preferences'}
             </button>
           </div>
         </div>
@@ -693,23 +818,54 @@ export function SettingsPage({
         </div>
       )}
 
-      {/* Reset Local Demo Data card */}
-      <div className="card-glass-purple p-6 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="font-display text-sm font-bold text-white">Reset Sample Data</h2>
-          <p className="text-xs text-[#B6A8D9] mt-0.5">
-            Restore initial sample projects, files, schemas, and deployment records in browser storage.
-          </p>
+      {/* Local Storage Migration or Signed-out Sample Reset */}
+      {isAuthenticated ? (
+        <div className="card-glass-purple p-6 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="font-display text-sm font-bold text-white">Local Browser Workspace Migration</h2>
+            <p className="text-xs text-[#B6A8D9] mt-0.5">
+              {importLocalResult?.error
+                ? importLocalResult.error
+                : importLocalResult
+                  ? `Imported ${importLocalResult.importedCount} project(s), skipped ${importLocalResult.skippedCount} duplicate(s).`
+                  : localImportCandidates.filter((c) => !c.alreadyImported).length > 0
+                    ? `${localImportCandidates.filter((c) => !c.alreadyImported).length} un-imported local workspace project(s) detected in browser storage.`
+                    : 'All local browser workspace projects are synced or no legacy local backups were found.'}
+            </p>
+          </div>
+          {onImportLocalProjects && (
+            <button
+              type="button"
+              disabled={
+                isImportingLocal ||
+                localImportCandidates.filter((c) => !c.alreadyImported).length === 0
+              }
+              onClick={() => void onImportLocalProjects()}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white rounded-xl border border-white/[0.1] bg-[#080817] hover:border-[#8257FF]/45 hover:bg-[#8257FF]/15 transition-colors whitespace-nowrap shrink-0 disabled:opacity-45"
+            >
+              <HardDriveUpload className="w-3.5 h-3.5 text-[#42B9FF]" aria-hidden="true" />
+              <span>{isImportingLocal ? 'Importing...' : 'Import Local Projects'}</span>
+            </button>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={onResetWorkspace}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white rounded-xl border border-white/[0.1] bg-[#080817] hover:border-[#8257FF]/45 hover:bg-[#8257FF]/15 transition-colors whitespace-nowrap shrink-0"
-        >
-          <RotateCcw className="w-3.5 h-3.5 text-[#42B9FF]" aria-hidden="true" />
-          <span>Reset Demo Data</span>
-        </button>
-      </div>
+      ) : (
+        <div className="card-glass-purple p-6 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="font-display text-sm font-bold text-white">Reset Sample Data</h2>
+            <p className="text-xs text-[#B6A8D9] mt-0.5">
+              Restore initial sample projects, files, schemas, and deployment records in browser storage.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onResetWorkspace}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white rounded-xl border border-white/[0.1] bg-[#080817] hover:border-[#8257FF]/45 hover:bg-[#8257FF]/15 transition-colors whitespace-nowrap shrink-0"
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-[#42B9FF]" aria-hidden="true" />
+            <span>Reset Demo Data</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

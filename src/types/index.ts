@@ -39,13 +39,53 @@ export interface AIModelOption {
   isDefault?: boolean;
 }
 
+export interface WorkspaceUiPreferences {
+  themeMode?: 'dark-red' | 'obsidian' | 'crimson-noir';
+  accentColor?: string;
+  editorFont?: string;
+  tabSize?: number;
+  density?: 'Compact' | 'Comfortable';
+  [key: string]: unknown;
+}
+
+export interface ProjectSettingsConfig {
+  id?: string;
+  projectId: string | null;
+  defaultModelId: AIModelId;
+  aiTemperature: number;
+  customSystemPrompt: string;
+  buildCommand: string;
+  outputDirectory: string;
+  editorPreferences: {
+    editorFont?: string;
+    tabSize?: number;
+    wordWrap?: boolean;
+    [key: string]: unknown;
+  };
+  updatedAt?: string;
+}
+
+export interface LocalMigrationCandidate {
+  localId: string;
+  name: string;
+  description: string;
+  framework: ProjectFramework;
+  fileCount: number;
+  updatedAt: string;
+  previewVariant: 'ledger' | 'commerce' | 'telemetry' | 'custom';
+  alreadyImported: boolean;
+}
+
 export interface UserProfile {
   id: string;
   name: string;
   email: string;
   role: string;
+  organization?: string;
   avatarUrl: string;
   plan: 'Starter' | 'Pro' | 'Team';
+  uiPreferences?: WorkspaceUiPreferences;
+  importedLocalProjects?: Record<string, { projectId: string; importedAt: string }>;
 }
 
 export type FileLanguage =
@@ -172,6 +212,7 @@ export interface Project {
   framework: ProjectFramework;
   status: ProjectStatus;
   updatedAt: string;
+  updatedAtIso?: string;
   previewUrl: string;
   branch: string;
   repoName: string;
@@ -181,6 +222,7 @@ export interface Project {
   messages: ChatMessage[];
   versions: ProjectVersion[];
   previewVariant: 'ledger' | 'commerce' | 'telemetry' | 'custom';
+  settings?: ProjectSettingsConfig;
 }
 
 export type DatabaseProviderId = 'supabase' | 'postgresql' | 'neon';

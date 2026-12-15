@@ -33,7 +33,9 @@ import type {
   GitHubAuthStatus,
   GitHubRepo,
   Project,
+  ProjectFramework,
   ProjectGitHubLink,
+  ProjectSettingsConfig,
   RemoteGitHubFile,
 } from '../types';
 import { GitHubConnectModal } from '../components/github/GitHubConnectModal';
@@ -54,16 +56,28 @@ interface BuilderWorkspacePageProps {
   cloudProviders: CloudProviderInfo[];
   selectedModel: AIModelId;
   focusPanel?: 'ai' | 'code' | 'preview' | 'terminal';
+  isSaving?: boolean;
+  saveError?: string | null;
   onSelectModel: (modelId: AIModelId) => void;
   onSelectProject: (projectId: string) => void;
   onNavigate: (route: AppRoute) => void;
   onCreateFile: (projectId: string, path: string) => void;
   onCreateFolder: (projectId: string, folderPath: string) => void;
+  onRenameFolder?: (projectId: string, oldFolderPath: string, newFolderPath: string) => Promise<{ ok: boolean; error?: string }> | void;
+  onDeleteFolder?: (projectId: string, folderPath: string, deleteFiles?: boolean) => Promise<{ ok: boolean; error?: string }> | void;
   onRenameFile: (projectId: string, oldPath: string, newPath: string) => void;
   onDeleteFile: (projectId: string, path: string) => void;
   onUpdateFile: (projectId: string, path: string, content: string) => void;
   onSaveFile: (projectId: string, path: string) => void;
   onSaveProject: (projectId: string) => void;
+  onUpdateProject?: (
+    projectId: string,
+    patch: Partial<{ name: string; description: string; framework: ProjectFramework }>
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onSaveProjectSettings?: (
+    projectId: string,
+    settings: Partial<ProjectSettingsConfig>
+  ) => Promise<{ ok: boolean; error?: string }>;
   onAppendMessage: (projectId: string, message: ChatMessage) => void;
   onUpdateMessage: (
     projectId: string,
@@ -74,8 +88,8 @@ interface BuilderWorkspacePageProps {
   onClearMessages: (projectId: string) => void;
   onApplyChanges: (projectId: string, messageId: string) => void;
   onRejectChanges: (projectId: string, messageId: string) => void;
-  onSaveSnapshot: (projectId: string, label?: string) => void;
-  onRestoreVersion: (projectId: string, versionId: string) => void;
+  onSaveSnapshot: (projectId: string, label?: string) => Promise<{ ok: boolean; error?: string } | void> | void;
+  onRestoreVersion: (projectId: string, versionId: string) => Promise<{ ok: boolean; error?: string } | void> | void;
   onAddDeployment: (record: DeploymentRecord) => void;
   onLinkProjectToRepo: (projectId: string, link: ProjectGitHubLink | undefined) => void;
   onMarkProjectGitSynced: (
@@ -91,16 +105,22 @@ export function BuilderWorkspacePage({
   cloudProviders,
   selectedModel,
   focusPanel,
+  isSaving = false,
+  saveError = null,
   onSelectModel,
   onSelectProject,
   onNavigate,
   onCreateFile,
   onCreateFolder,
+  onRenameFolder,
+  onDeleteFolder,
   onRenameFile,
   onDeleteFile,
   onUpdateFile,
   onSaveFile,
   onSaveProject,
+  onUpdateProject,
+  onSaveProjectSettings,
   onAppendMessage,
   onUpdateMessage,
   onRemoveMessagesFrom,
@@ -123,6 +143,35 @@ export function BuilderWorkspacePage({
   const [mobileTab, setMobileTab] = useState<'ai' | 'preview' | 'code'>('preview');
   const [deployModalOpen, setDeployModalOpen] = useState(false);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
+  const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
+  const [settingsName, setSettingsName] = useState(project.name);
+  const [settingsDesc, setSettingsDesc] = useState(project.description);
+  const [settingsFramework, setSettingsFramework] = useState<ProjectFramework>(project.framework);
+  const [settingsModel, setSettingsModel] = useState<AIModelId>(
+    project.settings?.defaultModelId || selectedModel
+  );
+  const [settingsTemp, setSettingsTemp] = useState<number>(
+    project.settings?.aiTemperature ?? 0.3
+  );
+  const [settingsSystemPrompt, setSettingsSystemPrompt] = useState<string>(
+    project.settings?.customSystemPrompt ?? ''
+  );
+  const [settingsBuildCmd, setSettingsBuildCmd] = useState<string>(
+    project.settings?.buildCommand || 'npm run build'
+  );
+  const [settingsOutputDir, setSettingsOutputDir] = useState<string>(
+    project.settings?.outputDirectory || 'dist'
+  );
+  const [settingsEditorFont, setSettingsEditorFont] = useState<string>(
+    project.settings?.editorPreferences?.editorFont || 'JetBrains Mono'
+  );
+  const [settingsTabSize, setSettingsTabSize] = useState<number>(
+    typeof project.settings?.editorPreferences?.tabSize === 'number'
+      ? project.settings.editorPreferences.tabSize
+      : 2
+  );
+  const [savingProjectSettings, setSavingProjectSettings] = useState(false);
+  const [projectSettingsError, setProjectSettingsError] = useState<string | null>(null);
   const [deployEnv, setDeployEnv] = useState<'Preview' | 'Production'>('Preview');
   const [isDeploying, setIsDeploying] = useState(false);
   const [deployError, setDeployError] = useState<string | null>(null);
@@ -239,6 +288,24 @@ export function BuilderWorkspacePage({
       active = false;
     };
   }, [project.id]);
+
+  useEffect(() => {
+    setSettingsName(project.name);
+    setSettingsDesc(project.description);
+    setSettingsFramework(project.framework);
+    setSettingsModel(project.settings?.defaultModelId || selectedModel);
+    setSettingsTemp(project.settings?.aiTemperature ?? 0.3);
+    setSettingsSystemPrompt(project.settings?.customSystemPrompt ?? '');
+    setSettingsBuildCmd(project.settings?.buildCommand || 'npm run build');
+    setSettingsOutputDir(project.settings?.outputDirectory || 'dist');
+    setSettingsEditorFont(project.settings?.editorPreferences?.editorFont || 'JetBrains Mono');
+    setSettingsTabSize(
+      typeof project.settings?.editorPreferences?.tabSize === 'number'
+        ? project.settings.editorPreferences.tabSize
+        : 2
+    );
+    setProjectSettingsError(null);
+  }, [project.id, project.name, project.description, project.framework, project.settings, selectedModel]);
 
   const appendTerminalLog = (stream: TerminalLogEntry['stream'], text: string) => {
     setTerminalLogs((prev) => [
@@ -657,6 +724,8 @@ export function BuilderWorkspacePage({
         models={models}
         selectedModel={selectedModel}
         hasUnsavedChanges={hasUnsavedChanges}
+        isSaving={isSaving}
+        saveError={saveError}
         showPreview={showPreview}
         versionCount={project.versions.length}
         onBackToDashboard={() => onNavigate({ name: 'dashboard' })}
@@ -671,6 +740,7 @@ export function BuilderWorkspacePage({
         }}
         onSelectModel={onSelectModel}
         onOpenHistory={() => setHistoryModalOpen(true)}
+        onOpenProjectSettings={() => setProjectSettingsOpen(true)}
         onOpenGitHub={() => onNavigate({ name: 'github' })}
         onOpenDatabase={() => onNavigate({ name: 'database' })}
         onTogglePreview={() => setShowPreview((prev) => !prev)}
@@ -787,6 +857,7 @@ export function BuilderWorkspacePage({
                 files={project.files}
                 folders={project.folders}
                 selectedFilePath={resolvedFilePath}
+                editorPreferences={project.settings?.editorPreferences}
                 onSelectFile={setSelectedFilePath}
                 onChangeFileContent={(path, content) => onUpdateFile(project.id, path, content)}
                 onSaveFile={(path) => {
@@ -796,6 +867,17 @@ export function BuilderWorkspacePage({
                 }}
                 onCreateFile={(path) => onCreateFile(project.id, path)}
                 onCreateFolder={(folderPath) => onCreateFolder(project.id, folderPath)}
+                onRenameFolder={
+                  onRenameFolder
+                    ? (oldFolderPath, newFolderPath) =>
+                        void onRenameFolder(project.id, oldFolderPath, newFolderPath)
+                    : undefined
+                }
+                onDeleteFolder={
+                  onDeleteFolder
+                    ? (folderPath) => void onDeleteFolder(project.id, folderPath, true)
+                    : undefined
+                }
                 onRenameFile={(oldPath, newPath) => onRenameFile(project.id, oldPath, newPath)}
                 onDeleteFile={(path) => onDeleteFile(project.id, path)}
               />
@@ -867,12 +949,232 @@ export function BuilderWorkspacePage({
         onClose={() => setHistoryModalOpen(false)}
         versions={project.versions}
         onSaveSnapshot={(label) => onSaveSnapshot(project.id, label)}
-        onRestoreVersion={(verId) => {
-          onRestoreVersion(project.id, verId);
+        onRestoreVersion={async (verId) => {
+          const res = await onRestoreVersion(project.id, verId);
           setPreviewRevision((r) => r + 1);
           syncIfCloudRunning();
+          return res;
         }}
       />
+
+      {/* Project Settings & Details Modal */}
+      <Modal
+        open={projectSettingsOpen}
+        onClose={() => setProjectSettingsOpen(false)}
+        title={`Project Settings · ${project.name}`}
+        subtitle="Configure project identity, AI reasoning rules, build commands, and editor preferences."
+        maxWidthClass="max-w-2xl"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!settingsName.trim()) {
+              setProjectSettingsError('Project name cannot be empty.');
+              return;
+            }
+            setSavingProjectSettings(true);
+            setProjectSettingsError(null);
+            try {
+              if (onUpdateProject) {
+                const projRes = await onUpdateProject(project.id, {
+                  name: settingsName.trim(),
+                  description: settingsDesc.trim(),
+                  framework: settingsFramework,
+                });
+                if (!projRes.ok) {
+                  setProjectSettingsError(projRes.error || 'Failed to update project details.');
+                  return;
+                }
+              }
+              if (onSaveProjectSettings) {
+                const setRes = await onSaveProjectSettings(project.id, {
+                  defaultModelId: settingsModel,
+                  aiTemperature: settingsTemp,
+                  customSystemPrompt: settingsSystemPrompt,
+                  buildCommand: settingsBuildCmd.trim() || 'npm run build',
+                  outputDirectory: settingsOutputDir.trim() || 'dist',
+                  editorPreferences: {
+                    editorFont: settingsEditorFont,
+                    tabSize: settingsTabSize,
+                    wordWrap: true,
+                  },
+                });
+                if (!setRes.ok) {
+                  setProjectSettingsError(setRes.error || 'Failed to save project settings.');
+                  return;
+                }
+              }
+              setProjectSettingsOpen(false);
+            } finally {
+              setSavingProjectSettings(false);
+            }
+          }}
+          className="space-y-4"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label htmlFor="ps-name" className="block text-xs font-medium text-[#DDD6FE] mb-1">
+                Project Name
+              </label>
+              <input
+                id="ps-name"
+                type="text"
+                value={settingsName}
+                onChange={(e) => setSettingsName(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-xl bg-[#080817] border border-white/[0.1] text-white focus:outline-none focus:border-[#8257FF]"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="ps-framework" className="block text-xs font-medium text-[#DDD6FE] mb-1">
+                Framework Preset
+              </label>
+              <select
+                id="ps-framework"
+                value={settingsFramework}
+                onChange={(e) => setSettingsFramework(e.target.value as ProjectFramework)}
+                className="w-full px-3 py-2 text-xs rounded-xl bg-[#080817] border border-white/[0.1] text-white focus:outline-none focus:border-[#8257FF]"
+              >
+                {(['React + Vite', 'Vite', 'Next.js App', 'Node.js', 'Full-Stack API', 'Analytics UI'] as ProjectFramework[]).map((fw) => (
+                  <option key={fw} value={fw}>
+                    {fw}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="ps-desc" className="block text-xs font-medium text-[#DDD6FE] mb-1">
+              Description
+            </label>
+            <textarea
+              id="ps-desc"
+              rows={2}
+              value={settingsDesc}
+              onChange={(e) => setSettingsDesc(e.target.value)}
+              className="w-full px-3 py-2 text-xs rounded-xl bg-[#080817] border border-white/[0.1] text-white focus:outline-none focus:border-[#8257FF] resize-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label htmlFor="ps-model" className="block text-xs font-medium text-[#DDD6FE] mb-1">
+                Default AI Model
+              </label>
+              <select
+                id="ps-model"
+                value={settingsModel}
+                onChange={(e) => setSettingsModel(e.target.value as AIModelId)}
+                className="w-full px-3 py-2 text-xs rounded-xl bg-[#080817] border border-white/[0.1] text-white focus:outline-none focus:border-[#8257FF]"
+              >
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} ({m.providerLabel})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1">
+                <label htmlFor="ps-temp" className="font-medium text-[#DDD6FE]">
+                  AI Temperature
+                </label>
+                <span className="font-mono text-[#42B9FF]">{settingsTemp.toFixed(2)}</span>
+              </div>
+              <input
+                id="ps-temp"
+                type="range"
+                min="0"
+                max="1"
+                step="0.05"
+                value={settingsTemp}
+                onChange={(e) => setSettingsTemp(parseFloat(e.target.value))}
+                className="w-full accent-[#8257FF] mt-1.5"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="ps-prompt" className="block text-xs font-medium text-[#DDD6FE] mb-1">
+              Project System Prompt
+            </label>
+            <textarea
+              id="ps-prompt"
+              rows={2}
+              value={settingsSystemPrompt}
+              onChange={(e) => setSettingsSystemPrompt(e.target.value)}
+              placeholder="Optional coding conventions or architecture constraints for this project..."
+              className="w-full px-3 py-2 text-xs rounded-xl bg-[#080817] border border-white/[0.1] text-white focus:outline-none focus:border-[#8257FF]"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div className="sm:col-span-2">
+              <label htmlFor="ps-build" className="block text-xs font-medium text-[#DDD6FE] mb-1">
+                Build Command
+              </label>
+              <input
+                id="ps-build"
+                type="text"
+                value={settingsBuildCmd}
+                onChange={(e) => setSettingsBuildCmd(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-[#080817] border border-white/[0.1] text-white focus:outline-none focus:border-[#8257FF]"
+              />
+            </div>
+            <div>
+              <label htmlFor="ps-out" className="block text-xs font-medium text-[#DDD6FE] mb-1">
+                Output Dir
+              </label>
+              <input
+                id="ps-out"
+                type="text"
+                value={settingsOutputDir}
+                onChange={(e) => setSettingsOutputDir(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-[#080817] border border-white/[0.1] text-white focus:outline-none focus:border-[#8257FF]"
+              />
+            </div>
+            <div>
+              <label htmlFor="ps-tab" className="block text-xs font-medium text-[#DDD6FE] mb-1">
+                Tab Size
+              </label>
+              <select
+                id="ps-tab"
+                value={settingsTabSize}
+                onChange={(e) => setSettingsTabSize(Number(e.target.value))}
+                className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-[#080817] border border-white/[0.1] text-white focus:outline-none focus:border-[#8257FF]"
+              >
+                <option value={2}>2 spaces</option>
+                <option value={4}>4 spaces</option>
+              </select>
+            </div>
+          </div>
+
+          {projectSettingsError && (
+            <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/35 text-xs text-rose-200">
+              {projectSettingsError}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2.5 pt-2 border-t border-white/[0.08]">
+            <button
+              type="button"
+              onClick={() => setProjectSettingsOpen(false)}
+              className="px-3.5 py-2 text-xs font-medium text-[#DDD6FE] rounded-xl border border-white/[0.08] hover:bg-white/[0.05]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingProjectSettings}
+              className="btn-purple-gradient px-4 py-2 text-xs font-semibold text-white rounded-xl disabled:opacity-50"
+            >
+              {savingProjectSettings ? 'Saving Settings...' : 'Save Settings'}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Deploy Preview Modal */}
       <Modal

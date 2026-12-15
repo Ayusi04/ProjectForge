@@ -25,16 +25,25 @@ import type {
   AIModelOption,
   AppRoute,
   DeploymentRecord,
+  LocalMigrationCandidate,
   Project,
   ProjectFramework,
   UserProfile,
 } from '../types';
 import { ProjectCard } from '../components/ui/ProjectCard';
+import {
+  DeleteProjectModal,
+  LocalMigrationBanner,
+  RenameProjectModal,
+} from '../components/ui/ProjectActionsModals';
 import { StatusBadge } from '../components/ui/StatusBadge';
 
 interface DashboardOverviewPageProps {
   user: UserProfile;
   projects: Project[];
+  projectsLoading?: boolean;
+  projectsError?: string | null;
+  onRetryLoad?: () => void;
   deployments: DeploymentRecord[];
   models?: AIModelOption[];
   selectedModel?: AIModelId;
@@ -44,6 +53,17 @@ interface DashboardOverviewPageProps {
   onViewAllProjects: () => void;
   onCreateWithPrompt?: (promptText: string, framework: ProjectFramework) => Promise<void> | void;
   onDuplicateProject?: (projectId: string) => void;
+  onUpdateProject?: (
+    projectId: string,
+    patch: { name: string; description: string; framework: ProjectFramework }
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onDeleteProject?: (projectId: string) => Promise<{ ok: boolean; error?: string }>;
+  localImportCandidates?: LocalMigrationCandidate[];
+  isImportingLocal?: boolean;
+  importLocalResult?: { importedCount: number; skippedCount: number; error?: string } | null;
+  localImportDismissed?: boolean;
+  onImportLocalProjects?: (localIds?: string[]) => Promise<unknown>;
+  onDismissLocalImport?: () => void;
   onNavigate?: (route: AppRoute) => void;
 }
 
@@ -127,6 +147,9 @@ function buildSmoothPath(coords: { x: number; y: number }[]): string {
 export function DashboardOverviewPage({
   user,
   projects,
+  projectsLoading = false,
+  projectsError = null,
+  onRetryLoad,
   deployments,
   models = [],
   selectedModel,
@@ -136,6 +159,14 @@ export function DashboardOverviewPage({
   onViewAllProjects,
   onCreateWithPrompt,
   onDuplicateProject,
+  onUpdateProject,
+  onDeleteProject,
+  localImportCandidates = [],
+  isImportingLocal = false,
+  importLocalResult = null,
+  localImportDismissed = false,
+  onImportLocalProjects,
+  onDismissLocalImport,
   onNavigate,
 }: DashboardOverviewPageProps) {
   const [promptInput, setPromptInput] = useState('');
@@ -146,10 +177,12 @@ export function DashboardOverviewPage({
   const [generationStage, setGenerationStage] = useState(0);
   const [chartRange, setChartRange] = useState<ChartRange>('7D');
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const [deletingProject, setDeletingProject] = useState<Project | null>(null);
   const promptTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const firstName = user.name.split(' ')[0] || 'Developer';
-  const activeProjectId = projects[0]?.id ?? 'proj_ledgerflow';
+  const activeProjectId = projects[0]?.id ?? '';
 
   const filteredProjects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -461,6 +494,32 @@ export function DashboardOverviewPage({
           </div>
         </div>
       </motion.section>
+
+      {onImportLocalProjects && (
+        <LocalMigrationBanner
+          candidates={localImportCandidates}
+          isImporting={isImportingLocal}
+          importResult={importLocalResult}
+          dismissed={localImportDismissed}
+          onImport={onImportLocalProjects}
+          onDismiss={onDismissLocalImport}
+        />
+      )}
+
+      {projectsError && (
+        <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-400/35 text-xs text-rose-200 flex items-center justify-between gap-3">
+          <span>{projectsError}</span>
+          {onRetryLoad && (
+            <button
+              type="button"
+              onClick={onRetryLoad}
+              className="px-3 py-1.5 rounded-lg bg-[#080817] border border-white/15 text-white hover:border-[#8257FF]/50 shrink-0"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
 
       {/* 2. Overview Stat Cards */}
       <section aria-label="Project overview statistics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1143,7 +1202,26 @@ export function DashboardOverviewPage({
           </div>
         </div>
 
-        {filteredProjects.length === 0 ? (
+        {projectsLoading ? (
+          <div className="card-glass-purple p-12 rounded-2xl text-center space-y-3">
+            <Loader2 className="w-6 h-6 text-[#42B9FF] animate-spin mx-auto" />
+            <p className="text-sm text-white font-semibold">Loading your workspace projects...</p>
+          </div>
+        ) : projects.length === 0 ? (
+          <div className="card-glass-purple p-12 rounded-2xl text-center space-y-3">
+            <p className="text-sm text-white font-semibold">Your workspace is ready</p>
+            <p className="text-xs text-[#B6A8D9] max-w-sm mx-auto">
+              Generate an application above, click Create New Project, or import local browser projects.
+            </p>
+            <button
+              type="button"
+              onClick={onCreateProject}
+              className="btn-purple-gradient px-4 py-2 text-xs font-semibold text-white rounded-xl"
+            >
+              Create New Project
+            </button>
+          </div>
+        ) : filteredProjects.length === 0 ? (
           <div className="card-glass-purple p-12 rounded-2xl text-center space-y-3">
             <p className="text-sm text-white font-semibold">No matching projects found</p>
             <p className="text-xs text-[#B6A8D9] max-w-sm mx-auto">
@@ -1167,12 +1245,30 @@ export function DashboardOverviewPage({
                 onNavigateToGitHub={() => onNavigate?.({ name: 'github' })}
                 onNavigateToDatabase={() => onNavigate?.({ name: 'database' })}
                 onNavigateToDeployments={() => onNavigate?.({ name: 'deployments', initialTab: 'history' })}
+                onRenameProject={onUpdateProject ? (p) => setEditingProject(p) : undefined}
                 onDuplicateProject={onDuplicateProject}
+                onDeleteProject={onDeleteProject ? () => setDeletingProject(project) : undefined}
               />
             ))}
           </div>
         )}
       </section>
+
+      {onUpdateProject && (
+        <RenameProjectModal
+          project={editingProject}
+          onClose={() => setEditingProject(null)}
+          onSave={onUpdateProject}
+        />
+      )}
+
+      {onDeleteProject && (
+        <DeleteProjectModal
+          project={deletingProject}
+          onClose={() => setDeletingProject(null)}
+          onConfirmDelete={onDeleteProject}
+        />
+      )}
     </div>
   );
 }

@@ -7,8 +7,8 @@ interface VersionHistoryModalProps {
   open: boolean;
   onClose: () => void;
   versions: ProjectVersion[];
-  onSaveSnapshot: (label: string) => void;
-  onRestoreVersion: (versionId: string) => void;
+  onSaveSnapshot: (label: string) => Promise<{ ok: boolean; error?: string } | void> | void;
+  onRestoreVersion: (versionId: string) => Promise<{ ok: boolean; error?: string } | void> | void;
 }
 
 export function VersionHistoryModal({
@@ -19,11 +19,40 @@ export function VersionHistoryModal({
   onRestoreVersion,
 }: VersionHistoryModalProps) {
   const [label, setLabel] = useState('');
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const handleSave = (e: FormEvent) => {
+  const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    onSaveSnapshot(label);
-    setLabel('');
+    if (busyAction) return;
+    setActionError(null);
+    setBusyAction('save');
+    try {
+      const res = await onSaveSnapshot(label);
+      if (res && typeof res === 'object' && 'ok' in res && !res.ok) {
+        setActionError(res.error || 'Failed to save snapshot.');
+        return;
+      }
+      setLabel('');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleRestore = async (verId: string) => {
+    if (busyAction) return;
+    setActionError(null);
+    setBusyAction(verId);
+    try {
+      const res = await onRestoreVersion(verId);
+      if (res && typeof res === 'object' && 'ok' in res && !res.ok) {
+        setActionError(res.error || 'Failed to restore snapshot.');
+        return;
+      }
+      onClose();
+    } finally {
+      setBusyAction(null);
+    }
   };
 
   return (
@@ -35,7 +64,7 @@ export function VersionHistoryModal({
       maxWidthClass="max-w-2xl"
     >
       <div className="space-y-5">
-        <form onSubmit={handleSave} className="flex items-center gap-2">
+        <form onSubmit={(e) => void handleSave(e)} className="flex items-center gap-2">
           <input
             type="text"
             value={label}
@@ -45,12 +74,19 @@ export function VersionHistoryModal({
           />
           <button
             type="submit"
-            className="btn-purple-gradient inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white rounded-xl whitespace-nowrap shrink-0"
+            disabled={busyAction !== null}
+            className="btn-purple-gradient inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white rounded-xl whitespace-nowrap shrink-0 disabled:opacity-50"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Save Snapshot</span>
+            <span>{busyAction === 'save' ? 'Saving...' : 'Save Snapshot'}</span>
           </button>
         </form>
+
+        {actionError && (
+          <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/35 text-xs text-rose-200">
+            {actionError}
+          </div>
+        )}
 
         <div className="max-h-96 overflow-y-auto divide-y divide-white/[0.06] border border-white/[0.08] rounded-xl bg-[#080817]">
           {versions.length === 0 ? (
@@ -59,7 +95,10 @@ export function VersionHistoryModal({
             </div>
           ) : (
             versions.map((ver, idx) => (
-              <div key={ver.id} className="p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+              <div
+                key={ver.id}
+                className="p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4"
+              >
                 <div className="space-y-1.5 min-w-0">
                   <div className="flex items-center gap-2 text-xs">
                     <History className="w-3.5 h-3.5 text-[#8257FF] shrink-0" aria-hidden="true" />
@@ -87,14 +126,12 @@ export function VersionHistoryModal({
                 {idx > 0 && (
                   <button
                     type="button"
-                    onClick={() => {
-                      onRestoreVersion(ver.id);
-                      onClose();
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#DDD6FE] bg-[#211638] border border-white/[0.1] hover:border-[#42B9FF]/45 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                    disabled={busyAction !== null}
+                    onClick={() => void handleRestore(ver.id)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#DDD6FE] bg-[#211638] border border-white/[0.1] hover:border-[#42B9FF]/45 rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
                   >
                     <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Restore</span>
+                    <span>{busyAction === ver.id ? 'Restoring...' : 'Restore'}</span>
                   </button>
                 )}
               </div>
