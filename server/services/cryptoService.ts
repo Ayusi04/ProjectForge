@@ -10,10 +10,7 @@ const HKDF_INFO = Buffer.from('aes-256-gcm-field-encryption', 'utf8');
 export type SecretContext = 'api_key' | 'github_token' | 'env_var';
 
 function parseMasterKeyMaterial(): Buffer {
-  const raw =
-    process.env['ENCRYPTION_SECRET']?.trim() ||
-    process.env['APP_ENCRYPTION_KEY']?.trim() ||
-    '';
+  const raw = process.env.ENCRYPTION_SECRET?.trim() || '';
 
   if (!raw) {
     throw Object.assign(
@@ -78,6 +75,8 @@ export function encryptSecret(
   plaintext: string,
   aad?: SecretContext | string
 ): string {
+  const key = parseMasterKeyMaterial();
+
   if (typeof plaintext !== 'string' || plaintext.length === 0) {
     throw Object.assign(new Error('Secret value to encrypt cannot be empty.'), {
       code: 'INVALID_SECRET_INPUT',
@@ -85,7 +84,6 @@ export function encryptSecret(
     });
   }
 
-  const key = parseMasterKeyMaterial();
   const iv = crypto.randomBytes(IV_LENGTH_BYTES);
   const cipher = crypto.createCipheriv(ALGORITHM, key, iv, {
     authTagLength: AUTH_TAG_LENGTH_BYTES,
@@ -106,12 +104,14 @@ export function encryptSecret(
 
 /**
  * Decrypts an `enc:v1:...` AES-256-GCM envelope.
- * Rejects plaintext, malformed envelopes, tampered tags, or mismatched AAD.
+ * Rejects missing keys, plaintext, malformed envelopes, tampered tags, or mismatched AAD.
  */
 export function decryptSecret(
   envelope: string,
   aad?: SecretContext | string
 ): string {
+  const key = parseMasterKeyMaterial();
+
   if (!isEncryptedPayload(envelope)) {
     throw Object.assign(new Error('Invalid or unencrypted secret payload.'), {
       code: 'INVALID_ENCRYPTED_PAYLOAD',
@@ -122,7 +122,6 @@ export function decryptSecret(
   const parts = envelope.slice(ENVELOPE_PREFIX.length).split(':');
   const [ivB64, tagB64, dataB64] = parts;
 
-  const key = parseMasterKeyMaterial();
   const iv = Buffer.from(ivB64, 'base64url');
   const tag = Buffer.from(tagB64, 'base64url');
   const ciphertext = Buffer.from(dataB64, 'base64url');
