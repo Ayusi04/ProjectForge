@@ -8,19 +8,21 @@
 }
 
 :root {
-  --pf-bg: #080B14;
-  --pf-surface: #101525;
-  --pf-surface-elevated: #141B30;
-  --pf-accent-purple: #8B5CF6;
-  --pf-accent-blue: #38BDF8;
-  --pf-border: rgba(139, 92, 246, 0.2);
+  --pf-bg: #080817;
+  --pf-sidebar: #17102B;
+  --pf-surface: #211638;
+  --pf-surface-elevated: #281B45;
+  --pf-accent-purple: #8257FF;
+  --pf-accent-blue: #42B9FF;
+  --pf-text-muted: #B6A8D9;
+  --pf-border: rgba(130, 87, 255, 0.24);
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #080B14;
-    color: #F8FAFC;
+    background-color: #080817;
+    color: #FFFFFF;
     scroll-behavior: smooth;
   }
 
@@ -48,45 +50,45 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom midnight scrollbar */
+/* Custom midnight purple scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #080B14;
+  background: #080817;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(139, 92, 246, 0.28);
+  background: rgba(130, 87, 255, 0.32);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(56, 189, 248, 0.45);
+  background: rgba(66, 185, 255, 0.5);
 }
 
-/* Ambient orb, wave flow & particle motion */
+/* Ambient orb, subtle wave flow & particle motion */
 @keyframes pf-ambient-drift {
   0%, 100% {
-    opacity: 0.28;
+    opacity: 0.24;
     transform: translate3d(0, 0, 0) scale(1);
   }
   50% {
-    opacity: 0.44;
-    transform: translate3d(-26px, 18px, 0) scale(1.08);
+    opacity: 0.38;
+    transform: translate3d(-22px, 14px, 0) scale(1.06);
   }
 }
 
 @keyframes pf-wave-ambient-pulse {
   0%, 100% {
-    opacity: 0.55;
+    opacity: 0.45;
     transform: translate3d(0, 0, 0) scale(1);
   }
   50% {
-    opacity: 0.92;
-    transform: translate3d(-18px, 14px, 0) scale(1.07);
+    opacity: 0.78;
+    transform: translate3d(-14px, 10px, 0) scale(1.05);
   }
 }
 
@@ -110,21 +112,21 @@
 
 @keyframes pf-wave-bob {
   0%, 100% {
-    transform: translate3d(0, -10px, 0);
+    transform: translate3d(0, -6px, 0);
   }
   50% {
-    transform: translate3d(0, 12px, 0);
+    transform: translate3d(0, 8px, 0);
   }
 }
 
 @keyframes pf-particle-float {
   0%, 100% {
     transform: translate3d(0, 0, 0) scale(0.92);
-    opacity: 0.16;
+    opacity: 0.12;
   }
   50% {
-    transform: translate3d(12px, -24px, 0) scale(1.18);
-    opacity: 0.72;
+    transform: translate3d(10px, -18px, 0) scale(1.12);
+    opacity: 0.52;
   }
 }
 
@@ -142,59 +144,59 @@
 
 @keyframes pf-glow-pulse {
   0%, 100% {
-    box-shadow: 0 0 22px rgba(139, 92, 246, 0.25);
+    box-shadow: 0 0 20px rgba(130, 87, 255, 0.25);
   }
   50% {
-    box-shadow: 0 0 38px rgba(139, 92, 246, 0.45), 0 0 60px rgba(56, 189, 248, 0.22);
+    box-shadow: 0 0 34px rgba(130, 87, 255, 0.42), 0 0 54px rgba(66, 185, 255, 0.22);
   }
 }
 
 .animate-futuristic-ambient {
-  animation: pf-ambient-drift 16s ease-in-out infinite;
+  animation: pf-ambient-drift 18s ease-in-out infinite;
 }
 
 .pf-wave-ambient {
-  animation: pf-wave-ambient-pulse 15s ease-in-out infinite;
+  animation: pf-wave-ambient-pulse 18s ease-in-out infinite;
 }
 
 .pf-wave-flow-slow {
-  animation: pf-wave-scroll-left 54s linear infinite;
+  animation: pf-wave-scroll-left 58s linear infinite;
 }
 
 .pf-wave-flow-medium {
-  animation: pf-wave-scroll-left 28s linear infinite;
+  animation: pf-wave-scroll-left 34s linear infinite;
 }
 
 .pf-wave-flow-fast {
-  animation: pf-wave-scroll-left 21s linear infinite;
+  animation: pf-wave-scroll-left 26s linear infinite;
 }
 
 .pf-wave-flow-reverse {
-  animation: pf-wave-scroll-right 36s linear infinite;
+  animation: pf-wave-scroll-right 42s linear infinite;
 }
 
 .pf-wave-flow-reverse-slow {
-  animation: pf-wave-scroll-right 46s linear infinite;
+  animation: pf-wave-scroll-right 52s linear infinite;
 }
 
 .pf-wave-bob-slow {
-  animation: pf-wave-bob 14s ease-in-out infinite;
+  animation: pf-wave-bob 16s ease-in-out infinite;
 }
 
 .pf-wave-bob-mid {
-  animation: pf-wave-bob 11s ease-in-out infinite reverse;
+  animation: pf-wave-bob 12s ease-in-out infinite reverse;
 }
 
 .pf-wave-bob-fast {
-  animation: pf-wave-bob 9s ease-in-out infinite;
+  animation: pf-wave-bob 10s ease-in-out infinite;
 }
 
 .animate-pf-particle {
-  animation: pf-particle-float 7s ease-in-out infinite;
+  animation: pf-particle-float 8s ease-in-out infinite;
 }
 
 .animate-purple-glow {
-  animation: pf-glow-pulse 3.6s ease-in-out infinite;
+  animation: pf-glow-pulse 4s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -218,21 +220,21 @@
 /* Animated gradient border wrapper for AI Builder & flagship surfaces */
 .pf-animated-border {
   position: relative;
-  background: linear-gradient(120deg, rgba(139, 92, 246, 0.55), rgba(56, 189, 248, 0.55), rgba(167, 139, 250, 0.55), rgba(139, 92, 246, 0.55));
+  background: linear-gradient(120deg, rgba(130, 87, 255, 0.58), rgba(66, 185, 255, 0.55), rgba(167, 139, 250, 0.52), rgba(130, 87, 255, 0.58));
   background-size: 260% 260%;
-  animation: pf-gradient-flow 7s ease infinite;
+  animation: pf-gradient-flow 8s ease infinite;
 }
 
-/* Primary Electric Purple -> Neon Blue CTA */
+/* Primary Royal Purple -> Electric Blue CTA */
 .btn-purple-gradient {
-  background: linear-gradient(135deg, #8B5CF6 0%, #6366F1 52%, #38BDF8 100%);
+  background: linear-gradient(135deg, #8257FF 0%, #6366F1 52%, #42B9FF 100%);
   color: #FFFFFF;
-  box-shadow: 0 4px 24px rgba(139, 92, 246, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  box-shadow: 0 4px 24px rgba(130, 87, 255, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, filter 0.2s ease;
 }
 
 .btn-purple-gradient:hover:not(:disabled) {
-  box-shadow: 0 8px 32px rgba(139, 92, 246, 0.5), 0 0 22px rgba(56, 189, 248, 0.35);
+  box-shadow: 0 8px 32px rgba(130, 87, 255, 0.48), 0 0 24px rgba(66, 185, 255, 0.35);
   filter: brightness(1.07);
   transform: translateY(-1px);
 }
@@ -241,17 +243,17 @@
   transform: translateY(0) scale(0.98);
 }
 
-/* Glassmorphism Midnight Surfaces */
+/* Glassmorphism Rich Dark Violet Surfaces (#211638) */
 .card-glass-purple,
 .pf-glass {
-  background-color: rgba(16, 21, 37, 0.78);
+  background-color: rgba(33, 22, 56, 0.72);
   backdrop-filter: blur(18px);
-  border: 1px solid rgba(139, 92, 246, 0.2);
-  box-shadow: 0 12px 40px -12px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(130, 87, 255, 0.22);
+  box-shadow: 0 14px 36px -14px rgba(4, 4, 15, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease;
 }
 
 .card-glass-purple:hover {
-  border-color: rgba(56, 189, 248, 0.4);
-  box-shadow: 0 16px 45px -10px rgba(139, 92, 246, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  border-color: rgba(66, 185, 255, 0.42);
+  box-shadow: 0 18px 44px -12px rgba(130, 87, 255, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }

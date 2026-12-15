@@ -3,7 +3,10 @@ import { motion, AnimatePresence } from 'motion/react';
 import {
   Activity,
   ArrowRight,
+  ArrowUpRight,
+  BarChart3,
   CheckCircle2,
+  Clock,
   Code2,
   Cpu,
   FolderGit2,
@@ -14,6 +17,7 @@ import {
   Rocket,
   Search,
   Sparkles,
+  TrendingUp,
   Zap,
 } from 'lucide-react';
 import type {
@@ -26,6 +30,7 @@ import type {
   UserProfile,
 } from '../types';
 import { ProjectCard } from '../components/ui/ProjectCard';
+import { StatusBadge } from '../components/ui/StatusBadge';
 
 interface DashboardOverviewPageProps {
   user: UserProfile;
@@ -43,6 +48,7 @@ interface DashboardOverviewPageProps {
 }
 
 type ProjectTypePreset = 'SaaS Web App' | 'AI Workspace' | 'Commerce Store' | 'API & Telemetry';
+type ChartRange = '7D' | '14D' | '30D';
 
 const PROJECT_TYPES: ProjectTypePreset[] = [
   'SaaS Web App',
@@ -99,6 +105,25 @@ const GENERATION_STAGES = [
   'Initializing cloud IDE & live preview',
 ];
 
+interface ChartPoint {
+  label: string;
+  aiRuns: number;
+  builds: number;
+}
+
+function buildSmoothPath(coords: { x: number; y: number }[]): string {
+  if (coords.length === 0) return '';
+  if (coords.length === 1) return `M ${coords[0].x} ${coords[0].y}`;
+  let d = `M ${coords[0].x} ${coords[0].y}`;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const p0 = coords[i];
+    const p1 = coords[i + 1];
+    const midX = (p0.x + p1.x) / 2;
+    d += ` C ${midX} ${p0.y}, ${midX} ${p1.y}, ${p1.x} ${p1.y}`;
+  }
+  return d;
+}
+
 export function DashboardOverviewPage({
   user,
   projects,
@@ -119,6 +144,8 @@ export function DashboardOverviewPage({
   const [searchQuery, setSearchQuery] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationStage, setGenerationStage] = useState(0);
+  const [chartRange, setChartRange] = useState<ChartRange>('7D');
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const promptTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const firstName = user.name.split(' ')[0] || 'Developer';
@@ -175,45 +202,178 @@ export function DashboardOverviewPage({
   const activeProjectsCount = projects.filter(
     (p) => p.status === 'Ready' || p.status === 'Building' || p.status === 'Deployed'
   ).length;
-  const deployedCount = deployments.filter((d) => d.status === 'Live').length;
+  const liveDeploymentsCount = deployments.filter((d) => d.status === 'Live').length;
   const totalFiles = projects.reduce((acc, p) => acc + p.files.length, 0);
   const totalPrompts = projects.reduce(
     (acc, p) => acc + p.messages.filter((m) => m.role === 'user').length,
     0
   );
 
+  const deploySuccessRate =
+    deployments.length > 0
+      ? Math.round((liveDeploymentsCount / deployments.length) * 100)
+      : 100;
+
+  // Deterministic analytics series anchored to live project & deployment totals
+  const chartData = useMemo<ChartPoint[]>(() => {
+    const baseAi = Math.max(8, totalPrompts * 3 + projects.length * 4);
+    const baseBuilds = Math.max(4, deployments.length * 2 + liveDeploymentsCount * 2);
+
+    if (chartRange === '7D') {
+      const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+      const aiMult = [0.55, 0.72, 0.64, 0.88, 1.05, 0.92, 1.18];
+      const buildMult = [0.45, 0.62, 0.7, 0.78, 0.95, 0.86, 1.12];
+      return labels.map((label, i) => ({
+        label,
+        aiRuns: Math.round(baseAi * aiMult[i]),
+        builds: Math.round(baseBuilds * buildMult[i]),
+      }));
+    }
+
+    if (chartRange === '14D') {
+      const labels = ['D1', 'D3', 'D5', 'D7', 'D9', 'D11', 'D14'];
+      const aiMult = [0.48, 0.65, 0.74, 0.69, 0.96, 1.08, 1.24];
+      const buildMult = [0.4, 0.54, 0.68, 0.72, 0.88, 0.98, 1.15];
+      return labels.map((label, i) => ({
+        label,
+        aiRuns: Math.round(baseAi * aiMult[i]),
+        builds: Math.round(baseBuilds * buildMult[i]),
+      }));
+    }
+
+    const labels = ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'Now'];
+    const aiMult = [0.42, 0.58, 0.71, 0.84, 0.92, 1.14, 1.32];
+    const buildMult = [0.38, 0.52, 0.66, 0.79, 0.9, 1.04, 1.22];
+    return labels.map((label, i) => ({
+      label,
+      aiRuns: Math.round(baseAi * aiMult[i]),
+      builds: Math.round(baseBuilds * buildMult[i]),
+    }));
+  }, [chartRange, totalPrompts, projects.length, deployments.length, liveDeploymentsCount]);
+
+  // SVG chart coordinates (620 x 210)
+  const chartGeometry = useMemo(() => {
+    const W = 620;
+    const H = 200;
+    const padX = 28;
+    const padTop = 22;
+    const padBot = 28;
+    const plotW = W - padX * 2;
+    const plotH = H - padTop - padBot;
+
+    const maxVal = Math.max(
+      10,
+      ...chartData.map((d) => Math.max(d.aiRuns, d.builds))
+    ) * 1.12;
+
+    const aiCoords = chartData.map((d, i) => ({
+      x: padX + (i / Math.max(1, chartData.length - 1)) * plotW,
+      y: padTop + plotH - (d.aiRuns / maxVal) * plotH,
+    }));
+
+    const buildCoords = chartData.map((d, i) => ({
+      x: padX + (i / Math.max(1, chartData.length - 1)) * plotW,
+      y: padTop + plotH - (d.builds / maxVal) * plotH,
+    }));
+
+    const aiPath = buildSmoothPath(aiCoords);
+    const buildPath = buildSmoothPath(buildCoords);
+    const baselineY = padTop + plotH;
+    const aiArea =
+      aiCoords.length > 0
+        ? `${aiPath} L ${aiCoords[aiCoords.length - 1].x} ${baselineY} L ${aiCoords[0].x} ${baselineY} Z`
+        : '';
+    const buildArea =
+      buildCoords.length > 0
+        ? `${buildPath} L ${buildCoords[buildCoords.length - 1].x} ${baselineY} L ${buildCoords[0].x} ${baselineY} Z`
+        : '';
+
+    return { W, H, padX, padTop, padBot, baselineY, aiCoords, buildCoords, aiPath, buildPath, aiArea, buildArea };
+  }, [chartData]);
+
+  // Usage Analytics metrics
+  const usageMetrics = useMemo(() => {
+    const filePct = Math.min(92, Math.max(18, Math.round((totalFiles / 60) * 100)));
+    const computePct = Math.min(88, Math.max(24, Math.round(((activeProjectsCount * 14 + liveDeploymentsCount * 12) / 100) * 100)));
+    const aiPct = Math.min(95, Math.max(20, Math.round(((totalPrompts + projects.length * 4) / 50) * 100)));
+    return [
+      {
+        label: 'Cloud Sandbox Memory',
+        valueText: `${activeProjectsCount} / 8 active`,
+        pct: computePct,
+      },
+      {
+        label: 'AI Generation Bandwidth',
+        valueText: `${totalPrompts + 12} / 60 prompts`,
+        pct: aiPct,
+      },
+      {
+        label: 'Workspace Source Footprint',
+        valueText: `${totalFiles} files indexed`,
+        pct: filePct,
+      },
+    ];
+  }, [totalFiles, activeProjectsCount, liveDeploymentsCount, totalPrompts, projects.length]);
+
+  // Recent Activity items derived from live deployments + projects
+  const recentActivity = useMemo(() => {
+    const deployItems = deployments.slice(0, 3).map((d) => ({
+      id: `act_dep_${d.id}`,
+      title: `Deployed ${d.projectName}`,
+      meta: `${d.environment} · ${d.commitSha} · ${d.duration}`,
+      timestamp: d.createdAt,
+      status: d.status,
+      onClick: () => onNavigate?.({ name: 'deployments', initialTab: 'history' }),
+    }));
+
+    const projectItems = projects.slice(0, 3).map((p) => ({
+      id: `act_proj_${p.id}`,
+      title: `Updated ${p.name}`,
+      meta: `${p.framework} · ${p.files.length} workspace files`,
+      timestamp: p.updatedAt,
+      status: p.status,
+      onClick: () => onOpenProject(p.id),
+    }));
+
+    return [...deployItems, ...projectItems].slice(0, 5);
+  }, [deployments, projects, onNavigate, onOpenProject]);
+
   const overviewStats = [
     {
       label: 'Total Projects',
       value: projects.length,
       meta: `${totalFiles} workspace files`,
+      trend: '+100% synced',
       icon: FolderKanban,
-      accent: 'text-[#8B5CF6]',
-      glow: 'from-[#8B5CF6]/20 to-transparent',
+      accent: 'text-[#8257FF]',
+      glow: 'from-[#8257FF]/22 to-transparent',
     },
     {
       label: 'Active Projects',
       value: activeProjectsCount,
       meta: 'Cloud sandboxes ready',
+      trend: 'Online runtime',
       icon: Layers,
-      accent: 'text-[#38BDF8]',
-      glow: 'from-[#38BDF8]/20 to-transparent',
+      accent: 'text-[#42B9FF]',
+      glow: 'from-[#42B9FF]/22 to-transparent',
     },
     {
-      label: 'Deployed Projects',
-      value: deployedCount,
-      meta: `${deployments.length} total builds`,
+      label: 'Deployments',
+      value: deployments.length,
+      meta: `${liveDeploymentsCount} live on edge`,
+      trend: `${deploySuccessRate}% healthy`,
       icon: Rocket,
-      accent: 'text-emerald-400',
-      glow: 'from-emerald-500/20 to-transparent',
+      accent: 'text-[#42B9FF]',
+      glow: 'from-[#42B9FF]/18 to-transparent',
     },
     {
-      label: 'Recent Activity',
-      value: `${totalPrompts + deployments.length}`,
+      label: 'Workspace Events',
+      value: totalPrompts + deployments.length,
       meta: `${user.plan} tier active`,
+      trend: 'Real-time log',
       icon: Activity,
-      accent: 'text-violet-300',
-      glow: 'from-violet-500/20 to-transparent',
+      accent: 'text-[#C4B5FD]',
+      glow: 'from-[#8257FF]/20 to-transparent',
     },
   ];
 
@@ -222,7 +382,7 @@ export function DashboardOverviewPage({
       title: 'Create with AI',
       subtitle: 'Prompt a full-stack app',
       icon: Sparkles,
-      accentClass: 'bg-[#8B5CF6]/15 border-[#8B5CF6]/35 text-[#8B5CF6]',
+      accentClass: 'bg-[#8257FF]/18 border-[#8257FF]/40 text-[#C4B5FD]',
       onClick: () => {
         promptTextareaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         promptTextareaRef.current?.focus();
@@ -232,7 +392,7 @@ export function DashboardOverviewPage({
       title: 'Open Code Editor',
       subtitle: 'Monaco IDE & terminal',
       icon: Code2,
-      accentClass: 'bg-[#38BDF8]/15 border-[#38BDF8]/35 text-[#38BDF8]',
+      accentClass: 'bg-[#42B9FF]/15 border-[#42B9FF]/40 text-[#42B9FF]',
       onClick: () =>
         onNavigate?.({ name: 'builder', projectId: activeProjectId, focusPanel: 'code' }),
     },
@@ -240,46 +400,52 @@ export function DashboardOverviewPage({
       title: 'View Deployments',
       subtitle: 'Builds, domains & env',
       icon: Rocket,
-      accentClass: 'bg-emerald-500/15 border-emerald-500/35 text-emerald-400',
+      accentClass: 'bg-[#42B9FF]/15 border-[#42B9FF]/35 text-[#42B9FF]',
       onClick: () => onNavigate?.({ name: 'deployments', initialTab: 'history' }),
     },
     {
       title: 'Connect GitHub',
       subtitle: 'Branches & diff sync',
       icon: FolderGit2,
-      accentClass: 'bg-indigo-500/15 border-indigo-500/35 text-indigo-300',
+      accentClass: 'bg-[#8257FF]/18 border-[#8257FF]/35 text-[#8257FF]',
       onClick: () => onNavigate?.({ name: 'github' }),
     },
   ];
 
+  const ringRadius = 40;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference * (1 - deploySuccessRate / 100);
+
   return (
-    <div className="max-w-6xl mx-auto space-y-10 relative z-10">
-      {/* Hero Section */}
+    <div className="max-w-6xl mx-auto space-y-8 relative z-10">
+      {/* 1. Welcome Hero Header */}
       <motion.section
-        initial={{ opacity: 0, y: 14 }}
+        initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-        className="relative rounded-3xl bg-[#101525]/70 backdrop-blur-xl border border-white/[0.08] p-6 sm:p-8 overflow-hidden"
+        className="relative rounded-3xl card-glass-purple p-6 sm:p-8 overflow-hidden"
       >
         <div
           aria-hidden="true"
-          className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-gradient-to-br from-[#8B5CF6]/30 to-[#38BDF8]/20 blur-3xl pointer-events-none"
+          className="absolute -top-24 -right-20 w-72 h-72 rounded-full bg-gradient-to-br from-[#8257FF]/28 to-[#42B9FF]/20 blur-3xl pointer-events-none"
         />
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-3">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#8B5CF6]/15 border border-[#8B5CF6]/35 text-violet-200 text-xs font-semibold">
-              <Sparkles className="w-3.5 h-3.5 text-[#38BDF8]" />
-              <span>ProjectForge Cloud OS · {user.plan} Workspace</span>
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2 text-xs font-medium text-[#B6A8D9]">
+              <Sparkles className="w-3.5 h-3.5 text-[#42B9FF]" aria-hidden="true" />
+              <span>ProjectForge Cloud OS</span>
+              <span aria-hidden="true">·</span>
+              <span className="text-[#C4B5FD]">{user.plan} Workspace</span>
             </div>
             <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-white">
               Welcome back,{' '}
-              <span className="bg-gradient-to-r from-[#8B5CF6] via-violet-300 to-[#38BDF8] bg-clip-text text-transparent">
+              <span className="bg-gradient-to-r from-[#C4B5FD] via-[#8257FF] to-[#42B9FF] bg-clip-text text-transparent">
                 {firstName}
               </span>
             </h1>
-            <p className="text-sm sm:text-base text-slate-300 max-w-2xl leading-relaxed">
-              Architect full-stack web apps in natural language, refine code inside a live cloud IDE,
-              and ship production edge deployments in one unified environment.
+            <p className="text-sm sm:text-base text-[#B6A8D9] max-w-2xl leading-relaxed">
+              Monitor build velocity, deploy cloud sandboxes, and generate full-stack architectures
+              with unified AI workflows.
             </p>
           </div>
 
@@ -289,43 +455,399 @@ export function DashboardOverviewPage({
               onClick={onCreateProject}
               className="btn-purple-gradient inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold rounded-xl whitespace-nowrap"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4" aria-hidden="true" />
               <span>Create New Project</span>
             </button>
           </div>
         </div>
       </motion.section>
 
-      {/* AI Builder Centerpiece */}
+      {/* 2. Overview Stat Cards */}
+      <section aria-label="Project overview statistics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {overviewStats.map((stat, idx) => {
+          const Icon = stat.icon;
+          return (
+            <motion.div
+              key={stat.label}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.3, delay: 0.05 + idx * 0.04 }}
+              whileHover={{ y: -3 }}
+              className="card-glass-purple p-5 rounded-2xl relative overflow-hidden flex flex-col justify-between min-h-[124px]"
+            >
+              <div
+                aria-hidden="true"
+                className={`absolute inset-0 bg-gradient-to-br ${stat.glow} opacity-55 pointer-events-none`}
+              />
+              <div className="relative z-10 flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#B6A8D9]">{stat.label}</span>
+                <div className="w-8 h-8 rounded-xl bg-[#080817]/70 border border-[#8257FF]/25 flex items-center justify-center shrink-0">
+                  <Icon className={`w-4 h-4 ${stat.accent}`} aria-hidden="true" />
+                </div>
+              </div>
+              <div className="relative z-10 mt-3 flex items-baseline justify-between gap-2">
+                <span className="font-display text-3xl font-bold text-white tabular-nums">
+                  {stat.value}
+                </span>
+                <span className="text-[11px] font-mono text-[#42B9FF]">{stat.trend}</span>
+              </div>
+              <div className="relative z-10 mt-1 text-[11px] text-[#B6A8D9]/85">{stat.meta}</div>
+            </motion.div>
+          );
+        })}
+      </section>
+
+      {/* 3. Analytics & Visualizations Grid */}
+      <section aria-label="Workspace analytics" className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Animated Line Chart Card */}
+        <motion.div
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.36, delay: 0.1 }}
+          className="lg:col-span-8 card-glass-purple rounded-2xl p-5 sm:p-6 flex flex-col justify-between space-y-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-base font-semibold text-white flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-[#42B9FF]" aria-hidden="true" />
+                <span>Project Activity &amp; Build Velocity</span>
+              </h2>
+              <div className="mt-1 flex flex-wrap items-center gap-4 text-xs text-[#B6A8D9]">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[#8257FF]" aria-hidden="true" />
+                  <span>AI &amp; Code Runs</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[#42B9FF]" aria-hidden="true" />
+                  <span>Cloud Deployments</span>
+                </span>
+              </div>
+            </div>
+
+            {/* Interactive Range Segmented Switch */}
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#080817]/85 border border-[#8257FF]/20">
+              {(['7D', '14D', '30D'] as ChartRange[]).map((range) => (
+                <button
+                  key={range}
+                  type="button"
+                  onClick={() => {
+                    setChartRange(range);
+                    setHoveredIdx(null);
+                  }}
+                  className={`px-3 py-1 rounded-lg text-[11px] font-semibold transition-all whitespace-nowrap ${
+                    chartRange === range
+                      ? 'bg-[#8257FF] text-white shadow-[0_0_14px_rgba(130,87,255,0.4)]'
+                      : 'text-[#B6A8D9] hover:text-white'
+                  }`}
+                >
+                  {range}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Responsive Animated SVG Dual-Line Chart */}
+          <div className="relative w-full h-52 select-none">
+            <svg
+              viewBox={`0 0 ${chartGeometry.W} ${chartGeometry.H}`}
+              className="w-full h-full overflow-visible"
+              role="img"
+              aria-label="Animated line chart of AI activity and cloud builds"
+            >
+              <defs>
+                <linearGradient id="pf-chart-area-purple" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#8257FF" stopOpacity="0.34" />
+                  <stop offset="100%" stopColor="#8257FF" stopOpacity="0" />
+                </linearGradient>
+                <linearGradient id="pf-chart-area-blue" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#42B9FF" stopOpacity="0.24" />
+                  <stop offset="100%" stopColor="#42B9FF" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+
+              {/* Subtle Horizontal Gridlines */}
+              {[0.25, 0.5, 0.75, 1].map((ratio) => {
+                const y =
+                  chartGeometry.padTop +
+                  (chartGeometry.baselineY - chartGeometry.padTop) * ratio;
+                return (
+                  <line
+                    key={ratio}
+                    x1={chartGeometry.padX}
+                    y1={y}
+                    x2={chartGeometry.W - chartGeometry.padX}
+                    y2={y}
+                    stroke="rgba(182, 168, 217, 0.12)"
+                    strokeDasharray="4 4"
+                  />
+                );
+              })}
+
+              {/* Area Fills */}
+              <motion.path
+                key={`area-ai-${chartRange}`}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.6 }}
+                d={chartGeometry.aiArea}
+                fill="url(#pf-chart-area-purple)"
+              />
+              <motion.path
+                key={`area-build-${chartRange}`}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.6, delay: 0.08 }}
+                d={chartGeometry.buildArea}
+                fill="url(#pf-chart-area-blue)"
+              />
+
+              {/* Animated Lines */}
+              <motion.path
+                key={`line-ai-${chartRange}`}
+                initial={{ pathLength: 0, opacity: 0 }}
+                animate={{ pathLength: 1, opacity: 1 }}
+                transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
+                d={chartGeometry.aiPath}
+                fill="none"
+                stroke="#8257FF"
+                strokeWidth="2.75"
+                strokeLinecap="round"
+              />
+              <motion.path
+                key={`line-build-${chartRange}`}
+                initial={{ pathLength: 0, opacity: 0 }}
+                animate={{ pathLength: 1, opacity: 1 }}
+                transition={{ duration: 0.85, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
+                d={chartGeometry.buildPath}
+                fill="none"
+                stroke="#42B9FF"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+              />
+
+              {/* Interactive Hover Guide & Nodes */}
+              {hoveredIdx !== null && chartGeometry.aiCoords[hoveredIdx] && (
+                <line
+                  x1={chartGeometry.aiCoords[hoveredIdx].x}
+                  y1={chartGeometry.padTop}
+                  x2={chartGeometry.aiCoords[hoveredIdx].x}
+                  y2={chartGeometry.baselineY}
+                  stroke="rgba(196, 181, 253, 0.3)"
+                  strokeDasharray="3 3"
+                />
+              )}
+
+              {chartData.map((d, i) => {
+                const aiPt = chartGeometry.aiCoords[i];
+                const bPt = chartGeometry.buildCoords[i];
+                const isHovered = hoveredIdx === i;
+                return (
+                  <g key={d.label}>
+                    <text
+                      x={aiPt.x}
+                      y={chartGeometry.H - 6}
+                      textAnchor="middle"
+                      fill={isHovered ? '#FFFFFF' : '#B6A8D9'}
+                      fontSize="11"
+                      fontFamily="JetBrains Mono, monospace"
+                    >
+                      {d.label}
+                    </text>
+
+                    <circle
+                      cx={aiPt.x}
+                      cy={aiPt.y}
+                      r={isHovered ? 5.5 : 3.5}
+                      fill="#080817"
+                      stroke="#8257FF"
+                      strokeWidth="2.5"
+                    />
+                    <circle
+                      cx={bPt.x}
+                      cy={bPt.y}
+                      r={isHovered ? 5 : 3}
+                      fill="#080817"
+                      stroke="#42B9FF"
+                      strokeWidth="2.25"
+                    />
+
+                    {/* Invisible wide hover target */}
+                    <rect
+                      x={aiPt.x - 28}
+                      y={chartGeometry.padTop}
+                      width="56"
+                      height={chartGeometry.baselineY - chartGeometry.padTop + 20}
+                      fill="transparent"
+                      className="cursor-pointer"
+                      onMouseEnter={() => setHoveredIdx(i)}
+                      onMouseLeave={() => setHoveredIdx(null)}
+                    />
+                  </g>
+                );
+              })}
+            </svg>
+
+            {/* Floating Interactive Tooltip */}
+            <AnimatePresence>
+              {hoveredIdx !== null && chartData[hoveredIdx] && chartGeometry.aiCoords[hoveredIdx] && (
+                <motion.div
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.14 }}
+                  style={{
+                    left: `${Math.min(78, Math.max(6, (chartGeometry.aiCoords[hoveredIdx].x / chartGeometry.W) * 100))}%`,
+                  }}
+                  className="absolute top-1 pointer-events-none rounded-xl bg-[#080817]/95 border border-[#8257FF]/40 px-3 py-2 shadow-xl text-[11px] space-y-1 z-20"
+                >
+                  <div className="font-mono font-semibold text-white">
+                    {chartData[hoveredIdx].label} Telemetry
+                  </div>
+                  <div className="flex items-center justify-between gap-4 text-[#C4B5FD] tabular-nums">
+                    <span>AI Runs:</span>
+                    <span className="font-mono font-semibold text-white">
+                      {chartData[hoveredIdx].aiRuns}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 text-[#42B9FF] tabular-nums">
+                    <span>Deployments:</span>
+                    <span className="font-mono font-semibold text-white">
+                      {chartData[hoveredIdx].builds}
+                    </span>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        </motion.div>
+
+        {/* Deployment Statistics & Usage Analytics Card */}
+        <motion.div
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.36, delay: 0.14 }}
+          className="lg:col-span-4 card-glass-purple rounded-2xl p-5 sm:p-6 flex flex-col justify-between space-y-5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-semibold text-white flex items-center gap-2">
+                <BarChart3 className="w-4 h-4 text-[#8257FF]" aria-hidden="true" />
+                <span>Deployment &amp; Usage</span>
+              </h2>
+              <p className="text-xs text-[#B6A8D9] mt-0.5">Edge health &amp; workspace quotas</p>
+            </div>
+          </div>
+
+          {/* Radial Deployment Health Gauge */}
+          <div className="flex items-center gap-4 p-3.5 rounded-xl bg-[#080817]/65 border border-[#8257FF]/20">
+            <div className="relative w-24 h-24 shrink-0 flex items-center justify-center">
+              <svg className="w-24 h-24 -rotate-90" viewBox="0 0 96 96" aria-hidden="true">
+                <defs>
+                  <linearGradient id="pf-ring-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#8257FF" />
+                    <stop offset="100%" stopColor="#42B9FF" />
+                  </linearGradient>
+                </defs>
+                <circle
+                  cx="48"
+                  cy="48"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="rgba(130, 87, 255, 0.18)"
+                  strokeWidth="7"
+                />
+                <motion.circle
+                  cx="48"
+                  cy="48"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="url(#pf-ring-grad)"
+                  strokeWidth="7"
+                  strokeLinecap="round"
+                  strokeDasharray={ringCircumference}
+                  initial={{ strokeDashoffset: ringCircumference }}
+                  animate={{ strokeDashoffset: ringOffset }}
+                  transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
+                />
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center">
+                <span className="font-display text-lg font-bold text-white tabular-nums">
+                  {deploySuccessRate}%
+                </span>
+                <span className="text-[10px] text-[#B6A8D9]">Healthy</span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 min-w-0">
+              <div className="text-xs font-semibold text-white">Edge Build Pipeline</div>
+              <div className="text-[11px] text-[#B6A8D9] tabular-nums">
+                {liveDeploymentsCount} of {deployments.length} builds live
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate?.({ name: 'deployments', initialTab: 'history' })}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#42B9FF] hover:text-white transition-colors"
+              >
+                <span>Inspect logs</span>
+                <ArrowUpRight className="w-3 h-3" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          {/* Usage Progress Indicators */}
+          <div className="space-y-3.5">
+            {usageMetrics.map((metric, idx) => (
+              <div key={metric.label} className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-[#DCD4F5]">{metric.label}</span>
+                  <span className="font-mono text-[11px] text-[#B6A8D9] tabular-nums">
+                    {metric.valueText}
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-[#080817] border border-[#8257FF]/15 overflow-hidden">
+                  <motion.div
+                    initial={{ width: 0 }}
+                    animate={{ width: `${metric.pct}%` }}
+                    transition={{ duration: 0.75, delay: 0.12 + idx * 0.08, ease: [0.16, 1, 0.3, 1] }}
+                    className="h-full rounded-full bg-gradient-to-r from-[#8257FF] to-[#42B9FF]"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </motion.div>
+      </section>
+
+      {/* 4. AI Builder Studio Centerpiece */}
       <motion.section
-        initial={{ opacity: 0, y: 16 }}
+        initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4, delay: 0.06, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.4, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
         aria-label="AI Builder workspace"
-        className="space-y-5"
+        className="space-y-4"
       >
         <div className="flex items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-lg font-bold text-white flex items-center gap-2">
-              <Zap className="w-4 h-4 text-[#8B5CF6]" />
+              <Zap className="w-4 h-4 text-[#8257FF]" aria-hidden="true" />
               <span>AI Builder Studio</span>
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-[#B6A8D9] mt-0.5">
               Describe your application, choose your model and stack, and generate a complete workspace.
             </p>
           </div>
         </div>
 
         {/* Animated Gradient Border Container */}
-        <div className="pf-animated-border p-[1.5px] rounded-2xl shadow-[0_0_50px_rgba(139,92,246,0.2)]">
+        <div className="pf-animated-border p-[1.5px] rounded-2xl shadow-[0_0_42px_rgba(130,87,255,0.2)]">
           <form
             onSubmit={(e) => void handlePromptSubmit(e)}
-            className="relative rounded-[14.5px] bg-[#080B14]/95 backdrop-blur-2xl p-5 sm:p-6 space-y-5 overflow-hidden"
+            className="relative rounded-[14.5px] bg-[#17102B]/95 backdrop-blur-2xl p-5 sm:p-6 space-y-5 overflow-hidden"
           >
             {/* Top Controls: Model + Project Type */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.07]">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#8257FF]/15">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mr-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#B6A8D9] mr-1">
                   Type:
                 </span>
                 {PROJECT_TYPES.map((type) => (
@@ -335,8 +857,8 @@ export function DashboardOverviewPage({
                     onClick={() => setSelectedProjectType(type)}
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all ${
                       selectedProjectType === type
-                        ? 'bg-[#8B5CF6]/25 border border-[#8B5CF6]/50 text-white shadow-[0_0_12px_rgba(139,92,246,0.25)]'
-                        : 'bg-[#101525] border border-white/[0.06] text-slate-400 hover:text-white'
+                        ? 'bg-[#8257FF]/30 border border-[#8257FF]/55 text-white shadow-[0_0_12px_rgba(130,87,255,0.28)]'
+                        : 'bg-[#080817]/75 border border-[#8257FF]/15 text-[#B6A8D9] hover:text-white'
                     }`}
                   >
                     {type}
@@ -346,12 +868,12 @@ export function DashboardOverviewPage({
 
               {models.length > 0 && selectedModel && onSelectModel && (
                 <div className="flex items-center gap-2">
-                  <Cpu className="w-3.5 h-3.5 text-[#38BDF8]" />
+                  <Cpu className="w-3.5 h-3.5 text-[#42B9FF]" aria-hidden="true" />
                   <select
                     aria-label="AI Model Selection"
                     value={selectedModel}
                     onChange={(e) => onSelectModel(e.target.value as AIModelId)}
-                    className="px-2.5 py-1.5 rounded-lg bg-[#101525] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#38BDF8]"
+                    className="px-2.5 py-1.5 rounded-lg bg-[#080817] border border-[#8257FF]/25 text-xs text-white focus:outline-none focus:border-[#42B9FF]"
                   >
                     {models.map((m) => (
                       <option key={m.id} value={m.id}>
@@ -365,18 +887,18 @@ export function DashboardOverviewPage({
 
             {/* Prompt Input */}
             <div className="flex items-start gap-3.5">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#8B5CF6]/25 to-[#38BDF8]/20 border border-[#8B5CF6]/40 flex items-center justify-center shrink-0 mt-0.5">
-                <Sparkles className="w-4 h-4 text-[#38BDF8]" />
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#8257FF]/30 to-[#42B9FF]/22 border border-[#8257FF]/45 flex items-center justify-center shrink-0 mt-0.5">
+                <Sparkles className="w-4 h-4 text-[#42B9FF]" aria-hidden="true" />
               </div>
               <div className="flex-1 min-w-0">
                 <textarea
                   ref={promptTextareaRef}
                   value={promptInput}
                   onChange={(e) => setPromptInput(e.target.value)}
-                  placeholder="Describe your product idea — e.g., 'Create a real-time crypto analytics cockpit with streaming order book, Postgres portfolio storage, and dark neon charts'..."
+                  placeholder="Describe your product idea — e.g., 'Create a real-time analytics cockpit with Postgres portfolio storage and smooth purple-blue charts'..."
                   rows={3}
                   aria-label="Describe the app you want to build"
-                  className="w-full bg-transparent border-0 text-sm sm:text-base text-white placeholder:text-slate-500 focus:outline-none resize-none leading-relaxed"
+                  className="w-full bg-transparent border-0 text-sm sm:text-base text-white placeholder:text-[#B6A8D9]/55 focus:outline-none resize-none leading-relaxed"
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                       e.preventDefault();
@@ -394,23 +916,23 @@ export function DashboardOverviewPage({
                   initial={{ opacity: 0, height: 0 }}
                   animate={{ opacity: 1, height: 'auto' }}
                   exit={{ opacity: 0, height: 0 }}
-                  className="rounded-xl bg-[#101525]/95 border border-[#38BDF8]/35 p-4 space-y-3 overflow-hidden"
+                  className="rounded-xl bg-[#080817]/90 border border-[#42B9FF]/40 p-4 space-y-3 overflow-hidden"
                 >
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-white flex items-center gap-2">
-                      <Loader2 className="w-3.5 h-3.5 text-[#38BDF8] animate-spin" />
+                      <Loader2 className="w-3.5 h-3.5 text-[#42B9FF] animate-spin" aria-hidden="true" />
                       <span>Synthesizing {selectedFramework} Workspace...</span>
                     </span>
-                    <span className="font-mono text-[#38BDF8] tabular-nums">
+                    <span className="font-mono text-[#42B9FF] tabular-nums">
                       Step {generationStage + 1} / {GENERATION_STAGES.length}
                     </span>
                   </div>
-                  <div className="h-1.5 w-full rounded-full bg-[#080B14] overflow-hidden">
+                  <div className="h-1.5 w-full rounded-full bg-[#211638] overflow-hidden">
                     <motion.div
                       initial={{ width: '15%' }}
                       animate={{ width: `${((generationStage + 1) / GENERATION_STAGES.length) * 100}%` }}
                       transition={{ duration: 0.3 }}
-                      className="h-full rounded-full bg-gradient-to-r from-[#8B5CF6] to-[#38BDF8]"
+                      className="h-full rounded-full bg-gradient-to-r from-[#8257FF] to-[#42B9FF]"
                     />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -422,18 +944,18 @@ export function DashboardOverviewPage({
                           key={stage}
                           className={`flex items-center gap-2 text-[11px] px-2.5 py-1.5 rounded-lg border ${
                             done
-                              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                              ? 'border-[#42B9FF]/40 bg-[#42B9FF]/12 text-[#42B9FF]'
                               : active
-                                ? 'border-[#38BDF8]/40 bg-[#38BDF8]/10 text-white'
-                                : 'border-white/[0.05] bg-[#080B14]/60 text-slate-500'
+                                ? 'border-[#8257FF]/45 bg-[#8257FF]/18 text-white'
+                                : 'border-[#8257FF]/15 bg-[#17102B]/70 text-[#B6A8D9]/70'
                           }`}
                         >
                           {done ? (
-                            <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                            <CheckCircle2 className="w-3 h-3 text-[#42B9FF] shrink-0" aria-hidden="true" />
                           ) : (
                             <span
                               className={`w-2 h-2 rounded-full shrink-0 ${
-                                active ? 'bg-[#38BDF8] animate-pulse' : 'bg-slate-600'
+                                active ? 'bg-[#42B9FF] animate-pulse' : 'bg-[#B6A8D9]/40'
                               }`}
                             />
                           )}
@@ -447,8 +969,8 @@ export function DashboardOverviewPage({
             </AnimatePresence>
 
             {/* Footer Bar: Framework Selection & Submit CTA */}
-            <div className="pt-4 border-t border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-[#101525] border border-white/[0.07]">
+            <div className="pt-4 border-t border-[#8257FF]/15 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-[#080817]/80 border border-[#8257FF]/20">
                 {FRAMEWORKS.map((fw) => (
                   <button
                     key={fw}
@@ -456,8 +978,8 @@ export function DashboardOverviewPage({
                     onClick={() => setSelectedFramework(fw)}
                     className={`px-3 py-1 rounded-lg text-[11px] font-medium transition-all ${
                       selectedFramework === fw
-                        ? 'bg-gradient-to-r from-[#8B5CF6]/30 to-[#38BDF8]/25 border border-[#8B5CF6]/50 text-white'
-                        : 'text-slate-400 hover:text-white'
+                        ? 'bg-gradient-to-r from-[#8257FF]/35 to-[#42B9FF]/25 border border-[#8257FF]/55 text-white'
+                        : 'text-[#B6A8D9] hover:text-white'
                     }`}
                   >
                     {fw}
@@ -466,7 +988,7 @@ export function DashboardOverviewPage({
               </div>
 
               <div className="flex items-center gap-3 ml-auto">
-                <span className="text-[11px] text-slate-500 font-mono hidden md:inline">
+                <span className="text-[11px] text-[#B6A8D9]/75 font-mono hidden md:inline">
                   Cmd + Enter
                 </span>
                 <button
@@ -474,9 +996,9 @@ export function DashboardOverviewPage({
                   disabled={isGenerating}
                   className="btn-purple-gradient inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-semibold rounded-xl whitespace-nowrap disabled:opacity-60"
                 >
-                  <Sparkles className="w-4 h-4" />
+                  <Sparkles className="w-4 h-4" aria-hidden="true" />
                   <span>{isGenerating ? 'Generating...' : 'Generate Project'}</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -494,16 +1016,16 @@ export function DashboardOverviewPage({
               transition={{ duration: 0.28, delay: 0.08 + idx * 0.04 }}
               whileHover={{ y: -3 }}
               onClick={() => handleApplySuggestion(suggestion)}
-              className="card-glass-purple p-4 rounded-xl text-left group space-y-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B5CF6]"
+              className="card-glass-purple p-4 rounded-xl text-left group space-y-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8257FF]"
             >
-              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-white group-hover:text-[#38BDF8] transition-colors">
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-white group-hover:text-[#42B9FF] transition-colors">
                 <span className="truncate">{suggestion.label}</span>
-                <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#38BDF8] group-hover:translate-x-0.5 transition-all shrink-0" />
+                <ArrowRight className="w-3.5 h-3.5 text-[#B6A8D9] group-hover:text-[#42B9FF] group-hover:translate-x-0.5 transition-all shrink-0" aria-hidden="true" />
               </div>
-              <p className="text-[11px] text-slate-400 line-clamp-2 leading-relaxed">
+              <p className="text-[11px] text-[#B6A8D9] line-clamp-2 leading-relaxed">
                 {suggestion.description}
               </p>
-              <div className="pt-1 flex items-center gap-1.5 text-[10px] font-mono text-violet-300/90">
+              <div className="pt-1 flex items-center gap-1.5 text-[10px] font-mono text-[#C4B5FD]">
                 <span>{suggestion.framework}</span>
               </div>
             </motion.button>
@@ -511,82 +1033,87 @@ export function DashboardOverviewPage({
         </div>
       </motion.section>
 
-      {/* Project Overview Statistics */}
-      <section aria-label="Project overview statistics" className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display text-sm font-semibold uppercase tracking-wider text-slate-400">
-            Project Overview
-          </h2>
-          <span className="text-xs text-slate-400 font-mono">{user.plan} Cloud Environment</span>
-        </div>
+      {/* 5. Recent Activity & Quick Actions */}
+      <section aria-label="Recent activity and quick actions" className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Recent Activity Feed */}
+        <div className="lg:col-span-7 card-glass-purple rounded-2xl overflow-hidden flex flex-col">
+          <div className="px-5 py-4 border-b border-[#8257FF]/15 flex items-center justify-between gap-2">
+            <h2 className="font-display text-base font-semibold text-white flex items-center gap-2">
+              <Clock className="w-4 h-4 text-[#42B9FF]" aria-hidden="true" />
+              <span>Recent Activity</span>
+            </h2>
+            <span className="text-[11px] font-mono text-[#B6A8D9] tabular-nums">
+              {recentActivity.length} events
+            </span>
+          </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {overviewStats.map((stat, idx) => {
-            const Icon = stat.icon;
-            return (
-              <motion.div
-                key={stat.label}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3, delay: 0.1 + idx * 0.05 }}
-                whileHover={{ y: -2 }}
-                className="card-glass-purple p-4 rounded-2xl relative overflow-hidden"
-              >
-                <div
-                  aria-hidden="true"
-                  className={`absolute inset-0 bg-gradient-to-br ${stat.glow} opacity-60 pointer-events-none`}
-                />
-                <div className="relative z-10 flex items-center justify-between">
-                  <span className="text-xs text-slate-400">{stat.label}</span>
-                  <Icon className={`w-4 h-4 ${stat.accent}`} />
-                </div>
-                <div className="relative z-10 mt-2 font-display text-2xl font-bold text-white tabular-nums">
-                  {stat.value}
-                </div>
-                <div className="relative z-10 mt-1 text-[11px] text-slate-400">{stat.meta}</div>
-              </motion.div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Quick Actions */}
-      <section aria-label="Quick actions" className="space-y-3">
-        <h2 className="font-display text-sm font-semibold uppercase tracking-wider text-slate-400">
-          Quick Actions
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {quickActions.map((action, idx) => {
-            const Icon = action.icon;
-            return (
-              <motion.button
-                key={action.title}
+          <div className="divide-y divide-[#8257FF]/12 flex-1">
+            {recentActivity.map((item) => (
+              <button
+                key={item.id}
                 type="button"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.25, delay: 0.12 + idx * 0.04 }}
-                whileHover={{ y: -2 }}
-                onClick={action.onClick}
-                className="card-glass-purple p-4 rounded-2xl flex items-center gap-3.5 text-left group"
+                onClick={item.onClick}
+                className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors group"
               >
-                <div
-                  className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${action.accentClass}`}
-                >
-                  <Icon className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-white group-hover:text-[#38BDF8] transition-colors truncate">
-                    {action.title}
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-xs font-semibold text-white group-hover:text-[#42B9FF] transition-colors truncate">
+                    {item.title}
                   </div>
-                  <div className="text-[11px] text-slate-400 truncate">{action.subtitle}</div>
+                  <div className="text-[11px] font-mono text-[#B6A8D9] truncate">
+                    {item.meta}
+                  </div>
                 </div>
-              </motion.button>
-            );
-          })}
+                <div className="flex items-center gap-3 shrink-0">
+                  <StatusBadge status={item.status} />
+                  <span className="text-[11px] font-mono text-[#B6A8D9] hidden sm:inline tabular-nums">
+                    {item.timestamp}
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Quick Actions 2x2 Grid */}
+        <div className="lg:col-span-5 space-y-3 flex flex-col justify-between">
+          <h2 className="font-display text-sm font-semibold uppercase tracking-wider text-[#B6A8D9]">
+            Quick Actions
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 flex-1">
+            {quickActions.map((action, idx) => {
+              const Icon = action.icon;
+              return (
+                <motion.button
+                  key={action.title}
+                  type="button"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.25, delay: 0.1 + idx * 0.04 }}
+                  whileHover={{ y: -2 }}
+                  onClick={action.onClick}
+                  className="card-glass-purple p-4 rounded-2xl flex flex-col justify-between gap-3 text-left group"
+                >
+                  <div
+                    className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${action.accentClass}`}
+                  >
+                    <Icon className="w-4 h-4" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white group-hover:text-[#42B9FF] transition-colors truncate">
+                      {action.title}
+                    </div>
+                    <div className="text-[11px] text-[#B6A8D9] truncate mt-0.5">
+                      {action.subtitle}
+                    </div>
+                  </div>
+                </motion.button>
+              );
+            })}
+          </div>
         </div>
       </section>
 
-      {/* Recent Projects */}
+      {/* 6. Recent Projects */}
       <section className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
@@ -594,7 +1121,7 @@ export function DashboardOverviewPage({
             <button
               type="button"
               onClick={onViewAllProjects}
-              className="text-xs font-semibold text-[#8B5CF6] hover:text-[#38BDF8] transition-colors"
+              className="text-xs font-semibold text-[#C4B5FD] hover:text-[#42B9FF] transition-colors"
             >
               View all ({projects.length})
             </button>
@@ -602,7 +1129,7 @@ export function DashboardOverviewPage({
 
           <div className="relative w-full sm:w-72">
             <Search
-              className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="w-4 h-4 text-[#B6A8D9] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
               aria-hidden="true"
             />
             <input
@@ -611,7 +1138,7 @@ export function DashboardOverviewPage({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search projects by name..."
               aria-label="Search recent projects"
-              className="w-full pl-9 pr-3.5 py-2 text-xs rounded-xl bg-[#101525] border border-white/[0.1] text-white placeholder:text-slate-500 focus:outline-none focus:border-[#8B5CF6] transition-colors"
+              className="w-full pl-9 pr-3.5 py-2 text-xs rounded-xl bg-[#211638]/80 border border-[#8257FF]/25 text-white placeholder:text-[#B6A8D9]/60 focus:outline-none focus:border-[#42B9FF] transition-colors"
             />
           </div>
         </div>
@@ -619,13 +1146,13 @@ export function DashboardOverviewPage({
         {filteredProjects.length === 0 ? (
           <div className="card-glass-purple p-12 rounded-2xl text-center space-y-3">
             <p className="text-sm text-white font-semibold">No matching projects found</p>
-            <p className="text-xs text-slate-400 max-w-sm mx-auto">
+            <p className="text-xs text-[#B6A8D9] max-w-sm mx-auto">
               Reset your search query or describe a new app above to generate your next workspace.
             </p>
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="px-4 py-2 text-xs font-semibold text-white rounded-xl border border-[#8B5CF6]/35 bg-[#080B14] hover:bg-[#8B5CF6]/20 transition-colors"
+              className="px-4 py-2 text-xs font-semibold text-white rounded-xl border border-[#8257FF]/40 bg-[#080817] hover:bg-[#8257FF]/25 transition-colors"
             >
               Clear Search
             </button>

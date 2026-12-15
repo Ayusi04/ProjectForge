@@ -17,37 +17,30 @@ interface StatusBadgeProps {
 }
 
 export function StatusBadge({ status }: StatusBadgeProps) {
-  let colorClass = 'text-slate-300 border-white/10 bg-[#080B14]/80';
-  let dotClass = 'bg-slate-400';
+  let colorClass = 'text-[#DCD4F5] border-[#8257FF]/25 bg-[#080817]/75';
   let Icon = Clock;
 
   if (status === 'Ready' || status === 'Deployed' || status === 'Live' || status === 'Verified') {
-    colorClass = 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10';
-    dotClass = 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.65)]';
+    colorClass = 'text-[#42B9FF] border-[#42B9FF]/35 bg-[#42B9FF]/12';
     Icon = CheckCircle2;
   } else if (status === 'Building' || status === 'Queued') {
-    colorClass = 'text-[#38BDF8] border-[#38BDF8]/35 bg-[#38BDF8]/10';
-    dotClass = 'bg-[#38BDF8] shadow-[0_0_8px_rgba(56,189,248,0.8)] animate-pulse';
+    colorClass = 'text-[#C4B5FD] border-[#8257FF]/45 bg-[#8257FF]/18';
     Icon = Loader2;
   } else if (status === 'Pending' || status === 'Pending DNS') {
-    colorClass = 'text-amber-300 border-amber-500/30 bg-amber-500/10';
-    dotClass = 'bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.5)]';
+    colorClass = 'text-[#B6A8D9] border-[#8257FF]/30 bg-[#211638]/90';
     Icon = Clock;
   } else if (status === 'Draft') {
-    colorClass = 'text-violet-300 border-[#8B5CF6]/30 bg-[#8B5CF6]/10';
-    dotClass = 'bg-[#8B5CF6] shadow-[0_0_6px_rgba(139,92,246,0.5)]';
+    colorClass = 'text-[#C4B5FD] border-[#8257FF]/30 bg-[#8257FF]/12';
     Icon = Clock;
   } else if (status === 'Failed') {
-    colorClass = 'text-rose-300 border-rose-500/35 bg-rose-500/10';
-    dotClass = 'bg-rose-400 shadow-[0_0_8px_rgba(244,63,94,0.7)]';
+    colorClass = 'text-slate-300 border-slate-400/35 bg-slate-500/15';
     Icon = AlertTriangle;
   }
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 text-[11px] font-medium whitespace-nowrap shrink-0 px-2.5 py-0.5 rounded-full border backdrop-blur-md ${colorClass}`}
+      className={`inline-flex items-center gap-1.5 text-[11px] font-medium whitespace-nowrap shrink-0 px-2.5 py-0.5 rounded-lg border backdrop-blur-md ${colorClass}`}
     >
-      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotClass}`} aria-hidden="true" />
       <Icon
         className={`w-3 h-3 shrink-0 ${status === 'Building' ? 'animate-spin' : ''}`}
         aria-hidden="true"

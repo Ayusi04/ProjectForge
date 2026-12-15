@@ -135,21 +135,21 @@ export function DeploymentsPage({
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
-            className="p-4 rounded-2xl bg-[#101525]/90 border border-[#38BDF8]/40 space-y-2.5 shadow-[0_0_30px_rgba(56,189,248,0.16)]"
+            className="p-4 rounded-2xl bg-[#211638]/90 border border-[#42B9FF]/40 space-y-2.5 shadow-[0_0_30px_rgba(66,185,255,0.16)]"
           >
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-white flex items-center gap-2">
-                <Loader2 className="w-3.5 h-3.5 text-[#38BDF8] animate-spin" />
+                <Loader2 className="w-3.5 h-3.5 text-[#42B9FF] animate-spin" />
                 <span>Building &amp; packaging edge bundle for {projects[0]?.name}...</span>
               </span>
-              <span className="font-mono text-[#38BDF8]">LIVE PIPELINE</span>
+              <span className="font-mono text-[#42B9FF]">LIVE PIPELINE</span>
             </div>
-            <div className="h-1.5 w-full rounded-full bg-[#080B14] overflow-hidden">
+            <div className="h-1.5 w-full rounded-full bg-[#080817] overflow-hidden">
               <motion.div
                 initial={{ width: '15%' }}
                 animate={{ width: '92%' }}
                 transition={{ duration: 1.4, ease: 'easeInOut' }}
-                className="h-full rounded-full bg-gradient-to-r from-[#8B5CF6] to-[#38BDF8]"
+                className="h-full rounded-full bg-gradient-to-r from-[#8257FF] to-[#42B9FF]"
               />
             </div>
           </motion.div>
@@ -159,65 +159,65 @@ export function DeploymentsPage({
       {/* Overview Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="card-glass-purple p-4 rounded-2xl">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="flex items-center justify-between text-xs text-[#B6A8D9]">
             <span>Deployment Status</span>
-            <Activity className="w-4 h-4 text-emerald-400" />
+            <Activity className="w-4 h-4 text-[#42B9FF]" />
           </div>
           <div className="mt-2 font-display text-2xl font-bold text-white tabular-nums">
             {liveDeploymentsCount} Live
           </div>
-          <div className="mt-1 text-[11px] text-slate-400">
+          <div className="mt-1 text-[11px] text-[#B6A8D9]">
             {deployments.length} total recorded manifests
           </div>
         </div>
 
         <div className="card-glass-purple p-4 rounded-2xl">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="flex items-center justify-between text-xs text-[#B6A8D9]">
             <span>Latest Build Info</span>
-            <Cpu className="w-4 h-4 text-[#38BDF8]" />
+            <Cpu className="w-4 h-4 text-[#42B9FF]" />
           </div>
           <div className="mt-2 font-display text-2xl font-bold text-white tabular-nums">
             {activeDeployment?.duration ?? '—'}
           </div>
-          <div className="mt-1 text-[11px] text-slate-400 truncate font-mono">
+          <div className="mt-1 text-[11px] text-[#B6A8D9] truncate font-mono">
             {activeDeployment ? `${activeDeployment.branch} · ${activeDeployment.commitSha}` : 'No builds'}
           </div>
         </div>
 
         <div className="card-glass-purple p-4 rounded-2xl">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="flex items-center justify-between text-xs text-[#B6A8D9]">
             <span>Custom Domains</span>
-            <Globe className="w-4 h-4 text-[#8B5CF6]" />
+            <Globe className="w-4 h-4 text-[#8257FF]" />
           </div>
           <div className="mt-2 font-display text-2xl font-bold text-white tabular-nums">
             {domains.length}
           </div>
-          <div className="mt-1 text-[11px] text-slate-400">
+          <div className="mt-1 text-[11px] text-[#B6A8D9]">
             {verifiedDomainsCount} TLS verified
           </div>
         </div>
 
         <div className="card-glass-purple p-4 rounded-2xl">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="flex items-center justify-between text-xs text-[#B6A8D9]">
             <span>Environment Secrets</span>
-            <Key className="w-4 h-4 text-violet-300" />
+            <Key className="w-4 h-4 text-[#C4B5FD]" />
           </div>
           <div className="mt-2 font-display text-2xl font-bold text-white tabular-nums">
             {envVars.length}
           </div>
-          <div className="mt-1 text-[11px] text-slate-400">Scoped across Production &amp; Preview</div>
+          <div className="mt-1 text-[11px] text-[#B6A8D9]">Scoped across Production &amp; Preview</div>
         </div>
       </div>
 
-      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#38BDF8]/10 border border-[#38BDF8]/25 text-xs text-sky-200">
-        <Info className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" aria-hidden="true" />
+      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#42B9FF]/10 border border-[#42B9FF]/25 text-xs text-sky-200">
+        <Info className="w-3.5 h-3.5 text-[#42B9FF] shrink-0" aria-hidden="true" />
         <span>
           Sandbox deployment console · Connect Cloud Run, Vercel, or Cloudflare to run live builds
         </span>
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-1 p-1 rounded-xl bg-[#101525]/85 border border-white/[0.08] overflow-x-auto">
+      <div className="flex items-center gap-1 p-1 rounded-xl bg-[#17102B]/85 border border-white/[0.08] overflow-x-auto">
         {(
           [
             { id: 'history', label: 'Deployment History' },
@@ -233,14 +233,14 @@ export function DeploymentsPage({
               type="button"
               onClick={() => setActiveTab(tab.id)}
               className={`relative px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                active ? 'text-white' : 'text-slate-400 hover:text-white'
+                active ? 'text-white' : 'text-[#B6A8D9] hover:text-white'
               }`}
             >
               {active && (
                 <motion.span
                   layoutId="pf-deploy-tab-pill"
                   transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-                  className="absolute inset-0 rounded-lg bg-gradient-to-r from-[#8B5CF6]/25 to-[#38BDF8]/20 border border-[#8B5CF6]/45"
+                  className="absolute inset-0 rounded-lg bg-gradient-to-r from-[#8257FF]/25 to-[#42B9FF]/20 border border-[#8257FF]/45"
                   aria-hidden="true"
                 />
               )}
@@ -252,10 +252,10 @@ export function DeploymentsPage({
 
       {/* DEPLOYMENT HISTORY */}
       {activeTab === 'history' && (
-        <div className="rounded-2xl bg-[#101525]/85 backdrop-blur-xl border border-white/[0.08] overflow-hidden shadow-xl">
+        <div className="rounded-2xl bg-[#211638]/75 backdrop-blur-xl border border-[#8257FF]/20 overflow-hidden shadow-xl">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#080B14]/80 text-slate-400 border-b border-white/[0.08]">
+              <thead className="bg-[#17102B]/85 text-[#B6A8D9] border-b border-white/[0.08]">
                 <tr>
                   <th className="px-5 py-3.5 font-medium">Project</th>
                   <th className="px-5 py-3.5 font-medium">Environment</th>
@@ -291,7 +291,7 @@ export function DeploymentsPage({
                           setSelectedDeploymentId(dep.id);
                           setActiveTab('logs');
                         }}
-                        className="text-[#38BDF8] hover:text-violet-300 font-semibold transition-colors"
+                        className="text-[#42B9FF] hover:text-[#C4B5FD] font-semibold transition-colors"
                       >
                         Inspect
                       </button>
@@ -307,7 +307,7 @@ export function DeploymentsPage({
       {/* BUILD LOGS */}
       {activeTab === 'logs' && activeDeployment && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-4 rounded-2xl bg-[#101525]/85 backdrop-blur-xl border border-white/[0.08] divide-y divide-white/[0.06] self-start overflow-hidden">
+          <div className="lg:col-span-4 rounded-2xl bg-[#211638]/75 backdrop-blur-xl border border-[#8257FF]/20 divide-y divide-white/[0.06] self-start overflow-hidden">
             {deployments.map((dep) => (
               <button
                 key={dep.id}
@@ -315,7 +315,7 @@ export function DeploymentsPage({
                 onClick={() => setSelectedDeploymentId(dep.id)}
                 className={`w-full text-left p-4 transition-colors ${
                   activeDeployment.id === dep.id
-                    ? 'bg-[#8B5CF6]/15 border-l-2 border-l-[#38BDF8]'
+                    ? 'bg-[#8257FF]/15 border-l-2 border-l-[#42B9FF]'
                     : 'hover:bg-white/[0.04]'
                 }`}
               >
@@ -325,25 +325,25 @@ export function DeploymentsPage({
                   </span>
                   <StatusBadge status={dep.status} />
                 </div>
-                <div className="text-[11px] font-mono text-slate-400 mt-1">
+                <div className="text-[11px] font-mono text-[#B6A8D9] mt-1">
                   {dep.environment} · {dep.commitSha} · {dep.createdAt}
                 </div>
               </button>
             ))}
           </div>
 
-          <div className="lg:col-span-8 rounded-2xl bg-[#101525]/85 backdrop-blur-xl border border-white/[0.08] overflow-hidden">
-            <div className="px-5 py-3 border-b border-white/[0.08] flex items-center justify-between text-xs bg-[#080B14]/60">
+          <div className="lg:col-span-8 rounded-2xl bg-[#211638]/75 backdrop-blur-xl border border-[#8257FF]/20 overflow-hidden">
+            <div className="px-5 py-3 border-b border-white/[0.08] flex items-center justify-between text-xs bg-[#17102B]/80">
               <span className="font-semibold text-white">
                 Build Output · {activeDeployment.projectName}
               </span>
-              <span className="font-mono text-slate-400">{activeDeployment.commitSha}</span>
+              <span className="font-mono text-[#B6A8D9]">{activeDeployment.commitSha}</span>
             </div>
-            <div className="p-5 bg-[#080B14] font-mono text-xs leading-6 text-slate-300 space-y-1 overflow-x-auto">
+            <div className="p-5 bg-[#080817] font-mono text-xs leading-6 text-slate-300 space-y-1 overflow-x-auto">
               {activeDeployment.logs.map((line, idx) => (
                 <div
                   key={idx}
-                  className={line.toLowerCase().includes('error') ? 'text-rose-400' : 'text-slate-300'}
+                  className={line.toLowerCase().includes('error') ? 'text-[#C4B5FD]' : 'text-slate-300'}
                 >
                   {line}
                 </div>
@@ -358,10 +358,10 @@ export function DeploymentsPage({
         <div className="space-y-5">
           <form
             onSubmit={handleAddEnv}
-            className="p-5 rounded-2xl bg-[#101525]/85 backdrop-blur-xl border border-white/[0.08] grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
+            className="p-5 rounded-2xl bg-[#211638]/75 backdrop-blur-xl border border-[#8257FF]/20 grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
           >
             <div className="md:col-span-4">
-              <label htmlFor="env-key" className="block text-xs font-medium text-slate-300 mb-1.5">
+              <label htmlFor="env-key" className="block text-xs font-medium text-slate-200 mb-1.5">
                 Variable Key
               </label>
               <input
@@ -370,12 +370,12 @@ export function DeploymentsPage({
                 value={newEnvKey}
                 onChange={(e) => setNewEnvKey(e.target.value)}
                 placeholder="DATABASE_URL"
-                className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-[#080B14] border border-white/[0.1] text-white placeholder:text-slate-500 focus:outline-none focus:border-[#8B5CF6]"
+                className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-[#080817] border border-white/[0.1] text-white placeholder:text-[#B6A8D9]/60 focus:outline-none focus:border-[#8257FF]"
               />
             </div>
 
             <div className="md:col-span-4">
-              <label htmlFor="env-val" className="block text-xs font-medium text-slate-300 mb-1.5">
+              <label htmlFor="env-val" className="block text-xs font-medium text-slate-200 mb-1.5">
                 Value (Local Preview)
               </label>
               <input
@@ -384,12 +384,12 @@ export function DeploymentsPage({
                 value={newEnvVal}
                 onChange={(e) => setNewEnvVal(e.target.value)}
                 placeholder="Enter value..."
-                className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-[#080B14] border border-white/[0.1] text-white placeholder:text-slate-500 focus:outline-none focus:border-[#8B5CF6]"
+                className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-[#080817] border border-white/[0.1] text-white placeholder:text-[#B6A8D9]/60 focus:outline-none focus:border-[#8257FF]"
               />
             </div>
 
             <div className="md:col-span-2">
-              <label htmlFor="env-scope" className="block text-xs font-medium text-slate-300 mb-1.5">
+              <label htmlFor="env-scope" className="block text-xs font-medium text-slate-200 mb-1.5">
                 Scope
               </label>
               <select
@@ -398,7 +398,7 @@ export function DeploymentsPage({
                 onChange={(e) =>
                   setNewEnvScope(e.target.value as 'Production' | 'Preview' | 'All')
                 }
-                className="w-full px-3 py-2 text-xs rounded-xl bg-[#080B14] border border-white/[0.1] text-white focus:outline-none focus:border-[#8B5CF6]"
+                className="w-full px-3 py-2 text-xs rounded-xl bg-[#080817] border border-white/[0.1] text-white focus:outline-none focus:border-[#8257FF]"
               >
                 <option value="Production">Production</option>
                 <option value="Preview">Preview</option>
@@ -417,9 +417,9 @@ export function DeploymentsPage({
             </div>
           </form>
 
-          <div className="rounded-2xl bg-[#101525]/85 backdrop-blur-xl border border-white/[0.08] overflow-hidden">
+          <div className="rounded-2xl bg-[#211638]/75 backdrop-blur-xl border border-[#8257FF]/20 overflow-hidden">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#080B14]/80 text-slate-400 border-b border-white/[0.08]">
+              <thead className="bg-[#17102B]/85 text-[#B6A8D9] border-b border-white/[0.08]">
                 <tr>
                   <th className="px-5 py-3 font-medium">Key</th>
                   <th className="px-5 py-3 font-medium">Value</th>
@@ -433,10 +433,10 @@ export function DeploymentsPage({
                   return (
                     <tr key={item.id} className="hover:bg-white/[0.03] transition-colors">
                       <td className="px-5 py-3.5 font-mono text-white">{item.key}</td>
-                      <td className="px-5 py-3.5 font-mono text-slate-400 max-w-xs truncate">
+                      <td className="px-5 py-3.5 font-mono text-[#B6A8D9] max-w-xs truncate">
                         {revealed ? item.value : '••••••••••••••••••••••••'}
                       </td>
-                      <td className="px-5 py-3.5 text-slate-300">{item.environment}</td>
+                      <td className="px-5 py-3.5 text-slate-200">{item.environment}</td>
                       <td className="px-5 py-3.5 text-right">
                         <div className="inline-flex items-center gap-2">
                           <button
@@ -445,7 +445,7 @@ export function DeploymentsPage({
                             onClick={() =>
                               setRevealedIds((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
                             }
-                            className="p-1.5 text-slate-400 hover:text-[#38BDF8] rounded-lg"
+                            className="p-1.5 text-[#B6A8D9] hover:text-[#42B9FF] rounded-lg"
                           >
                             {revealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                           </button>
@@ -453,7 +453,7 @@ export function DeploymentsPage({
                             type="button"
                             aria-label={`Delete ${item.key}`}
                             onClick={() => onDeleteEnvVar(item.id)}
-                            className="p-1.5 text-slate-400 hover:text-rose-400 rounded-lg"
+                            className="p-1.5 text-[#B6A8D9] hover:text-[#C4B5FD] rounded-lg"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -473,7 +473,7 @@ export function DeploymentsPage({
         <div className="space-y-5">
           <form
             onSubmit={handleAddDomain}
-            className="p-5 rounded-2xl bg-[#101525]/85 backdrop-blur-xl border border-white/[0.08] flex flex-col sm:flex-row gap-3"
+            className="p-5 rounded-2xl bg-[#211638]/75 backdrop-blur-xl border border-[#8257FF]/20 flex flex-col sm:flex-row gap-3"
           >
             <input
               type="text"
@@ -481,13 +481,13 @@ export function DeploymentsPage({
               onChange={(e) => setNewDomain(e.target.value)}
               placeholder="app.yourdomain.com"
               aria-label="Custom domain name"
-              className="flex-1 px-3.5 py-2 text-xs font-mono rounded-xl bg-[#080B14] border border-white/[0.1] text-white placeholder:text-slate-500 focus:outline-none focus:border-[#8B5CF6]"
+              className="flex-1 px-3.5 py-2 text-xs font-mono rounded-xl bg-[#080817] border border-white/[0.1] text-white placeholder:text-[#B6A8D9]/60 focus:outline-none focus:border-[#8257FF]"
             />
             <select
               aria-label="Select project for domain"
               value={domainProject}
               onChange={(e) => setDomainProject(e.target.value)}
-              className="px-3 py-2 text-xs rounded-xl bg-[#080B14] border border-white/[0.1] text-white focus:outline-none focus:border-[#8B5CF6]"
+              className="px-3 py-2 text-xs rounded-xl bg-[#080817] border border-white/[0.1] text-white focus:outline-none focus:border-[#8257FF]"
             >
               {projects.map((p) => (
                 <option key={p.id} value={p.name}>
@@ -504,9 +504,9 @@ export function DeploymentsPage({
             </button>
           </form>
 
-          <div className="rounded-2xl bg-[#101525]/85 backdrop-blur-xl border border-white/[0.08] overflow-hidden">
+          <div className="rounded-2xl bg-[#211638]/75 backdrop-blur-xl border border-[#8257FF]/20 overflow-hidden">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#080B14]/80 text-slate-400 border-b border-white/[0.08]">
+              <thead className="bg-[#17102B]/85 text-[#B6A8D9] border-b border-white/[0.08]">
                 <tr>
                   <th className="px-5 py-3 font-medium">Domain</th>
                   <th className="px-5 py-3 font-medium">Project</th>
@@ -518,8 +518,8 @@ export function DeploymentsPage({
                 {domains.map((dom) => (
                   <tr key={dom.id} className="hover:bg-white/[0.03] transition-colors">
                     <td className="px-5 py-3.5 font-mono text-white">{dom.domain}</td>
-                    <td className="px-5 py-3.5 text-slate-300">{dom.projectName}</td>
-                    <td className="px-5 py-3.5 font-mono text-slate-400">{dom.target}</td>
+                    <td className="px-5 py-3.5 text-slate-200">{dom.projectName}</td>
+                    <td className="px-5 py-3.5 font-mono text-[#B6A8D9]">{dom.target}</td>
                     <td className="px-5 py-3.5">
                       <StatusBadge status={dom.sslStatus} />
                     </td>

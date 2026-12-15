@@ -63,7 +63,7 @@ export function CreateProjectModal({
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
         <div>
-          <label htmlFor="project-name" className="block text-xs font-medium text-slate-300 mb-1.5">
+          <label htmlFor="project-name" className="block text-xs font-medium text-[#DCD4F5] mb-1.5">
             Project Name
           </label>
           <input
@@ -75,10 +75,10 @@ export function CreateProjectModal({
               if (error) setError('');
             }}
             placeholder="e.g. Atlas Billing Portal"
-            className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#080B14] border border-white/[0.1] text-white placeholder:text-slate-500 focus:outline-none focus:border-[#8B5CF6] focus:ring-1 focus:ring-[#8B5CF6]"
+            className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#080817] border border-[#8257FF]/25 text-white placeholder:text-[#B6A8D9]/60 focus:outline-none focus:border-[#42B9FF] focus:ring-1 focus:ring-[#42B9FF]"
           />
           {error && (
-            <div className="mt-2 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between gap-2">
+            <div className="mt-2 p-2.5 rounded-xl bg-[#8257FF]/15 border border-[#8257FF]/40 text-xs text-[#DDD6FE] flex items-center justify-between gap-2">
               <span>{error}</span>
               {onUpgradePlan && (
                 <button
@@ -87,7 +87,7 @@ export function CreateProjectModal({
                     onClose();
                     onUpgradePlan();
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-[#080B14] border border-rose-400/40 text-rose-200 hover:text-white shrink-0"
+                  className="px-2.5 py-1 rounded-lg bg-[#080817] border border-[#42B9FF]/40 text-[#42B9FF] hover:text-white shrink-0"
                 >
                   Upgrade
                 </button>
@@ -97,14 +97,14 @@ export function CreateProjectModal({
         </div>
 
         <div>
-          <label htmlFor="project-framework" className="block text-xs font-medium text-slate-300 mb-1.5">
+          <label htmlFor="project-framework" className="block text-xs font-medium text-[#DCD4F5] mb-1.5">
             Runtime Preset
           </label>
           <select
             id="project-framework"
             value={framework}
             onChange={(e) => setFramework(e.target.value as ProjectFramework)}
-            className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#080B14] border border-white/[0.1] text-white focus:outline-none focus:border-[#8B5CF6] focus:ring-1 focus:ring-[#8B5CF6]"
+            className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#080817] border border-[#8257FF]/25 text-white focus:outline-none focus:border-[#42B9FF] focus:ring-1 focus:ring-[#42B9FF]"
           >
             {FRAMEWORKS.map((fw) => (
               <option key={fw} value={fw}>
@@ -115,7 +115,7 @@ export function CreateProjectModal({
         </div>
 
         <div>
-          <label htmlFor="project-desc" className="block text-xs font-medium text-slate-300 mb-1.5">
+          <label htmlFor="project-desc" className="block text-xs font-medium text-[#DCD4F5] mb-1.5">
             Initial Prompt or Brief
           </label>
           <textarea
@@ -124,7 +124,7 @@ export function CreateProjectModal({
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Describe the application layout, key data models, and workflows..."
-            className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#080B14] border border-white/[0.1] text-white placeholder:text-slate-500 focus:outline-none focus:border-[#8B5CF6] focus:ring-1 focus:ring-[#8B5CF6] resize-none"
+            className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#080817] border border-[#8257FF]/25 text-white placeholder:text-[#B6A8D9]/60 focus:outline-none focus:border-[#42B9FF] focus:ring-1 focus:ring-[#42B9FF] resize-none"
           />
         </div>
 
@@ -132,7 +132,7 @@ export function CreateProjectModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white rounded-xl border border-white/[0.1] hover:bg-white/[0.05] transition-colors whitespace-nowrap shrink-0"
+            className="px-4 py-2 text-sm font-medium text-[#B6A8D9] hover:text-white rounded-xl border border-[#8257FF]/20 hover:bg-white/[0.05] transition-colors whitespace-nowrap shrink-0"
           >
             Cancel
           </button>

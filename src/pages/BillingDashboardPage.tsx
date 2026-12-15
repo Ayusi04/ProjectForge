@@ -43,18 +43,18 @@ function MeterBar({
   const clamped = Math.min(100, Math.max(0, percent));
   const barColor =
     clamped >= 100
-      ? 'bg-rose-500'
+      ? 'bg-[#C4B5FD]'
       : clamped >= 80
-        ? 'bg-amber-500'
-        : 'bg-gradient-to-r from-[#8B5CF6] to-[#38BDF8]';
+        ? 'bg-[#8257FF]'
+        : 'bg-gradient-to-r from-[#8257FF] to-[#42B9FF]';
 
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between text-xs">
-        <span className="text-slate-300 font-medium">{label}</span>
-        <span className="font-mono text-slate-400 tabular-nums">{valueLabel}</span>
+        <span className="text-[#DDD6FE] font-medium">{label}</span>
+        <span className="font-mono text-[#B6A8D9] tabular-nums">{valueLabel}</span>
       </div>
-      <div className="h-2 rounded-full bg-[#080B14] border border-white/10 overflow-hidden">
+      <div className="h-2 rounded-full bg-[#080817] border border-white/10 overflow-hidden">
         <div className={`h-full transition-all ${barColor}`} style={{ width: `${clamped}%` }} />
       </div>
     </div>
@@ -171,8 +171,8 @@ export function BillingDashboardPage({
 
   if (loading && !overview) {
     return (
-      <div className="max-w-6xl mx-auto py-16 flex items-center justify-center gap-2 text-sm text-slate-400">
-        <Loader2 className="w-4 h-4 animate-spin text-[#8B5CF6]" />
+      <div className="max-w-6xl mx-auto py-16 flex items-center justify-center gap-2 text-sm text-[#B6A8D9]">
+        <Loader2 className="w-4 h-4 animate-spin text-[#8257FF]" />
         <span>Loading subscription, credit balance, and usage telemetry...</span>
       </div>
     );
@@ -180,7 +180,7 @@ export function BillingDashboardPage({
 
   if (!overview) {
     return (
-      <div className="max-w-6xl mx-auto p-6 rounded-2xl card-glass-purple border-rose-500/30 text-sm text-rose-200">
+      <div className="max-w-6xl mx-auto p-6 rounded-2xl card-glass-purple border-[#C4B5FD]/35 text-sm text-[#DDD6FE]">
         {notice?.text || 'Billing overview unavailable.'}
       </div>
     );
@@ -203,8 +203,8 @@ export function BillingDashboardPage({
           <h1 className="font-display text-2xl font-semibold tracking-tight text-white">
             Billing &amp; Usage Metering
           </h1>
-          <p className="text-sm text-slate-400 mt-1">
-            Manage your subscription for <span className="text-slate-200">{overview.user.email}</span>,
+          <p className="text-sm text-[#B6A8D9] mt-1">
+            Manage your subscription for <span className="text-white">{overview.user.email}</span>,
             monitor AI credit consumption, and download verified invoices.
           </p>
         </div>
@@ -214,9 +214,9 @@ export function BillingDashboardPage({
             type="button"
             onClick={() => void loadOverview()}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-200 rounded-xl bg-[#101525] border border-white/10 hover:border-[#8B5CF6]/45 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#DDD6FE] rounded-xl bg-[#211638] border border-white/10 hover:border-[#8257FF]/45 transition-colors"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-[#38BDF8] ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-[#42B9FF] ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
           </button>
           <button
@@ -235,14 +235,14 @@ export function BillingDashboardPage({
         <div
           className={`p-3.5 rounded-xl border text-xs flex items-center gap-2 ${
             notice.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
-              : 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+              ? 'bg-[#42B9FF]/10 border-[#42B9FF]/30 text-[#42B9FF]'
+              : 'bg-[#8257FF]/15 border-[#C4B5FD]/35 text-[#DDD6FE]'
           }`}
         >
           {notice.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-[#42B9FF] shrink-0" />
           ) : (
-            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+            <AlertTriangle className="w-4 h-4 text-[#C4B5FD] shrink-0" />
           )}
           <span>{notice.text}</span>
         </div>
@@ -256,12 +256,12 @@ export function BillingDashboardPage({
               key={w.metric}
               className={`p-3.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-3 ${
                 w.level === 'exceeded'
-                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-200'
-                  : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                  ? 'bg-[#8257FF]/15 border-[#C4B5FD]/40 text-[#DDD6FE]'
+                  : 'bg-[#211638] border-[#8257FF]/35 text-[#C4B5FD]'
               }`}
             >
               <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <AlertTriangle className="w-4 h-4 shrink-0 text-[#C4B5FD]" />
                 <span>
                   <strong className="uppercase">{w.level}:</strong> {w.message} ({w.percent}%)
                 </span>
@@ -269,7 +269,7 @@ export function BillingDashboardPage({
               <button
                 type="button"
                 onClick={() => onNavigate({ name: 'pricing' })}
-                className="px-2.5 py-1 rounded-lg bg-[#080B14] border border-current text-[11px] font-medium hover:opacity-90"
+                className="px-2.5 py-1 rounded-lg bg-[#080817] border border-current text-[11px] font-medium hover:opacity-90"
               >
                 Upgrade Plan
               </button>
@@ -285,31 +285,31 @@ export function BillingDashboardPage({
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-mono uppercase tracking-wider text-slate-400">
+                <span className="text-xs font-mono uppercase tracking-wider text-[#B6A8D9]">
                   Current Plan
                 </span>
                 <span
                   className={`px-2 py-0.5 rounded-lg text-[11px] font-medium border ${
                     subscription.status === 'active'
-                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                      : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                      ? 'bg-[#42B9FF]/15 text-[#42B9FF] border-[#42B9FF]/30'
+                      : 'bg-[#8257FF]/15 text-[#C4B5FD] border-[#8257FF]/30'
                   }`}
                 >
                   {subscription.status}
                 </span>
                 {subscription.cancelAtPeriodEnd && (
-                  <span className="px-2 py-0.5 rounded-lg text-[11px] font-medium bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                  <span className="px-2 py-0.5 rounded-lg text-[11px] font-medium bg-[#8257FF]/15 text-[#DDD6FE] border border-[#C4B5FD]/35">
                     Cancels at Period End
                   </span>
                 )}
               </div>
               <h2 className="font-display text-2xl font-semibold text-white mt-1">
                 {plan.name}{' '}
-                <span className="text-sm font-normal text-slate-400">
+                <span className="text-sm font-normal text-[#B6A8D9]">
                   ({subscription.billingCycle})
                 </span>
               </h2>
-              <p className="text-xs text-slate-400 mt-1">{plan.tagline}</p>
+              <p className="text-xs text-[#B6A8D9] mt-1">{plan.tagline}</p>
             </div>
 
             <div className="text-right">
@@ -329,23 +329,23 @@ export function BillingDashboardPage({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-[#080B14]/85 border border-white/10 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-[#080817]/85 border border-white/10 text-xs">
             <div>
-              <div className="text-[11px] text-slate-500 flex items-center gap-1">
-                <Calendar className="w-3 h-3 text-[#38BDF8]" />
+              <div className="text-[11px] text-[#B6A8D9] flex items-center gap-1">
+                <Calendar className="w-3 h-3 text-[#42B9FF]" />
                 <span>Billing Period</span>
               </div>
-              <div className="font-mono text-slate-200 mt-0.5">{usage.periodKey}</div>
+              <div className="font-mono text-[#DDD6FE] mt-0.5">{usage.periodKey}</div>
             </div>
             <div>
-              <div className="text-[11px] text-slate-500">Next Renewal / End</div>
-              <div className="font-mono text-slate-200 mt-0.5">
+              <div className="text-[11px] text-[#B6A8D9]">Next Renewal / End</div>
+              <div className="font-mono text-[#DDD6FE] mt-0.5">
                 {new Date(subscription.currentPeriodEnd).toLocaleDateString()}
               </div>
             </div>
             <div>
-              <div className="text-[11px] text-slate-500">Payment Source</div>
-              <div className="font-mono text-slate-200 mt-0.5 capitalize">
+              <div className="text-[11px] text-[#B6A8D9]">Payment Source</div>
+              <div className="font-mono text-[#DDD6FE] mt-0.5 capitalize">
                 {subscription.provider === 'internal' ? 'Free Tier (No Card)' : subscription.provider}
               </div>
             </div>
@@ -366,7 +366,7 @@ export function BillingDashboardPage({
                 type="button"
                 disabled={actionBusy !== null}
                 onClick={() => void handleCancel(false)}
-                className="px-3.5 py-2 text-xs font-medium text-slate-300 rounded-xl border border-white/10 hover:bg-white/5 disabled:opacity-50"
+                className="px-3.5 py-2 text-xs font-medium text-[#DDD6FE] rounded-xl border border-white/10 hover:bg-white/5 disabled:opacity-50"
               >
                 {actionBusy === 'cancel' ? 'Updating...' : 'Cancel at Period End'}
               </button>
@@ -378,7 +378,7 @@ export function BillingDashboardPage({
                   type="button"
                   disabled={actionBusy !== null}
                   onClick={() => void handleRenew()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-emerald-300 rounded-xl border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#42B9FF] rounded-xl border border-[#42B9FF]/40 bg-[#42B9FF]/10 hover:bg-[#42B9FF]/20 disabled:opacity-50"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Renew Subscription</span>
@@ -390,7 +390,7 @@ export function BillingDashboardPage({
                 type="button"
                 disabled={actionBusy !== null}
                 onClick={() => void handleDowngradeFree()}
-                className="px-3.5 py-2 text-xs font-medium text-slate-400 hover:text-white rounded-xl border border-white/10 hover:bg-white/5 disabled:opacity-50"
+                className="px-3.5 py-2 text-xs font-medium text-[#B6A8D9] hover:text-white rounded-xl border border-white/10 hover:bg-white/5 disabled:opacity-50"
               >
                 Downgrade to Free
               </button>
@@ -402,13 +402,13 @@ export function BillingDashboardPage({
         <section className="p-6 rounded-2xl card-glass-purple flex flex-col justify-between gap-4">
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-400">AI Credits Remaining</span>
-              <Coins className="w-4 h-4 text-[#8B5CF6]" aria-hidden="true" />
+              <span className="text-xs font-medium text-[#B6A8D9]">AI Credits Remaining</span>
+              <Coins className="w-4 h-4 text-[#8257FF]" aria-hidden="true" />
             </div>
             <div className="font-display text-3xl font-bold text-white tabular-nums">
               {credits.balance.toLocaleString()}
             </div>
-            <div className="text-xs text-slate-400">
+            <div className="text-xs text-[#B6A8D9]">
               of {credits.monthlyAllowance.toLocaleString()} monthly allowance ({credits.periodKey})
             </div>
           </div>
@@ -419,16 +419,16 @@ export function BillingDashboardPage({
             percent={percentages.credits}
           />
 
-          <div className="p-3 rounded-xl bg-[#080B14]/85 border border-white/10 text-[11px] text-slate-400 space-y-1">
+          <div className="p-3 rounded-xl bg-[#080817]/85 border border-white/10 text-[11px] text-[#B6A8D9] space-y-1">
             <div className="flex justify-between">
               <span>AI Generations ({usage.periodKey})</span>
-              <span className="font-mono text-slate-200 tabular-nums">
+              <span className="font-mono text-[#DDD6FE] tabular-nums">
                 {usage.aiGenerations.toLocaleString()}
               </span>
             </div>
             <div className="flex justify-between">
               <span>AI Tokens Processed</span>
-              <span className="font-mono text-slate-200 tabular-nums">
+              <span className="font-mono text-[#DDD6FE] tabular-nums">
                 {usage.aiTokens.toLocaleString()}
               </span>
             </div>
@@ -437,7 +437,7 @@ export function BillingDashboardPage({
       </div>
 
       {/* Sub-navigation Tabs */}
-      <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#101525]/85 border border-white/10">
+      <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#17102B]/90 border border-white/10">
         {(
           [
             { id: 'usage', label: 'Usage Metering' },
@@ -454,14 +454,14 @@ export function BillingDashboardPage({
               type="button"
               onClick={() => setActiveTab(tab.id)}
               className={`relative px-3.5 py-2 text-xs font-medium rounded-lg transition-colors ${
-                active ? 'text-white' : 'text-slate-400 hover:text-slate-200'
+                active ? 'text-white' : 'text-[#B6A8D9] hover:text-white'
               }`}
             >
               {active && (
                 <motion.span
                   layoutId="billingTabPill"
                   transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                  className="absolute inset-0 rounded-lg bg-gradient-to-r from-[#8B5CF6]/25 to-[#38BDF8]/15 border border-[#8B5CF6]/40"
+                  className="absolute inset-0 rounded-lg bg-gradient-to-r from-[#8257FF]/30 to-[#42B9FF]/20 border border-[#8257FF]/45"
                 />
               )}
               <span className="relative z-10">{tab.label}</span>
@@ -511,284 +511,284 @@ export function BillingDashboardPage({
                 automatically record real token &amp; provider metrics here.
               </p>
             ) : (
-              <div className="space-y-3">
-                {providerEntries.map(([provider, stats]) => (
-                  <div
-                    key={provider}
-                    className="p-3.5 rounded-xl bg-[#080B14]/85 border border-white/10 flex items-center justify-between text-xs"
-                  >
-                    <div>
-                      <div className="font-medium text-slate-100 uppercase">{provider}</div>
-                      <div className="text-[11px] text-slate-500">
-                        {stats.generations} generation{stats.generations === 1 ? '' : 's'}
-                      </div>
-                    </div>
-                    <div className="font-mono text-slate-200 tabular-nums">
-                      {stats.tokens.toLocaleString()} tokens
+            <div className="space-y-3">
+              {providerEntries.map(([provider, stats]) => (
+                <div
+                  key={provider}
+                  className="p-3.5 rounded-xl bg-[#080817]/85 border border-white/10 flex items-center justify-between text-xs"
+                >
+                  <div>
+                    <div className="font-medium text-white uppercase">{provider}</div>
+                    <div className="text-[11px] text-[#B6A8D9]">
+                      {stats.generations} generation{stats.generations === 1 ? '' : 's'}
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
+                  <div className="font-mono text-[#DDD6FE] tabular-nums">
+                    {stats.tokens.toLocaleString()} tokens
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
 
-            <div className="pt-2 border-t border-white/10">
-              <h3 className="text-xs font-medium text-slate-300 mb-2">Monthly Usage History</h3>
-              <div className="space-y-1.5">
-                {overview.usageHistory.map((rec) => (
-                  <div
-                    key={rec.id}
-                    className="flex items-center justify-between text-xs px-3 py-2 rounded-lg bg-[#080B14]/85 border border-white/10"
-                  >
-                    <span className="font-mono text-slate-300">{rec.periodKey}</span>
-                    <span className="text-slate-400 tabular-nums">
-                      {rec.aiTokens.toLocaleString()} tokens · {rec.cloudExecutionMinutes}m cloud ·{' '}
-                      {rec.deploymentsCount} deploys
-                    </span>
-                  </div>
-                ))}
-              </div>
+          <div className="pt-2 border-t border-white/10">
+            <h3 className="text-xs font-medium text-[#DDD6FE] mb-2">Monthly Usage History</h3>
+            <div className="space-y-1.5">
+              {overview.usageHistory.map((rec) => (
+                <div
+                  key={rec.id}
+                  className="flex items-center justify-between text-xs px-3 py-2 rounded-lg bg-[#080817]/85 border border-white/10"
+                >
+                  <span className="font-mono text-[#DDD6FE]">{rec.periodKey}</span>
+                  <span className="text-[#B6A8D9] tabular-nums">
+                    {rec.aiTokens.toLocaleString()} tokens · {rec.cloudExecutionMinutes}m cloud ·{' '}
+                    {rec.deploymentsCount} deploys
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
         </div>
-      )}
+      </div>
+    )}
 
-      {/* TAB 2: Payments */}
-      {activeTab === 'payments' && (
-        <div className="rounded-2xl card-glass-purple overflow-hidden">
-          {overview.payments.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-500 space-y-2">
-              <CreditCard className="w-6 h-6 text-slate-600 mx-auto" />
-              <p>No payments recorded yet. Real transactions appear here after verified checkout.</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="border-b border-white/10 bg-[#080B14]/70 text-slate-400">
-                    <th className="py-3 px-4">Date</th>
-                    <th className="py-3 px-4">Plan</th>
-                    <th className="py-3 px-4">Provider</th>
-                    <th className="py-3 px-4">Amount</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4">Reference / Note</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/[0.06] text-slate-300">
-                  {overview.payments.map((pay) => (
-                    <tr key={pay.id} className="hover:bg-white/[0.02]">
-                      <td className="py-3 px-4 font-mono">
-                        {new Date(pay.createdAt).toLocaleDateString()}
-                      </td>
-                      <td className="py-3 px-4 capitalize">
-                        {pay.planId} ({pay.billingCycle})
-                      </td>
-                      <td className="py-3 px-4 capitalize">{pay.provider}</td>
-                      <td className="py-3 px-4 font-mono tabular-nums">
-                        {formatCurrencyCents(pay.amountCents, pay.currency)}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium ${
-                            pay.status === 'succeeded'
-                              ? 'bg-emerald-500/15 text-emerald-300'
-                              : pay.status === 'failed'
-                                ? 'bg-rose-500/15 text-rose-300'
-                                : pay.status === 'refunded'
-                                  ? 'bg-amber-500/15 text-amber-300'
-                                  : 'bg-white/10 text-slate-300'
-                          }`}
-                        >
-                          {pay.status === 'failed' && <XCircle className="w-3 h-3" />}
-                          {pay.status}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 font-mono text-[11px] text-slate-400">
-                        {pay.failureReason || pay.providerPaymentId || pay.providerOrderOrSessionId}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* TAB 3: Invoices */}
-      {activeTab === 'invoices' && (
-        <div className="rounded-2xl card-glass-purple overflow-hidden">
-          {overview.invoices.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-500 space-y-2">
-              <FileText className="w-6 h-6 text-slate-600 mx-auto" />
-              <p>No invoices generated yet. Invoices are automatically issued for verified payments.</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="border-b border-white/10 bg-[#080B14]/70 text-slate-400">
-                    <th className="py-3 px-4">Invoice #</th>
-                    <th className="py-3 px-4">Issued</th>
-                    <th className="py-3 px-4">Plan</th>
-                    <th className="py-3 px-4">Amount</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-right">Receipt</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/[0.06] text-slate-300">
-                  {overview.invoices.map((inv) => (
-                    <tr key={inv.id} className="hover:bg-white/[0.02]">
-                      <td className="py-3 px-4 font-mono text-white">{inv.invoiceNumber}</td>
-                      <td className="py-3 px-4 font-mono">
-                        {new Date(inv.issuedAt).toLocaleDateString()}
-                      </td>
-                      <td className="py-3 px-4">
-                        {inv.planName} ({inv.billingCycle})
-                      </td>
-                      <td className="py-3 px-4 font-mono tabular-nums">
-                        {formatCurrencyCents(inv.amountCents, inv.currency)}
-                      </td>
-                      <td className="py-3 px-4 uppercase text-[11px]">{inv.status}</td>
-                      <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedInvoice(inv)}
-                          className="px-2.5 py-1 rounded-lg border border-white/15 hover:bg-white/5 text-[11px] text-slate-200 transition-colors"
-                        >
-                          View Invoice
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* TAB 4: Credit Ledger */}
-      {activeTab === 'credits' && (
-        <div className="rounded-2xl card-glass-purple overflow-hidden">
-          {overview.creditHistory.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-500">
-              No credit deductions or adjustments recorded yet.
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="border-b border-white/10 bg-[#080B14]/70 text-slate-400">
-                    <th className="py-3 px-4">Timestamp</th>
-                    <th className="py-3 px-4">Event</th>
-                    <th className="py-3 px-4">Description</th>
-                    <th className="py-3 px-4 text-right">Delta</th>
-                    <th className="py-3 px-4 text-right">Balance After</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/[0.06] text-slate-300">
-                  {overview.creditHistory.map((tx) => (
-                    <tr key={tx.id} className="hover:bg-white/[0.02]">
-                      <td className="py-3 px-4 font-mono text-[11px] text-slate-400">
-                        {new Date(tx.createdAt).toLocaleString()}
-                      </td>
-                      <td className="py-3 px-4 font-mono text-[11px]">{tx.kind}</td>
-                      <td className="py-3 px-4">{tx.description}</td>
-                      <td
-                        className={`py-3 px-4 text-right font-mono tabular-nums ${
-                          tx.delta >= 0 ? 'text-emerald-400' : 'text-slate-300'
-                        }`}
-                      >
-                        {tx.delta >= 0 ? `+${tx.delta}` : tx.delta}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-white">
-                        {tx.balanceAfter.toLocaleString()}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* TAB 5: Subscription History */}
-      {activeTab === 'subscriptions' && (
-        <div className="rounded-2xl card-glass-purple overflow-hidden">
+    {/* TAB 2: Payments */}
+    {activeTab === 'payments' && (
+      <div className="rounded-2xl card-glass-purple overflow-hidden">
+        {overview.payments.length === 0 ? (
+          <div className="p-8 text-center text-xs text-[#B6A8D9] space-y-2">
+            <CreditCard className="w-6 h-6 text-[#8257FF] mx-auto" />
+            <p>No payments recorded yet. Real transactions appear here after verified checkout.</p>
+          </div>
+        ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead>
-                <tr className="border-b border-white/10 bg-[#080B14]/70 text-slate-400">
+                <tr className="border-b border-white/10 bg-[#080817]/70 text-[#B6A8D9]">
+                  <th className="py-3 px-4">Date</th>
                   <th className="py-3 px-4">Plan</th>
-                  <th className="py-3 px-4">Cycle</th>
-                  <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4">Provider</th>
-                  <th className="py-3 px-4">Period Start</th>
-                  <th className="py-3 px-4">Period End</th>
+                  <th className="py-3 px-4">Amount</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Reference / Note</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.06] text-slate-300">
-                {overview.subscriptionHistory.map((sub) => (
-                  <tr key={sub.id} className="hover:bg-white/[0.02]">
-                    <td className="py-3 px-4 font-medium uppercase">{sub.planId}</td>
-                    <td className="py-3 px-4 capitalize">{sub.billingCycle}</td>
-                    <td className="py-3 px-4">{sub.status}</td>
-                    <td className="py-3 px-4 capitalize">{sub.provider}</td>
+              <tbody className="divide-y divide-white/[0.06] text-[#DDD6FE]">
+                {overview.payments.map((pay) => (
+                  <tr key={pay.id} className="hover:bg-white/[0.02]">
                     <td className="py-3 px-4 font-mono">
-                      {new Date(sub.currentPeriodStart).toLocaleDateString()}
+                      {new Date(pay.createdAt).toLocaleDateString()}
                     </td>
-                    <td className="py-3 px-4 font-mono">
-                      {new Date(sub.currentPeriodEnd).toLocaleDateString()}
+                    <td className="py-3 px-4 capitalize">
+                      {pay.planId} ({pay.billingCycle})
+                    </td>
+                    <td className="py-3 px-4 capitalize">{pay.provider}</td>
+                    <td className="py-3 px-4 font-mono tabular-nums">
+                      {formatCurrencyCents(pay.amountCents, pay.currency)}
+                    </td>
+                    <td className="py-3 px-4">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium ${
+                          pay.status === 'succeeded'
+                            ? 'bg-[#42B9FF]/15 text-[#42B9FF]'
+                            : pay.status === 'failed'
+                              ? 'bg-[#8257FF]/20 text-[#DDD6FE]'
+                              : pay.status === 'refunded'
+                                ? 'bg-[#C4B5FD]/15 text-[#C4B5FD]'
+                                : 'bg-white/10 text-[#DDD6FE]'
+                        }`}
+                      >
+                        {pay.status === 'failed' && <XCircle className="w-3 h-3" />}
+                        {pay.status}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 font-mono text-[11px] text-[#B6A8D9]">
+                      {pay.failureReason || pay.providerPaymentId || pay.providerOrderOrSessionId}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </div>
-      )}
+        )}
+      </div>
+    )}
 
-      {/* Invoice Receipt Modal */}
-      <Modal
-        open={Boolean(selectedInvoice)}
-        onClose={() => setSelectedInvoice(null)}
-        title={selectedInvoice ? `Invoice ${selectedInvoice.invoiceNumber}` : 'Invoice'}
-        subtitle="Verified ProjectForge AI billing receipt"
-      >
-        {selectedInvoice && (
-          <div className="space-y-4 text-xs">
-            <div className="p-4 rounded-xl bg-[#080B14] border border-white/10 space-y-2">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Billed To</span>
-                <span className="font-mono text-slate-200">{selectedInvoice.userEmail}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Plan</span>
-                <span className="text-white font-medium">
-                  {selectedInvoice.planName} ({selectedInvoice.billingCycle})
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Service Period</span>
-                <span className="font-mono text-slate-300">
-                  {new Date(selectedInvoice.periodStart).toLocaleDateString()} –{' '}
-                  {new Date(selectedInvoice.periodEnd).toLocaleDateString()}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Issued At</span>
-                <span className="font-mono text-slate-300">
-                  {new Date(selectedInvoice.issuedAt).toLocaleString()}
-                </span>
-              </div>
-              <div className="pt-2 border-t border-white/10 flex justify-between items-center">
-                <span className="text-slate-300 font-medium">Total Paid</span>
-                <span className="font-display text-lg font-bold text-white tabular-nums">
-                  {formatCurrencyCents(selectedInvoice.amountCents, selectedInvoice.currency)}
-                </span>
-              </div>
+    {/* TAB 3: Invoices */}
+    {activeTab === 'invoices' && (
+      <div className="rounded-2xl card-glass-purple overflow-hidden">
+        {overview.invoices.length === 0 ? (
+          <div className="p-8 text-center text-xs text-[#B6A8D9] space-y-2">
+            <FileText className="w-6 h-6 text-[#8257FF] mx-auto" />
+            <p>No invoices generated yet. Invoices are automatically issued for verified payments.</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="border-b border-white/10 bg-[#080817]/70 text-[#B6A8D9]">
+                  <th className="py-3 px-4">Invoice #</th>
+                  <th className="py-3 px-4">Issued</th>
+                  <th className="py-3 px-4">Plan</th>
+                  <th className="py-3 px-4">Amount</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Receipt</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.06] text-[#DDD6FE]">
+                {overview.invoices.map((inv) => (
+                  <tr key={inv.id} className="hover:bg-white/[0.02]">
+                    <td className="py-3 px-4 font-mono text-white">{inv.invoiceNumber}</td>
+                    <td className="py-3 px-4 font-mono">
+                      {new Date(inv.issuedAt).toLocaleDateString()}
+                    </td>
+                    <td className="py-3 px-4">
+                      {inv.planName} ({inv.billingCycle})
+                    </td>
+                    <td className="py-3 px-4 font-mono tabular-nums">
+                      {formatCurrencyCents(inv.amountCents, inv.currency)}
+                    </td>
+                    <td className="py-3 px-4 uppercase text-[11px]">{inv.status}</td>
+                    <td className="py-3 px-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedInvoice(inv)}
+                        className="px-2.5 py-1 rounded-lg border border-white/15 hover:bg-white/5 text-[11px] text-[#DDD6FE] transition-colors"
+                      >
+                        View Invoice
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    )}
+
+    {/* TAB 4: Credit Ledger */}
+    {activeTab === 'credits' && (
+      <div className="rounded-2xl card-glass-purple overflow-hidden">
+        {overview.creditHistory.length === 0 ? (
+          <div className="p-8 text-center text-xs text-[#B6A8D9]">
+            No credit deductions or adjustments recorded yet.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="border-b border-white/10 bg-[#080817]/70 text-[#B6A8D9]">
+                  <th className="py-3 px-4">Timestamp</th>
+                  <th className="py-3 px-4">Event</th>
+                  <th className="py-3 px-4">Description</th>
+                  <th className="py-3 px-4 text-right">Delta</th>
+                  <th className="py-3 px-4 text-right">Balance After</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.06] text-[#DDD6FE]">
+                {overview.creditHistory.map((tx) => (
+                  <tr key={tx.id} className="hover:bg-white/[0.02]">
+                    <td className="py-3 px-4 font-mono text-[11px] text-[#B6A8D9]">
+                      {new Date(tx.createdAt).toLocaleString()}
+                    </td>
+                    <td className="py-3 px-4 font-mono text-[11px]">{tx.kind}</td>
+                    <td className="py-3 px-4">{tx.description}</td>
+                    <td
+                      className={`py-3 px-4 text-right font-mono tabular-nums ${
+                        tx.delta >= 0 ? 'text-[#42B9FF]' : 'text-[#DDD6FE]'
+                      }`}
+                    >
+                      {tx.delta >= 0 ? `+${tx.delta}` : tx.delta}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-white">
+                      {tx.balanceAfter.toLocaleString()}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    )}
+
+    {/* TAB 5: Subscription History */}
+    {activeTab === 'subscriptions' && (
+      <div className="rounded-2xl card-glass-purple overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead>
+              <tr className="border-b border-white/10 bg-[#080817]/70 text-[#B6A8D9]">
+                <th className="py-3 px-4">Plan</th>
+                <th className="py-3 px-4">Cycle</th>
+                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4">Provider</th>
+                <th className="py-3 px-4">Period Start</th>
+                <th className="py-3 px-4">Period End</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/[0.06] text-[#DDD6FE]">
+              {overview.subscriptionHistory.map((sub) => (
+                <tr key={sub.id} className="hover:bg-white/[0.02]">
+                  <td className="py-3 px-4 font-medium uppercase">{sub.planId}</td>
+                  <td className="py-3 px-4 capitalize">{sub.billingCycle}</td>
+                  <td className="py-3 px-4">{sub.status}</td>
+                  <td className="py-3 px-4 capitalize">{sub.provider}</td>
+                  <td className="py-3 px-4 font-mono">
+                    {new Date(sub.currentPeriodStart).toLocaleDateString()}
+                  </td>
+                  <td className="py-3 px-4 font-mono">
+                    {new Date(sub.currentPeriodEnd).toLocaleDateString()}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    )}
+
+    {/* Invoice Receipt Modal */}
+    <Modal
+      open={Boolean(selectedInvoice)}
+      onClose={() => setSelectedInvoice(null)}
+      title={selectedInvoice ? `Invoice ${selectedInvoice.invoiceNumber}` : 'Invoice'}
+      subtitle="Verified ProjectForge AI billing receipt"
+    >
+      {selectedInvoice && (
+        <div className="space-y-4 text-xs">
+          <div className="p-4 rounded-xl bg-[#080817] border border-white/10 space-y-2">
+            <div className="flex justify-between">
+              <span className="text-[#B6A8D9]">Billed To</span>
+              <span className="font-mono text-[#DDD6FE]">{selectedInvoice.userEmail}</span>
             </div>
+            <div className="flex justify-between">
+              <span className="text-[#B6A8D9]">Plan</span>
+              <span className="text-white font-medium">
+                {selectedInvoice.planName} ({selectedInvoice.billingCycle})
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[#B6A8D9]">Service Period</span>
+              <span className="font-mono text-[#DDD6FE]">
+                {new Date(selectedInvoice.periodStart).toLocaleDateString()} –{' '}
+                {new Date(selectedInvoice.periodEnd).toLocaleDateString()}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[#B6A8D9]">Issued At</span>
+              <span className="font-mono text-[#DDD6FE]">
+                {new Date(selectedInvoice.issuedAt).toLocaleString()}
+              </span>
+            </div>
+            <div className="pt-2 border-t border-white/10 flex justify-between items-center">
+              <span className="text-[#DDD6FE] font-medium">Total Paid</span>
+              <span className="font-display text-lg font-bold text-white tabular-nums">
+                {formatCurrencyCents(selectedInvoice.amountCents, selectedInvoice.currency)}
+              </span>
+            </div>
+          </div>
 
             <div className="flex justify-end gap-2">
               <button

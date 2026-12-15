@@ -14,7 +14,7 @@ export function BrandMark({ onClick, compact = false }: BrandMarkProps) {
         transition={{ type: 'spring', stiffness: 400, damping: 24 }}
         className="relative"
       >
-        <div className="absolute -inset-1 rounded-xl bg-gradient-to-tr from-[#8B5CF6] to-[#38BDF8] opacity-40 blur-sm group-hover:opacity-75 transition-opacity duration-300" />
+        <div className="absolute -inset-1 rounded-xl bg-gradient-to-tr from-[#8257FF] to-[#42B9FF] opacity-40 blur-sm group-hover:opacity-75 transition-opacity duration-300" />
 
         <svg
           width="28"
@@ -22,13 +22,13 @@ export function BrandMark({ onClick, compact = false }: BrandMarkProps) {
           viewBox="0 0 24 24"
           fill="none"
           aria-hidden="true"
-          className="relative z-10 shrink-0 drop-shadow-[0_0_10px_rgba(139,92,246,0.55)]"
+          className="relative z-10 shrink-0 drop-shadow-[0_0_10px_rgba(130,87,255,0.55)]"
         >
           <defs>
             <linearGradient id="pf-brand-violet-grad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#8B5CF6" />
+              <stop offset="0%" stopColor="#8257FF" />
               <stop offset="55%" stopColor="#6366F1" />
-              <stop offset="100%" stopColor="#38BDF8" />
+              <stop offset="100%" stopColor="#42B9FF" />
             </linearGradient>
           </defs>
           <rect
@@ -37,7 +37,7 @@ export function BrandMark({ onClick, compact = false }: BrandMarkProps) {
             width="20"
             height="20"
             rx="6"
-            fill="#101525"
+            fill="#17102B"
             stroke="url(#pf-brand-violet-grad)"
             strokeWidth="1.5"
           />
@@ -49,7 +49,7 @@ export function BrandMark({ onClick, compact = false }: BrandMarkProps) {
           />
           <path
             d="M12 6.5V17.5M8 8.5L16 15.5"
-            stroke="#38BDF8"
+            stroke="#42B9FF"
             strokeWidth="1.25"
             strokeLinecap="round"
             opacity="0.9"
@@ -60,7 +60,7 @@ export function BrandMark({ onClick, compact = false }: BrandMarkProps) {
       {!compact && (
         <span className="font-display text-base font-bold tracking-tight text-white flex items-center gap-1.5">
           <span>ProjectForge</span>
-          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-gradient-to-r from-[#8B5CF6]/20 to-[#38BDF8]/20 border border-[#8B5CF6]/40 text-[#38BDF8] font-semibold tracking-wider">
+          <span className="text-[10px] font-mono text-[#42B9FF] font-semibold tracking-wider">
             AI
           </span>
         </span>
@@ -73,7 +73,7 @@ export function BrandMark({ onClick, compact = false }: BrandMarkProps) {
       <button
         type="button"
         onClick={onClick}
-        className="inline-flex items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B5CF6] whitespace-nowrap shrink-0"
+        className="inline-flex items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8257FF] whitespace-nowrap shrink-0"
       >
         {content}
       </button>

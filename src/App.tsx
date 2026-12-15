@@ -276,12 +276,12 @@ export default function App() {
         }}
       >
         {templateNotice && route.name !== 'templates' && (
-          <div className="max-w-7xl mx-auto mb-5 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-center justify-between gap-2">
+          <div className="max-w-7xl mx-auto mb-5 p-3.5 rounded-xl bg-[#211638]/90 border border-[#8257FF]/35 text-xs text-[#DDD6FE] flex items-center justify-between gap-2">
             <span>{templateNotice}</span>
             <button
               type="button"
               onClick={() => navigate({ name: 'pricing' })}
-              className="px-2.5 py-1 rounded-lg bg-[#080B14] border border-rose-400/40 text-rose-100 shrink-0 hover:bg-rose-500/20 transition-colors"
+              className="px-2.5 py-1 rounded-lg bg-[#080817] border border-[#8257FF]/45 text-white shrink-0 hover:bg-[#8257FF]/20 transition-colors"
             >
               Upgrade Plan
             </button>
@@ -320,12 +320,12 @@ export default function App() {
         {route.name === 'templates' && (
           <div className="space-y-4">
             {templateNotice && (
-              <div className="max-w-6xl mx-auto p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-center justify-between gap-2">
+              <div className="max-w-6xl mx-auto p-3.5 rounded-xl bg-[#211638]/90 border border-[#8257FF]/35 text-xs text-[#DDD6FE] flex items-center justify-between gap-2">
                 <span>{templateNotice}</span>
                 <button
                   type="button"
                   onClick={() => navigate({ name: 'pricing' })}
-                  className="px-2.5 py-1 rounded-lg bg-[#080B14] border border-rose-400/40 text-rose-100 shrink-0 hover:bg-rose-500/20 transition-colors"
+                  className="px-2.5 py-1 rounded-lg bg-[#080817] border border-[#8257FF]/45 text-white shrink-0 hover:bg-[#8257FF]/20 transition-colors"
                 >
                   Upgrade Plan
                 </button>

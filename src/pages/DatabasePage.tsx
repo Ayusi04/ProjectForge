@@ -257,7 +257,7 @@ export function DatabasePage({
           <h1 className="font-display text-2xl font-semibold tracking-tight text-white">
             Database Studio
           </h1>
-          <p className="text-sm text-slate-400 mt-1">
+          <p className="text-sm text-[#B6A8D9] mt-1">
             Manage schemas, visual tables, SQL queries, AI migrations, authentication, storage, and
             REST APIs.
           </p>
@@ -265,22 +265,22 @@ export function DatabasePage({
 
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Platform vs Project Database Scope Switcher */}
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#101525]/90 border border-[#8B5CF6]/25 shadow-sm">
-            <Layers className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" aria-hidden="true" />
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#17102B]/90 border border-[#8257FF]/30 shadow-sm">
+            <Layers className="w-3.5 h-3.5 text-[#42B9FF] shrink-0" aria-hidden="true" />
             <select
               aria-label="Database scope"
               value={activeDb.id}
               onChange={(e) => onSelectDatabase(e.target.value)}
-              className="bg-transparent text-xs font-medium text-slate-100 focus:outline-none cursor-pointer"
+              className="bg-transparent text-xs font-medium text-white focus:outline-none cursor-pointer"
             >
-              <optgroup label="Platform Infrastructure" className="bg-[#101525] text-slate-300">
+              <optgroup label="Platform Infrastructure" className="bg-[#17102B] text-[#DDD6FE]">
                 {platformDbs.map((d) => (
                   <option key={d.id} value={d.id}>
                     Platform · {d.name} ({d.schemaName})
                   </option>
                 ))}
               </optgroup>
-              <optgroup label="User Project Databases" className="bg-[#101525] text-slate-300">
+              <optgroup label="User Project Databases" className="bg-[#17102B] text-[#DDD6FE]">
                 {userProjectDbs.map((d) => (
                   <option key={d.id} value={d.id}>
                     Project · {d.name} ({d.schemaName})
@@ -293,9 +293,9 @@ export function DatabasePage({
           <button
             type="button"
             onClick={() => setCreateDbModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#101525] border border-white/10 hover:border-[#8B5CF6]/45 text-xs font-medium text-slate-200 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#211638] border border-white/10 hover:border-[#8257FF]/45 text-xs font-medium text-[#DDD6FE] transition-colors"
           >
-            <Plus className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
+            <Plus className="w-3.5 h-3.5 text-[#42B9FF]" aria-hidden="true" />
             <span>New Project DB</span>
           </button>
 
@@ -304,8 +304,8 @@ export function DatabasePage({
             onClick={() => setConnectModalOpen(true)}
             className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
               connStatus.connected
-                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
-                : 'bg-[#101525] border-white/10 text-slate-200 hover:border-[#8B5CF6]/40'
+                ? 'bg-[#42B9FF]/10 border-[#42B9FF]/30 text-[#42B9FF] hover:bg-[#42B9FF]/20'
+                : 'bg-[#211638] border-white/10 text-[#DDD6FE] hover:border-[#8257FF]/45'
             }`}
           >
             <Plug className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -319,7 +319,7 @@ export function DatabasePage({
       </div>
 
       {/* Sub-navigation */}
-      <div className="flex items-center gap-1 p-1 rounded-xl bg-[#101525]/85 border border-white/10 overflow-x-auto backdrop-blur-md">
+      <div className="flex items-center gap-1 p-1 rounded-xl bg-[#17102B]/90 border border-white/10 overflow-x-auto backdrop-blur-md">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -329,14 +329,14 @@ export function DatabasePage({
               type="button"
               onClick={() => setActiveTab(tab.id)}
               className={`relative inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                active ? 'text-white' : 'text-slate-400 hover:text-slate-200'
+                active ? 'text-white' : 'text-[#B6A8D9] hover:text-white'
               }`}
             >
               {active && (
                 <motion.span
                   layoutId="dbStudioTabPill"
                   transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                  className="absolute inset-0 rounded-lg bg-gradient-to-r from-[#8B5CF6]/25 to-[#38BDF8]/15 border border-[#8B5CF6]/40"
+                  className="absolute inset-0 rounded-lg bg-gradient-to-r from-[#8257FF]/30 to-[#42B9FF]/20 border border-[#8257FF]/45"
                 />
               )}
               <Icon className="w-3.5 h-3.5 relative z-10" aria-hidden="true" />
@@ -351,11 +351,11 @@ export function DatabasePage({
         <div className="space-y-6">
           <div className="grid grid-cols-2 lg:grid-cols-4 rounded-2xl card-glass-purple divide-y lg:divide-y-0 lg:divide-x divide-white/10 overflow-hidden">
             <div className="p-5">
-              <div className="text-xs text-slate-400">Connection Status</div>
+              <div className="text-xs text-[#B6A8D9]">Connection Status</div>
               <div className="font-display text-xl font-semibold text-white mt-2">
                 {connStatus.connected ? 'Connected' : 'Not Configured'}
               </div>
-              <div className="text-xs text-slate-500 mt-1">
+              <div className="text-xs text-[#B6A8D9]/80 mt-1">
                 {connStatus.sqlConnected
                   ? `Supabase Postgres · ${connStatus.latencyMs ?? 0} ms`
                   : 'Optional during development · Configure later'}
@@ -363,29 +363,29 @@ export function DatabasePage({
             </div>
 
             <div className="p-5">
-              <div className="text-xs text-slate-400">Database Size</div>
+              <div className="text-xs text-[#B6A8D9]">Database Size</div>
               <div className="font-display text-2xl font-semibold text-white mt-2 tabular-nums">
                 {connStatus.sqlConnected ? connStatus.databaseSizeLabel : 'Draft'}
               </div>
-              <div className="text-xs text-slate-500 mt-1">
+              <div className="text-xs text-[#B6A8D9]/80 mt-1">
                 {activeDb.scope === 'platform' ? 'Platform Infrastructure' : `Schema: ${activeDb.schemaName}`}
               </div>
             </div>
 
             <div className="p-5">
-              <div className="text-xs text-slate-400">Table Count</div>
+              <div className="text-xs text-[#B6A8D9]">Table Count</div>
               <div className="font-display text-2xl font-semibold text-white mt-2 tabular-nums">
                 {effectiveTables.length}
               </div>
-              <div className="text-xs text-slate-500 mt-1">{totalRows} total rows</div>
+              <div className="text-xs text-[#B6A8D9]/80 mt-1">{totalRows} total rows</div>
             </div>
 
             <div className="p-5">
-              <div className="text-xs text-slate-400">Auth &amp; Storage</div>
+              <div className="text-xs text-[#B6A8D9]">Auth &amp; Storage</div>
               <div className="font-display text-2xl font-semibold text-white mt-2 tabular-nums">
                 {authProviders.filter((p) => p.enabled).length} / {storageBuckets.length}
               </div>
-              <div className="text-xs text-slate-500 mt-1">Active providers / buckets</div>
+              <div className="text-xs text-[#B6A8D9]/80 mt-1">Active providers / buckets</div>
             </div>
           </div>
 
@@ -397,7 +397,7 @@ export function DatabasePage({
                   <h2 className="font-display text-sm font-semibold text-white">
                     {activeDb.name} · Tables
                   </h2>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
+                  <p className="text-[11px] text-[#B6A8D9] mt-0.5">
                     {activeDb.scope === 'platform'
                       ? 'Core ProjectForge platform metadata tables'
                       : `Isolated schema "${activeDb.schemaName}" for user project`}
@@ -406,19 +406,19 @@ export function DatabasePage({
                 <button
                   type="button"
                   onClick={() => setActiveTab('tables')}
-                  className="text-xs font-medium text-[#38BDF8] hover:text-sky-300 transition-colors"
+                  className="text-xs font-medium text-[#42B9FF] hover:text-white transition-colors"
                 >
                   Visual Table Editor
                 </button>
               </div>
               {effectiveTables.length === 0 ? (
-                <div className="p-6 text-xs text-slate-400 space-y-3">
+                <div className="p-6 text-xs text-[#B6A8D9] space-y-3">
                   <p>No tables defined in this project database yet.</p>
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => setActiveTab('tables')}
-                      className="px-3 py-1.5 rounded-lg bg-[#080B14] border border-white/15 text-slate-200 hover:border-[#8B5CF6]/50 hover:text-white transition-colors"
+                      className="px-3 py-1.5 rounded-lg bg-[#080817] border border-white/15 text-[#DDD6FE] hover:border-[#8257FF]/50 hover:text-white transition-colors"
                     >
                       Create Table Visually
                     </button>
@@ -439,14 +439,14 @@ export function DatabasePage({
                       className="px-5 py-3.5 flex items-center justify-between gap-4 text-xs hover:bg-white/[0.02] transition-colors"
                     >
                       <div>
-                        <span className="font-mono text-slate-100">
+                        <span className="font-mono text-white">
                           {t.schema}.{t.name}
                         </span>
-                        <span className="text-slate-500 ml-3">
+                        <span className="text-[#B6A8D9] ml-3">
                           {t.columns.length} columns · {t.rlsEnabled ? 'RLS enabled' : 'RLS off'}
                         </span>
                       </div>
-                      <div className="flex items-center gap-4 text-slate-400 font-mono tabular-nums">
+                      <div className="flex items-center gap-4 text-[#B6A8D9] font-mono tabular-nums">
                         <span>{t.rowCount} rows</span>
                         <span>{t.sizeLabel}</span>
                       </div>
@@ -459,7 +459,7 @@ export function DatabasePage({
             {/* Recent Database Activity */}
             <div className="lg:col-span-5 rounded-2xl card-glass-purple overflow-hidden">
               <div className="px-5 py-4 border-b border-white/10 flex items-center gap-2">
-                <Activity className="w-4 h-4 text-[#8B5CF6]" aria-hidden="true" />
+                <Activity className="w-4 h-4 text-[#8257FF]" aria-hidden="true" />
                 <h2 className="font-display text-sm font-semibold text-white">
                   Recent Database Activity
                 </h2>
@@ -468,22 +468,22 @@ export function DatabasePage({
                 {activeDb.activityLog.slice(0, 7).map((act) => (
                   <div key={act.id} className="px-5 py-3 flex items-center justify-between gap-3 text-xs">
                     <div className="min-w-0">
-                      <div className="font-mono text-slate-200 truncate">{act.action}</div>
-                      <div className="text-[11px] text-slate-500 truncate">{act.target}</div>
+                      <div className="font-mono text-[#DDD6FE] truncate">{act.action}</div>
+                      <div className="text-[11px] text-[#B6A8D9]/75 truncate">{act.target}</div>
                     </div>
                     <div className="text-right shrink-0">
                       <div
                         className={`text-[11px] font-medium ${
                           act.status === 'Live'
-                            ? 'text-emerald-400'
+                            ? 'text-[#42B9FF]'
                             : act.status === 'Blocked'
-                              ? 'text-rose-400'
-                              : 'text-slate-400'
+                              ? 'text-[#C4B5FD]'
+                              : 'text-[#B6A8D9]'
                         }`}
                       >
                         {act.status}
                       </div>
-                      <div className="text-[11px] text-slate-500 font-mono">{act.timestamp}</div>
+                      <div className="text-[11px] text-[#B6A8D9]/75 font-mono">{act.timestamp}</div>
                     </div>
                   </div>
                 ))}

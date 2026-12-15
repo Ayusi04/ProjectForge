@@ -163,12 +163,12 @@ export function StorageManagementPanel({
     <div className="space-y-5">
       {!supabaseConnected && (
         <div className="p-4 rounded-2xl card-glass-purple flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2 text-slate-300">
-            <HardDrive className="w-4 h-4 text-[#38BDF8] shrink-0" aria-hidden="true" />
+          <div className="flex items-center gap-2 text-[#DDD6FE]">
+            <HardDrive className="w-4 h-4 text-[#42B9FF] shrink-0" aria-hidden="true" />
             <span>
               <strong className="text-white font-medium">Supabase Storage: Not Configured.</strong>{' '}
-              Add <span className="font-mono text-[#38BDF8]">SUPABASE_URL</span> and{' '}
-              <span className="font-mono text-[#38BDF8]">SUPABASE_SERVICE_ROLE_KEY</span> in{' '}
+              Add <span className="font-mono text-[#42B9FF]">SUPABASE_URL</span> and{' '}
+              <span className="font-mono text-[#42B9FF]">SUPABASE_SERVICE_ROLE_KEY</span> in{' '}
               <span className="font-medium">Settings &gt; Secrets</span> to upload, browse, or
               delete live files.
             </span>
@@ -176,7 +176,7 @@ export function StorageManagementPanel({
           <button
             type="button"
             onClick={onOpenConnectModal}
-            className="px-3 py-1.5 text-xs font-medium text-slate-200 rounded-xl border border-white/15 hover:bg-white/5 shrink-0 transition-colors"
+            className="px-3 py-1.5 text-xs font-medium text-[#DDD6FE] rounded-xl border border-white/15 hover:bg-white/5 shrink-0 transition-colors"
           >
             Setup Instructions
           </button>
@@ -184,7 +184,7 @@ export function StorageManagementPanel({
       )}
 
       {storageError && (
-        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200">
+        <div className="p-3 rounded-xl bg-[#8257FF]/12 border border-[#C4B5FD]/35 text-xs text-[#DDD6FE]">
           {storageError}
         </div>
       )}
@@ -193,13 +193,13 @@ export function StorageManagementPanel({
         {/* Buckets List */}
         <div className="lg:col-span-4 rounded-2xl card-glass-purple p-4 space-y-3 self-start">
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-medium text-slate-300">Storage Buckets ({buckets.length})</h3>
+            <h3 className="text-xs font-medium text-[#DDD6FE]">Storage Buckets ({buckets.length})</h3>
             <button
               type="button"
               disabled={!supabaseConnected}
               onClick={() => setCreateBucketOpen(true)}
               title={supabaseConnected ? 'Create bucket' : 'Connect Supabase to create buckets'}
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-200 bg-[#080B14] border border-white/10 hover:border-[#8B5CF6]/40 rounded-lg disabled:opacity-40 transition-colors"
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[#DDD6FE] bg-[#080817] border border-white/10 hover:border-[#8257FF]/45 rounded-lg disabled:opacity-40 transition-colors"
             >
               <FolderPlus className="w-3 h-3" aria-hidden="true" />
               <span>New Bucket</span>
@@ -214,22 +214,22 @@ export function StorageManagementPanel({
                 onClick={() => setSelectedBucket(b.name)}
                 className={`w-full text-left p-3 rounded-xl border transition-all ${
                   selectedBucket === b.name
-                    ? 'bg-[#8B5CF6]/15 border-[#8B5CF6]/50 text-white shadow-[0_0_20px_rgba(139,92,246,0.18)]'
-                    : 'bg-[#080B14]/80 border-white/10 text-slate-300 hover:border-white/20'
+                    ? 'bg-[#8257FF]/15 border-[#8257FF]/50 text-white shadow-[0_0_20px_rgba(130,87,255,0.18)]'
+                    : 'bg-[#080817]/80 border-white/10 text-[#DDD6FE] hover:border-white/20'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-xs font-medium truncate">{b.name}</span>
-                  <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 shrink-0">
+                  <span className="inline-flex items-center gap-1 text-[11px] text-[#B6A8D9] shrink-0">
                     {b.visibility === 'Public' ? (
-                      <Unlock className="w-3 h-3 text-emerald-400" aria-hidden="true" />
+                      <Unlock className="w-3 h-3 text-[#42B9FF]" aria-hidden="true" />
                     ) : (
-                      <Lock className="w-3 h-3 text-amber-400" aria-hidden="true" />
+                      <Lock className="w-3 h-3 text-[#C4B5FD]" aria-hidden="true" />
                     )}
                     {b.visibility}
                   </span>
                 </div>
-                <div className="mt-1.5 text-[11px] text-slate-500 truncate">
+                <div className="mt-1.5 text-[11px] text-[#B6A8D9]/75 truncate">
                   {b.allowedMime} · {b.sizeLabel}
                 </div>
               </button>
@@ -244,7 +244,7 @@ export function StorageManagementPanel({
               <h3 className="font-mono text-sm font-medium text-white">
                 {activeBucketObj ? activeBucketObj.name : 'Select a bucket'}
               </h3>
-              <p className="text-[11px] text-slate-400 mt-0.5">
+              <p className="text-[11px] text-[#B6A8D9] mt-0.5">
                 {activeBucketObj
                   ? `Access: ${activeBucketObj.visibility} · Usage: ${(totalBytes / 1024).toFixed(1)} KB`
                   : 'No bucket selected'}
@@ -264,7 +264,7 @@ export function StorageManagementPanel({
                   onClick={() => loadFiles(selectedBucket)}
                   disabled={loading}
                   aria-label="Refresh files"
-                  className="p-1.5 text-slate-400 hover:text-white rounded-lg border border-white/10 hover:bg-white/5 transition-colors"
+                  className="p-1.5 text-[#B6A8D9] hover:text-white rounded-lg border border-white/10 hover:bg-white/5 transition-colors"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
                 </button>
@@ -282,16 +282,16 @@ export function StorageManagementPanel({
           </div>
 
           {!supabaseConnected ? (
-            <div className="p-10 text-center text-xs text-slate-500 space-y-2">
-              <p className="text-slate-200 font-medium">Bucket File Browser Requires Supabase</p>
+            <div className="p-10 text-center text-xs text-[#B6A8D9] space-y-2">
+              <p className="text-[#DDD6FE] font-medium">Bucket File Browser Requires Supabase</p>
               <p>
-                Configure <span className="font-mono text-[#38BDF8]">SUPABASE_URL</span> and{' '}
-                <span className="font-mono text-[#38BDF8]">SUPABASE_SERVICE_ROLE_KEY</span> to upload and browse
+                Configure <span className="font-mono text-[#42B9FF]">SUPABASE_URL</span> and{' '}
+                <span className="font-mono text-[#42B9FF]">SUPABASE_SERVICE_ROLE_KEY</span> to upload and browse
                 real objects.
               </p>
             </div>
           ) : files.length === 0 ? (
-            <div className="p-10 text-center text-xs text-slate-500">
+            <div className="p-10 text-center text-xs text-[#B6A8D9]">
               No objects uploaded to <span className="font-mono">{selectedBucket}</span> yet.
             </div>
           ) : (
@@ -302,10 +302,10 @@ export function StorageManagementPanel({
                   className="px-5 py-3 flex items-center justify-between gap-3 text-xs hover:bg-white/[0.02] transition-colors"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <FileIcon className="w-4 h-4 text-[#38BDF8] shrink-0" aria-hidden="true" />
+                    <FileIcon className="w-4 h-4 text-[#42B9FF] shrink-0" aria-hidden="true" />
                     <div className="min-w-0">
-                      <div className="font-mono text-slate-200 truncate">{file.name}</div>
-                      <div className="text-[11px] text-slate-500">
+                      <div className="font-mono text-[#DDD6FE] truncate">{file.name}</div>
+                      <div className="text-[11px] text-[#B6A8D9]/75">
                         {file.mimeType} · {(file.sizeBytes / 1024).toFixed(1)} KB
                       </div>
                     </div>
@@ -317,14 +317,14 @@ export function StorageManagementPanel({
                         <button
                           type="button"
                           onClick={() => handleDeleteFile(file.name)}
-                          className="px-2 py-1 text-[11px] bg-rose-600 text-white rounded-lg"
+                          className="px-2 py-1 text-[11px] bg-[#8257FF] hover:bg-[#936DFF] text-white rounded-lg transition-colors"
                         >
                           Confirm Delete
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteName(null)}
-                          className="text-[11px] text-slate-400"
+                          className="text-[11px] text-[#B6A8D9] hover:text-white"
                         >
                           Cancel
                         </button>
@@ -334,7 +334,7 @@ export function StorageManagementPanel({
                         type="button"
                         onClick={() => setConfirmDeleteName(file.name)}
                         aria-label={`Delete ${file.name}`}
-                        className="p-1 text-slate-500 hover:text-rose-400 transition-colors"
+                        className="p-1 text-[#B6A8D9]/75 hover:text-[#C4B5FD] transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -356,22 +356,22 @@ export function StorageManagementPanel({
       >
         <form onSubmit={handleCreateBucket} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">Bucket Name</label>
+            <label className="block text-xs font-medium text-[#DDD6FE] mb-1.5">Bucket Name</label>
             <input
               type="text"
               required
               value={newBucketName}
               onChange={(e) => setNewBucketName(e.target.value)}
               placeholder="e.g., product-images"
-              className="w-full px-3.5 py-2 text-sm font-mono rounded-xl bg-[#080B14] border border-white/10 text-white focus:outline-none focus:border-[#8B5CF6]"
+              className="w-full px-3.5 py-2 text-sm font-mono rounded-xl bg-[#080817] border border-white/10 text-white focus:outline-none focus:border-[#8257FF]"
             />
           </div>
-          <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+          <label className="flex items-center gap-2 text-xs text-[#DDD6FE] cursor-pointer">
             <input
               type="checkbox"
               checked={newBucketPublic}
               onChange={(e) => setNewBucketPublic(e.target.checked)}
-              className="accent-[#8B5CF6]"
+              className="accent-[#8257FF]"
             />
             <span>Public read access (disable for private RLS-protected objects)</span>
           </label>
@@ -379,7 +379,7 @@ export function StorageManagementPanel({
             <button
               type="button"
               onClick={() => setCreateBucketOpen(false)}
-              className="px-4 py-2 text-xs text-slate-300 rounded-xl border border-white/10 hover:bg-white/5"
+              className="px-4 py-2 text-xs text-[#DDD6FE] rounded-xl border border-white/10 hover:bg-white/5"
             >
               Cancel
             </button>

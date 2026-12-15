@@ -134,12 +134,12 @@ export function RightCodePanel({
       inherit: true,
       rules: [],
       colors: {
-        'editor.background': '#080B14',
-        'editor.lineHighlightBackground': '#101525',
-        'editorCursor.foreground': '#8B5CF6',
-        'editor.selectionBackground': '#8B5CF633',
-        'editorLineNumber.foreground': '#475569',
-        'editorLineNumber.activeForeground': '#38BDF8',
+        'editor.background': '#080817',
+        'editor.lineHighlightBackground': '#211638',
+        'editorCursor.foreground': '#8257FF',
+        'editor.selectionBackground': '#8257FF38',
+        'editorLineNumber.foreground': '#6E5F95',
+        'editorLineNumber.activeForeground': '#42B9FF',
       },
     });
     monaco.editor.setTheme('projectforge-midnight');
@@ -173,7 +173,7 @@ export function RightCodePanel({
                 setCollapsedFolders((prev) => ({ ...prev, [node.path]: !prev[node.path] }))
               }
               style={{ paddingLeft: `${depth * 10 + 8}px` }}
-              className="w-full flex items-center gap-1.5 py-1 pr-2 text-xs text-slate-400 hover:text-white rounded-md hover:bg-white/[0.04] transition-colors"
+              className="w-full flex items-center gap-1.5 py-1 pr-2 text-xs text-[#B6A8D9] hover:text-white rounded-md hover:bg-white/[0.04] transition-colors"
             >
               {isCollapsed ? (
                 <ChevronRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -181,9 +181,9 @@ export function RightCodePanel({
                 <ChevronDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               )}
               {isCollapsed ? (
-                <Folder className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+                <Folder className="w-3.5 h-3.5 text-[#B6A8D9]/75 shrink-0" aria-hidden="true" />
               ) : (
-                <FolderOpen className="w-3.5 h-3.5 text-[#8B5CF6] shrink-0" aria-hidden="true" />
+                <FolderOpen className="w-3.5 h-3.5 text-[#8257FF] shrink-0" aria-hidden="true" />
               )}
               <span className="font-mono text-[11px] truncate">{node.name}</span>
             </button>
@@ -210,16 +210,16 @@ export function RightCodePanel({
               autoFocus
               value={renameValue}
               onChange={(e) => setRenameValue(e.target.value)}
-              className="flex-1 min-w-0 px-2 py-0.5 text-[11px] font-mono rounded bg-[#080B14] border border-[#8B5CF6]/60 text-white focus:outline-none focus:ring-1 focus:ring-[#8B5CF6]"
+              className="flex-1 min-w-0 px-2 py-0.5 text-[11px] font-mono rounded bg-[#080817] border border-[#8257FF]/60 text-white focus:outline-none focus:ring-1 focus:ring-[#8257FF]"
             />
-            <button type="submit" aria-label="Confirm rename" className="p-0.5 text-emerald-400">
+            <button type="submit" aria-label="Confirm rename" className="p-0.5 text-[#42B9FF]">
               <Check className="w-3 h-3" />
             </button>
             <button
               type="button"
               onClick={() => setRenamingPath(null)}
               aria-label="Cancel rename"
-              className="p-0.5 text-slate-400"
+              className="p-0.5 text-[#B6A8D9]"
             >
               <X className="w-3 h-3" />
             </button>
@@ -233,8 +233,8 @@ export function RightCodePanel({
           style={{ paddingLeft: `${depth * 10 + 10}px` }}
           className={`group flex items-center justify-between gap-1 pr-2 py-1 rounded-lg transition-colors ${
             isActive
-              ? 'bg-[#8B5CF6]/20 text-white border border-[#8B5CF6]/35'
-              : 'text-slate-400 hover:text-white hover:bg-white/[0.04]'
+              ? 'bg-[#8257FF]/20 text-white border border-[#8257FF]/35'
+              : 'text-[#B6A8D9] hover:text-white hover:bg-white/[0.04]'
           }`}
         >
           <button
@@ -244,7 +244,7 @@ export function RightCodePanel({
           >
             <FileCode
               className={`w-3.5 h-3.5 shrink-0 ${
-                isActive ? 'text-[#38BDF8]' : 'text-slate-500 group-hover:text-slate-300'
+                isActive ? 'text-[#42B9FF]' : 'text-[#B6A8D9]/75 group-hover:text-white'
               }`}
               aria-hidden="true"
             />
@@ -253,7 +253,7 @@ export function RightCodePanel({
 
           <div className="flex items-center gap-1 shrink-0">
             {file.modified && (
-              <span title="Unsaved changes" className="text-[10px] font-medium text-amber-400 px-1">
+              <span title="Unsaved changes" className="text-[10px] font-medium text-[#42B9FF] px-1">
                 M
               </span>
             )}
@@ -265,7 +265,7 @@ export function RightCodePanel({
               }}
               aria-label={`Rename ${file.name}`}
               title="Rename file"
-              className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-0.5 text-slate-500 hover:text-white transition-opacity"
+              className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-0.5 text-[#B6A8D9] hover:text-white transition-opacity"
             >
               <Edit3 className="w-3 h-3" />
             </button>
@@ -274,7 +274,7 @@ export function RightCodePanel({
               onClick={() => onDeleteFile(file.path)}
               aria-label={`Delete ${file.name}`}
               title="Delete file"
-              className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-0.5 text-slate-500 hover:text-rose-400 transition-opacity"
+              className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-0.5 text-[#B6A8D9] hover:text-[#C4B5FD] transition-opacity"
             >
               <Trash2 className="w-3 h-3" />
             </button>
@@ -287,12 +287,12 @@ export function RightCodePanel({
   return (
     <section
       aria-label="Code explorer and Monaco editor"
-      className="flex flex-col md:flex-row h-full bg-[#080B14] min-h-0"
+      className="flex flex-col md:flex-row h-full bg-[#080817] min-h-0"
     >
       {/* Left File Explorer Sidebar */}
       {explorerOpen && (
-        <aside className="w-full md:w-52 lg:w-56 border-b md:border-b-0 md:border-r border-white/[0.08] bg-[#101525]/70 flex flex-col max-h-48 md:max-h-none shrink-0 min-h-0">
-          <div className="px-3 py-2 border-b border-white/[0.08] bg-[#080B14]/60 flex items-center justify-between text-xs font-semibold text-slate-200 shrink-0">
+        <aside className="w-full md:w-52 lg:w-56 border-b md:border-b-0 md:border-r border-white/[0.08] bg-[#17102B]/80 flex flex-col max-h-48 md:max-h-none shrink-0 min-h-0">
+          <div className="px-3 py-2 border-b border-white/[0.08] bg-[#080817]/65 flex items-center justify-between text-xs font-semibold text-[#DDD6FE] shrink-0">
             <span className="truncate">Explorer ({files.length})</span>
             <div className="flex items-center gap-0.5 shrink-0">
               <button
@@ -303,7 +303,7 @@ export function RightCodePanel({
                 }}
                 aria-label="New file"
                 title="New file"
-                className="p-1 text-slate-400 hover:text-white rounded-md hover:bg-white/[0.06]"
+                className="p-1 text-[#B6A8D9] hover:text-white rounded-md hover:bg-white/[0.06]"
               >
                 <FilePlus className="w-3.5 h-3.5" />
               </button>
@@ -315,7 +315,7 @@ export function RightCodePanel({
                 }}
                 aria-label="New folder"
                 title="New folder"
-                className="p-1 text-slate-400 hover:text-white rounded-md hover:bg-white/[0.06]"
+                className="p-1 text-[#B6A8D9] hover:text-white rounded-md hover:bg-white/[0.06]"
               >
                 <FolderPlus className="w-3.5 h-3.5" />
               </button>
@@ -324,7 +324,7 @@ export function RightCodePanel({
                 onClick={() => setExplorerOpen(false)}
                 aria-label="Collapse explorer"
                 title="Collapse explorer"
-                className="p-1 text-slate-400 hover:text-[#38BDF8] rounded-md hover:bg-white/[0.06] hidden md:inline-flex"
+                className="p-1 text-[#B6A8D9] hover:text-[#42B9FF] rounded-md hover:bg-white/[0.06] hidden md:inline-flex"
               >
                 <PanelLeftClose className="w-3.5 h-3.5" />
               </button>
@@ -334,7 +334,7 @@ export function RightCodePanel({
           {createMode && (
             <form
               onSubmit={handleCreateSubmit}
-              className="p-2 border-b border-white/[0.08] bg-[#080B14] flex items-center gap-1.5 shrink-0"
+              className="p-2 border-b border-white/[0.08] bg-[#080817] flex items-center gap-1.5 shrink-0"
             >
               <input
                 type="text"
@@ -342,7 +342,7 @@ export function RightCodePanel({
                 value={newPathInput}
                 onChange={(e) => setNewPathInput(e.target.value)}
                 placeholder={createMode === 'file' ? 'src/components/Card.tsx' : 'src/hooks'}
-                className="flex-1 min-w-0 px-2 py-1 text-[11px] font-mono rounded-md bg-[#101525] border border-[#8B5CF6]/50 text-white placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-[#8B5CF6]"
+                className="flex-1 min-w-0 px-2 py-1 text-[11px] font-mono rounded-md bg-[#211638] border border-[#8257FF]/50 text-white placeholder:text-[#B6A8D9]/60 focus:outline-none focus:ring-1 focus:ring-[#8257FF]"
               />
               <button
                 type="submit"
@@ -353,7 +353,7 @@ export function RightCodePanel({
               <button
                 type="button"
                 onClick={() => setCreateMode(null)}
-                className="p-1 text-slate-400 hover:text-white"
+                className="p-1 text-[#B6A8D9] hover:text-white"
                 aria-label="Cancel"
               >
                 <X className="w-3 h-3" />
@@ -366,16 +366,16 @@ export function RightCodePanel({
       )}
 
       {/* Center Tabbed Monaco Editor */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-[#080B14]">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-[#080817]">
         {/* Tabs Bar */}
-        <div className="flex items-center bg-[#101525]/80 border-b border-white/[0.08] overflow-x-auto shrink-0">
+        <div className="flex items-center bg-[#17102B]/85 border-b border-white/[0.08] overflow-x-auto shrink-0">
           {!explorerOpen && (
             <button
               type="button"
               onClick={() => setExplorerOpen(true)}
               aria-label="Expand explorer"
               title="Show File Explorer"
-              className="px-2.5 py-2 text-slate-400 hover:text-[#38BDF8] border-r border-white/[0.08] shrink-0"
+              className="px-2.5 py-2 text-[#B6A8D9] hover:text-[#42B9FF] border-r border-white/[0.08] shrink-0"
             >
               <PanelLeftOpen className="w-3.5 h-3.5" />
             </button>
@@ -390,8 +390,8 @@ export function RightCodePanel({
                 key={tabPath}
                 className={`flex items-center gap-1.5 px-3 py-2 text-[11px] font-mono border-r border-white/[0.06] shrink-0 transition-colors ${
                   isActive
-                    ? 'bg-[#080B14] text-white border-t-2 border-t-[#8B5CF6]'
-                    : 'text-slate-400 hover:text-white hover:bg-white/[0.04]'
+                    ? 'bg-[#080817] text-white border-t-2 border-t-[#8257FF]'
+                    : 'text-[#B6A8D9] hover:text-white hover:bg-white/[0.04]'
                 }`}
               >
                 <button
@@ -403,7 +403,7 @@ export function RightCodePanel({
                   {tabFile.name}
                 </button>
                 {tabFile.modified && (
-                  <span className="text-[10px] text-amber-400" title="Unsaved changes">
+                  <span className="text-[10px] text-[#42B9FF]" title="Unsaved changes">
                     ●
                   </span>
                 )}
@@ -411,7 +411,7 @@ export function RightCodePanel({
                   type="button"
                   onClick={() => handleCloseTab(tabPath)}
                   aria-label={`Close ${tabFile.name}`}
-                  className="text-slate-500 hover:text-[#38BDF8] ml-0.5 transition-colors"
+                  className="text-[#B6A8D9] hover:text-[#42B9FF] ml-0.5 transition-colors"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -423,10 +423,10 @@ export function RightCodePanel({
         {/* Active File Status Bar & Save Button */}
         {activeFile ? (
           <>
-            <div className="px-3.5 py-1.5 border-b border-white/[0.06] bg-[#080B14] flex items-center justify-between gap-2 shrink-0">
-              <span className="font-mono text-[11px] text-slate-400 truncate">{activeFile.path}</span>
+            <div className="px-3.5 py-1.5 border-b border-white/[0.06] bg-[#080817] flex items-center justify-between gap-2 shrink-0">
+              <span className="font-mono text-[11px] text-[#B6A8D9] truncate">{activeFile.path}</span>
               <div className="flex items-center gap-3 shrink-0">
-                <span className="text-[10px] font-mono text-slate-500">
+                <span className="text-[10px] font-mono text-[#B6A8D9]/80">
                   {activeFile.language.toUpperCase()} · {activeFile.updatedAt}
                 </span>
                 <button
@@ -434,8 +434,8 @@ export function RightCodePanel({
                   onClick={() => onSaveFile(activeFile.path)}
                   className={`inline-flex items-center gap-1 px-2.5 py-0.5 text-[11px] rounded-md border transition-colors ${
                     activeFile.modified
-                      ? 'text-amber-300 bg-amber-500/10 border-amber-500/35 hover:bg-amber-500/20'
-                      : 'text-slate-300 border-white/[0.08] hover:text-white hover:border-[#8B5CF6]/45 bg-[#101525]'
+                      ? 'text-[#42B9FF] bg-[#42B9FF]/10 border-[#42B9FF]/35 hover:bg-[#42B9FF]/20'
+                      : 'text-[#DDD6FE] border-white/[0.08] hover:text-white hover:border-[#8257FF]/45 bg-[#211638]'
                   }`}
                 >
                   <Save className="w-3 h-3" aria-hidden="true" />
@@ -445,7 +445,7 @@ export function RightCodePanel({
             </div>
 
             {/* Monaco Editor */}
-            <div className="flex-1 min-h-0 bg-[#080B14]">
+            <div className="flex-1 min-h-0 bg-[#080817]">
               <Editor
                 height="100%"
                 path={activeFile.path}
@@ -469,7 +469,7 @@ export function RightCodePanel({
             </div>
           </>
         ) : (
-          <div className="flex-1 flex items-center justify-center p-8 text-center text-xs text-slate-500">
+          <div className="flex-1 flex items-center justify-center p-8 text-center text-xs text-[#B6A8D9]">
             Select or create a file in the explorer to start editing.
           </div>
         )}

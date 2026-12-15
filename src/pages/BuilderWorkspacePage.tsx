@@ -650,7 +650,7 @@ export function BuilderWorkspacePage({
   };
 
   return (
-    <div className={`h-screen flex flex-col bg-[#080B14] text-white overflow-hidden ${activeResizer ? 'select-none' : ''}`}>
+    <div className={`h-screen flex flex-col bg-[#080817] text-white overflow-hidden ${activeResizer ? 'select-none' : ''}`}>
       <WorkspaceTopBar
         project={project}
         projects={projects}
@@ -697,7 +697,7 @@ export function BuilderWorkspacePage({
       />
 
       {/* Mobile Panel Switcher */}
-      <div className="lg:hidden flex items-center gap-1 p-1.5 bg-[#101525] border-b border-white/[0.08] shrink-0">
+      <div className="lg:hidden flex items-center gap-1 p-1.5 bg-[#17102B] border-b border-white/[0.08] shrink-0">
         {(['ai', 'code', 'preview'] as const).map((tab) => (
           <button
             key={tab}
@@ -705,8 +705,8 @@ export function BuilderWorkspacePage({
             onClick={() => setMobileTab(tab)}
             className={`flex-1 py-1.5 text-xs font-medium rounded-lg capitalize transition-colors ${
               mobileTab === tab
-                ? 'bg-[#8B5CF6]/25 border border-[#8B5CF6]/45 text-white'
-                : 'text-slate-400 hover:text-white'
+                ? 'bg-[#8257FF]/25 border border-[#8257FF]/45 text-white'
+                : 'text-[#B6A8D9] hover:text-white'
             }`}
           >
             {tab === 'ai' ? 'AI Chat' : tab === 'preview' ? 'Preview' : 'Code'}
@@ -772,9 +772,9 @@ export function BuilderWorkspacePage({
               aria-orientation="vertical"
               aria-label="Resize AI panel"
               onPointerDown={() => setActiveResizer('ai')}
-              className="hidden lg:flex w-1.5 cursor-col-resize items-center justify-center bg-white/[0.04] hover:bg-[#8B5CF6]/55 transition-colors shrink-0 group"
+              className="hidden lg:flex w-1.5 cursor-col-resize items-center justify-center bg-white/[0.04] hover:bg-[#8257FF]/55 transition-colors shrink-0 group"
             >
-              <div className="w-0.5 h-8 rounded-full bg-white/15 group-hover:bg-[#38BDF8]" />
+              <div className="w-0.5 h-8 rounded-full bg-white/15 group-hover:bg-[#42B9FF]" />
             </div>
 
             {/* Center Code Editor Panel (Explorer Left + Monaco Center) */}
@@ -808,9 +808,9 @@ export function BuilderWorkspacePage({
                 aria-orientation="vertical"
                 aria-label="Resize Preview panel"
                 onPointerDown={() => setActiveResizer('preview')}
-                className="hidden lg:flex w-1.5 cursor-col-resize items-center justify-center bg-white/[0.04] hover:bg-[#38BDF8]/55 transition-colors shrink-0 group"
+                className="hidden lg:flex w-1.5 cursor-col-resize items-center justify-center bg-white/[0.04] hover:bg-[#42B9FF]/55 transition-colors shrink-0 group"
               >
-                <div className="w-0.5 h-8 rounded-full bg-white/15 group-hover:bg-[#38BDF8]" />
+                <div className="w-0.5 h-8 rounded-full bg-white/15 group-hover:bg-[#42B9FF]" />
               </div>
             )}
 
@@ -842,9 +842,9 @@ export function BuilderWorkspacePage({
                 aria-orientation="horizontal"
                 aria-label="Resize terminal panel"
                 onPointerDown={() => setActiveResizer('terminal')}
-                className="h-1.5 cursor-row-resize flex items-center justify-center bg-white/[0.04] hover:bg-[#8B5CF6]/55 transition-colors shrink-0 group"
+                className="h-1.5 cursor-row-resize flex items-center justify-center bg-white/[0.04] hover:bg-[#8257FF]/55 transition-colors shrink-0 group"
               >
-                <div className="h-0.5 w-12 rounded-full bg-white/15 group-hover:bg-[#38BDF8]" />
+                <div className="h-0.5 w-12 rounded-full bg-white/15 group-hover:bg-[#42B9FF]" />
               </div>
               <TerminalPanel
                 logs={terminalLogs}
@@ -883,7 +883,7 @@ export function BuilderWorkspacePage({
       >
         <div className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-2">
+            <label className="block text-xs font-medium text-[#DDD6FE] mb-2">
               Target Environment
             </label>
             <div className="grid grid-cols-2 gap-2">
@@ -894,8 +894,8 @@ export function BuilderWorkspacePage({
                   onClick={() => setDeployEnv(env)}
                   className={`py-2.5 px-3 text-xs font-medium rounded-xl border transition-colors ${
                     deployEnv === env
-                      ? 'bg-[#8B5CF6]/20 border-[#8B5CF6]/60 text-white'
-                      : 'bg-[#080B14] border-white/[0.08] text-slate-400 hover:text-white'
+                      ? 'bg-[#8257FF]/20 border-[#8257FF]/60 text-white'
+                      : 'bg-[#080817] border-white/[0.08] text-[#B6A8D9] hover:text-white'
                   }`}
                 >
                   {env}
@@ -904,7 +904,7 @@ export function BuilderWorkspacePage({
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#080B14] border border-white/[0.08] text-xs text-slate-400 space-y-1">
+          <div className="p-3.5 rounded-xl bg-[#080817] border border-white/[0.08] text-xs text-[#B6A8D9] space-y-1">
             <div className="flex justify-between">
               <span>Branch</span>
               <span className="font-mono text-white">{project.branch}</span>
@@ -916,7 +916,7 @@ export function BuilderWorkspacePage({
           </div>
 
           {deployError && (
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-center justify-between gap-2">
+            <div className="p-3 rounded-xl bg-[#8257FF]/15 border border-[#C4B5FD]/35 text-xs text-[#DDD6FE] flex items-center justify-between gap-2">
               <span>{deployError}</span>
               <button
                 type="button"
@@ -924,7 +924,7 @@ export function BuilderWorkspacePage({
                   setDeployModalOpen(false);
                   onNavigate({ name: 'pricing' });
                 }}
-                className="px-2 py-1 rounded-lg bg-[#080B14] border border-rose-400/40 text-rose-200 shrink-0"
+                className="px-2 py-1 rounded-lg bg-[#080817] border border-[#C4B5FD]/40 text-[#DDD6FE] shrink-0"
               >
                 Upgrade
               </button>
@@ -935,7 +935,7 @@ export function BuilderWorkspacePage({
             <button
               type="button"
               onClick={() => setDeployModalOpen(false)}
-              className="px-4 py-2 text-xs font-medium text-slate-300 rounded-xl border border-white/[0.08] hover:bg-white/[0.05]"
+              className="px-4 py-2 text-xs font-medium text-[#DDD6FE] rounded-xl border border-white/[0.08] hover:bg-white/[0.05]"
             >
               Cancel
             </button>
@@ -975,11 +975,11 @@ export function BuilderWorkspacePage({
       >
         <div className="space-y-4">
           {loadingRepos ? (
-            <div className="py-6 text-center text-xs text-slate-400">
+            <div className="py-6 text-center text-xs text-[#B6A8D9]">
               Loading your GitHub repositories...
             </div>
           ) : availableRepos.length === 0 ? (
-            <div className="p-4 rounded-xl bg-[#080B14] border border-white/[0.08] text-xs text-slate-400 space-y-2">
+            <div className="p-4 rounded-xl bg-[#080817] border border-white/[0.08] text-xs text-[#B6A8D9] space-y-2">
               <p>No repositories loaded yet. Create or import a repository in the GitHub view.</p>
               <button
                 type="button"
@@ -995,7 +995,7 @@ export function BuilderWorkspacePage({
           ) : (
             <>
               <div>
-                <label htmlFor="builder-repo-select" className="block text-xs font-medium text-slate-300 mb-1.5">
+                <label htmlFor="builder-repo-select" className="block text-xs font-medium text-[#DDD6FE] mb-1.5">
                   Repository
                 </label>
                 <select
@@ -1007,7 +1007,7 @@ export function BuilderWorkspacePage({
                     const found = availableRepos.find((r) => r.fullName === nextFull);
                     if (found) setSelectedLinkBranch(found.defaultBranch || 'main');
                   }}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-[#080B14] border border-white/[0.1] text-white focus:outline-none focus:border-[#8B5CF6]"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-[#080817] border border-white/[0.1] text-white focus:outline-none focus:border-[#8257FF]"
                 >
                   {availableRepos.map((r) => (
                     <option key={r.id} value={r.fullName}>
@@ -1017,7 +1017,7 @@ export function BuilderWorkspacePage({
                 </select>
               </div>
               <div>
-                <label htmlFor="builder-branch-input" className="block text-xs font-medium text-slate-300 mb-1.5">
+                <label htmlFor="builder-branch-input" className="block text-xs font-medium text-[#DDD6FE] mb-1.5">
                   Target Branch
                 </label>
                 <input
@@ -1025,14 +1025,14 @@ export function BuilderWorkspacePage({
                   type="text"
                   value={selectedLinkBranch}
                   onChange={(e) => setSelectedLinkBranch(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-[#080B14] border border-white/[0.1] text-white focus:outline-none focus:border-[#8B5CF6]"
+                  className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-[#080817] border border-white/[0.1] text-white focus:outline-none focus:border-[#8257FF]"
                 />
               </div>
             </>
           )}
 
           {syncError && (
-            <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200">
+            <div className="p-2.5 rounded-xl bg-[#8257FF]/15 border border-[#C4B5FD]/35 text-xs text-[#DDD6FE]">
               {syncError}
             </div>
           )}
@@ -1041,7 +1041,7 @@ export function BuilderWorkspacePage({
             <button
               type="button"
               onClick={() => setQuickLinkOpen(false)}
-              className="px-3.5 py-2 text-xs font-medium text-slate-300 rounded-xl border border-white/[0.08] hover:bg-white/[0.05]"
+              className="px-3.5 py-2 text-xs font-medium text-[#DDD6FE] rounded-xl border border-white/[0.08] hover:bg-white/[0.05]"
             >
               Cancel
             </button>
@@ -1076,7 +1076,7 @@ export function BuilderWorkspacePage({
       {gitNotice && (
         <div
           role="status"
-          className="fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-xl bg-[#101525] border border-emerald-500/40 text-xs text-emerald-300 shadow-xl"
+          className="fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-xl bg-[#211638] border border-[#42B9FF]/40 text-xs text-[#42B9FF] shadow-xl"
         >
           {gitNotice}
         </div>

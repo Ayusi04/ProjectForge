@@ -122,42 +122,42 @@ export function GitHubConnectModal({
     >
       <div className="space-y-4">
         {/* Detected Server OAuth Secrets */}
-        <div className="rounded-xl bg-[#080B14] border border-white/10 divide-y divide-white/10 text-xs">
+        <div className="rounded-xl bg-[#080817] border border-white/10 divide-y divide-white/10 text-xs">
           <div className="px-4 py-2.5 flex items-center justify-between">
-            <span className="font-medium text-slate-200 inline-flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+            <span className="font-medium text-[#DDD6FE] inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#42B9FF]" aria-hidden="true" />
               <span>GitHub OAuth Configuration (Settings &gt; Secrets)</span>
             </span>
-            <span className={authStatus.configured ? 'text-emerald-400' : 'text-slate-400'}>
+            <span className={authStatus.configured ? 'text-[#42B9FF]' : 'text-[#B6A8D9]'}>
               {authStatus.configured ? 'Ready' : 'Not Configured'}
             </span>
           </div>
 
           <div className="px-4 py-2.5 flex items-center justify-between">
-            <span className="font-mono text-slate-300">GITHUB_CLIENT_ID</span>
+            <span className="font-mono text-[#DDD6FE]">GITHUB_CLIENT_ID</span>
             {authStatus.clientIdConfigured ? (
-              <span className="inline-flex items-center gap-1 text-emerald-400">
+              <span className="inline-flex items-center gap-1 text-[#42B9FF]">
                 <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Configured</span>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 text-slate-400">
-                <XCircle className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 text-[#B6A8D9]">
+                <XCircle className="w-3.5 h-3.5 text-[#B6A8D9]/60" aria-hidden="true" />
                 <span>Not Configured</span>
               </span>
             )}
           </div>
 
           <div className="px-4 py-2.5 flex items-center justify-between">
-            <span className="font-mono text-slate-300">GITHUB_CLIENT_SECRET</span>
+            <span className="font-mono text-[#DDD6FE]">GITHUB_CLIENT_SECRET</span>
             {authStatus.clientSecretConfigured ? (
-              <span className="inline-flex items-center gap-1 text-emerald-400">
+              <span className="inline-flex items-center gap-1 text-[#42B9FF]">
                 <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Configured</span>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 text-slate-400">
-                <XCircle className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 text-[#B6A8D9]">
+                <XCircle className="w-3.5 h-3.5 text-[#B6A8D9]/60" aria-hidden="true" />
                 <span>Not Configured</span>
               </span>
             )}
@@ -165,24 +165,24 @@ export function GitHubConnectModal({
         </div>
 
         {/* Setup Guide */}
-        <div className="p-3.5 rounded-xl bg-[#38BDF8]/10 border border-[#38BDF8]/25 text-[11px] text-sky-100/90 space-y-2 leading-relaxed">
-          <div className="font-medium text-[#38BDF8] flex items-center justify-between">
+        <div className="p-3.5 rounded-xl bg-[#42B9FF]/10 border border-[#42B9FF]/25 text-[11px] text-[#DDD6FE] space-y-2 leading-relaxed">
+          <div className="font-medium text-[#42B9FF] flex items-center justify-between">
             <span>GitHub OAuth App Setup Instructions</span>
             <a
               href="https://github.com/settings/developers"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 text-[#38BDF8] hover:underline"
+              className="inline-flex items-center gap-1 text-[#42B9FF] hover:underline"
             >
               <span>Developer Settings</span>
               <ExternalLink className="w-3 h-3" aria-hidden="true" />
             </a>
           </div>
-          <ol className="list-decimal list-inside space-y-1 text-slate-200/90">
+          <ol className="list-decimal list-inside space-y-1 text-[#DDD6FE]/90">
             <li>Create a GitHub OAuth App at <span className="font-mono">github.com/settings/developers</span>.</li>
             <li>
               Set Authorization callback URL to:{' '}
-              <code className="px-1.5 py-0.5 rounded bg-[#080B14] border border-[#38BDF8]/30 font-mono text-[#38BDF8] select-all">
+              <code className="px-1.5 py-0.5 rounded bg-[#080817] border border-[#42B9FF]/30 font-mono text-[#42B9FF] select-all">
                 {displayCallbackUrl}
               </code>
             </li>
@@ -195,8 +195,8 @@ export function GitHubConnectModal({
         </div>
 
         {error && (
-          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="p-3 rounded-xl bg-[#8257FF]/12 border border-[#C4B5FD]/35 text-xs text-[#DDD6FE] flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-[#C4B5FD] shrink-0 mt-0.5" aria-hidden="true" />
             <span>{error}</span>
           </div>
         )}
@@ -205,7 +205,7 @@ export function GitHubConnectModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-2 text-xs font-medium text-slate-300 rounded-xl border border-white/10 hover:bg-white/5 transition-colors"
+            className="px-3.5 py-2 text-xs font-medium text-[#DDD6FE] rounded-xl border border-white/10 hover:bg-white/5 transition-colors"
           >
             Cancel
           </button>

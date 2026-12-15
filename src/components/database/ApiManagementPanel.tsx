@@ -73,12 +73,12 @@ export function ApiManagementPanel({
             <h2 className="font-display text-base font-semibold text-white">
               Auto-Generated Backend API Endpoints · {scopeName}
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-[#B6A8D9] mt-0.5">
               REST, Auth, and Storage endpoints derived from schema{' '}
-              <span className="font-mono text-[#38BDF8]">{schemaName}</span>.
+              <span className="font-mono text-[#42B9FF]">{schemaName}</span>.
             </p>
           </div>
-          <span className="inline-flex items-center gap-1.5 text-xs text-emerald-400">
+          <span className="inline-flex items-center gap-1.5 text-xs text-[#42B9FF]">
             <Lock className="w-3.5 h-3.5" aria-hidden="true" />
             <span>RLS &amp; Bearer Auth Required</span>
           </span>
@@ -86,17 +86,17 @@ export function ApiManagementPanel({
 
         <div className="divide-y divide-white/10 text-xs">
           {tables.length === 0 ? (
-            <div className="px-5 py-4 text-slate-500">
+            <div className="px-5 py-4 text-[#B6A8D9]">
               Create tables in this database scope to generate table REST endpoints.
             </div>
           ) : (
             tables.map((t) => (
               <div key={t.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
                 <div className="flex items-center gap-3 font-mono">
-                  <span className="text-[#38BDF8]">GET / POST / PATCH / DELETE</span>
-                  <span className="text-slate-200">/rest/v1/{t.name}</span>
+                  <span className="text-[#42B9FF]">GET / POST / PATCH / DELETE</span>
+                  <span className="text-[#DDD6FE]">/rest/v1/{t.name}</span>
                 </div>
-                <span className="text-slate-400">
+                <span className="text-[#B6A8D9]">
                   {t.rlsEnabled ? 'JWT + RLS Policy Enforced' : 'Anon Key Permitted'}
                 </span>
               </div>
@@ -104,17 +104,17 @@ export function ApiManagementPanel({
           )}
           <div className="px-5 py-3 flex flex-wrap items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
             <div className="flex items-center gap-3 font-mono">
-              <span className="text-[#8B5CF6]">POST</span>
-              <span className="text-slate-200">/auth/v1/token · /auth/v1/signup</span>
+              <span className="text-[#8257FF]">POST</span>
+              <span className="text-[#DDD6FE]">/auth/v1/token · /auth/v1/signup</span>
             </div>
-            <span className="text-slate-400">Public Auth Endpoints</span>
+            <span className="text-[#B6A8D9]">Public Auth Endpoints</span>
           </div>
           <div className="px-5 py-3 flex flex-wrap items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
             <div className="flex items-center gap-3 font-mono">
-              <span className="text-emerald-400">GET / POST</span>
-              <span className="text-slate-200">/storage/v1/object/&lt;bucket&gt;/&lt;path&gt;</span>
+              <span className="text-[#42B9FF]">GET / POST</span>
+              <span className="text-[#DDD6FE]">/storage/v1/object/&lt;bucket&gt;/&lt;path&gt;</span>
             </div>
-            <span className="text-slate-400">Bucket Access &amp; Signed URLs</span>
+            <span className="text-[#B6A8D9]">Bucket Access &amp; Signed URLs</span>
           </div>
         </div>
       </div>
@@ -129,17 +129,17 @@ export function ApiManagementPanel({
             <div className="px-4 py-2.5 border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span className="text-xs font-medium text-white">{item.title}</span>
-                <span className="text-[11px] text-slate-400 ml-3">{item.authNote}</span>
+                <span className="text-[11px] text-[#B6A8D9] ml-3">{item.authNote}</span>
               </div>
               <button
                 type="button"
                 onClick={() => copySnippet(item.id, item.code)}
-                className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition-colors"
+                className="inline-flex items-center gap-1.5 text-xs text-[#B6A8D9] hover:text-white transition-colors"
               >
                 {copiedKey === item.id ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                    <span className="text-emerald-300">Copied</span>
+                    <Check className="w-3.5 h-3.5 text-[#42B9FF]" />
+                    <span className="text-[#42B9FF]">Copied</span>
                   </>
                 ) : (
                   <>
@@ -149,7 +149,7 @@ export function ApiManagementPanel({
                 )}
               </button>
             </div>
-            <pre className="p-4 text-xs font-mono text-slate-300 bg-[#080B14] overflow-x-auto">
+            <pre className="p-4 text-xs font-mono text-[#DDD6FE] bg-[#080817] overflow-x-auto">
               <code>{item.code}</code>
             </pre>
           </div>
@@ -160,13 +160,13 @@ export function ApiManagementPanel({
       <div className="rounded-2xl card-glass-purple overflow-hidden">
         <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm font-medium text-white">
-            <Activity className="w-4 h-4 text-[#8B5CF6]" aria-hidden="true" />
+            <Activity className="w-4 h-4 text-[#8257FF]" aria-hidden="true" />
             <span>Backend API Usage Monitoring</span>
           </div>
           <button
             type="button"
             onClick={loadStats}
-            className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-white transition-colors"
+            className="inline-flex items-center gap-1 text-xs text-[#B6A8D9] hover:text-white transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loadingStats ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
@@ -174,13 +174,13 @@ export function ApiManagementPanel({
         </div>
 
         {usageStats.length === 0 ? (
-          <div className="p-6 text-xs text-slate-500">
+          <div className="p-6 text-xs text-[#B6A8D9]">
             No backend database proxy calls recorded in this server session yet.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#080B14]/70 text-slate-400 border-b border-white/10">
+              <thead className="bg-[#080817]/75 text-[#B6A8D9] border-b border-white/10">
                 <tr>
                   <th className="px-5 py-2.5 font-medium">Method</th>
                   <th className="px-5 py-2.5 font-medium">Endpoint</th>
@@ -193,18 +193,18 @@ export function ApiManagementPanel({
               <tbody className="divide-y divide-white/10">
                 {usageStats.map((stat) => (
                   <tr key={`${stat.method}_${stat.endpoint}`} className="hover:bg-white/[0.02] transition-colors">
-                    <td className="px-5 py-2.5 font-mono text-[#38BDF8]">{stat.method}</td>
-                    <td className="px-5 py-2.5 font-mono text-slate-200">{stat.endpoint}</td>
-                    <td className="px-5 py-2.5 font-mono tabular-nums text-slate-300">
+                    <td className="px-5 py-2.5 font-mono text-[#42B9FF]">{stat.method}</td>
+                    <td className="px-5 py-2.5 font-mono text-[#DDD6FE]">{stat.endpoint}</td>
+                    <td className="px-5 py-2.5 font-mono tabular-nums text-[#DDD6FE]">
                       {stat.requests}
                     </td>
-                    <td className="px-5 py-2.5 font-mono tabular-nums text-rose-300">
+                    <td className="px-5 py-2.5 font-mono tabular-nums text-[#C4B5FD]">
                       {stat.errors}
                     </td>
-                    <td className="px-5 py-2.5 font-mono tabular-nums text-slate-400">
+                    <td className="px-5 py-2.5 font-mono tabular-nums text-[#B6A8D9]">
                       {stat.avgLatencyMs} ms
                     </td>
-                    <td className="px-5 py-2.5 font-mono text-slate-500">{stat.lastCalledAt}</td>
+                    <td className="px-5 py-2.5 font-mono text-[#B6A8D9]/75">{stat.lastCalledAt}</td>
                   </tr>
                 ))}
               </tbody>

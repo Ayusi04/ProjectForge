@@ -290,10 +290,10 @@ export function DashboardLayout({
     <motion.div
       animate={{ width: collapsed && !isMobileDrawer ? 80 : 272 }}
       transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-      className="flex flex-col h-full bg-[#080B14]/88 backdrop-blur-xl border-r border-white/[0.08] select-none relative z-20 overflow-hidden"
+      className="flex flex-col h-full bg-[#17102B]/92 backdrop-blur-xl border-r border-[#8257FF]/20 select-none relative z-20 overflow-hidden"
     >
       {/* Top Brand Header */}
-      <div className="h-16 px-4 flex items-center justify-between border-b border-white/[0.08] shrink-0">
+      <div className="h-16 px-4 flex items-center justify-between border-b border-[#8257FF]/15 shrink-0">
         <BrandMark
           compact={collapsed && !isMobileDrawer}
           onClick={() => {
@@ -307,7 +307,7 @@ export function DashboardLayout({
             type="button"
             onClick={() => setMobileOpen(false)}
             aria-label="Close navigation"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors"
+            className="p-1.5 rounded-lg text-[#B6A8D9] hover:text-white hover:bg-white/[0.06] transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -317,7 +317,7 @@ export function DashboardLayout({
             onClick={() => setIsCollapsed((prev) => !prev)}
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-[#38BDF8] hover:bg-[#8B5CF6]/10 transition-colors hidden lg:flex"
+            className="p-1.5 rounded-lg text-[#B6A8D9] hover:text-[#42B9FF] hover:bg-[#8257FF]/15 transition-colors hidden lg:flex"
           >
             {collapsed ? (
               <PanelLeftOpen className="w-4 h-4" />
@@ -334,14 +334,14 @@ export function DashboardLayout({
           <button
             type="button"
             onClick={() => setWorkspaceDropdownOpen((prev) => !prev)}
-            className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#101525]/90 border border-[#8B5CF6]/25 hover:border-[#38BDF8]/45 transition-all text-left group"
+            className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#211638]/90 border border-[#8257FF]/25 hover:border-[#42B9FF]/45 transition-all text-left group"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#8B5CF6]/30 to-[#38BDF8]/30 border border-[#8B5CF6]/40 flex items-center justify-center shrink-0">
-                <Layers className="w-3.5 h-3.5 text-[#38BDF8]" />
+              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#8257FF]/30 to-[#42B9FF]/30 border border-[#8257FF]/40 flex items-center justify-center shrink-0">
+                <Layers className="w-3.5 h-3.5 text-[#42B9FF]" />
               </div>
               <div className="min-w-0">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-[#B6A8D9]">
                   Workspace
                 </div>
                 <div className="text-xs font-semibold text-white truncate">
@@ -350,8 +350,8 @@ export function DashboardLayout({
               </div>
             </div>
             <ChevronDown
-              className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 shrink-0 ${
-                workspaceDropdownOpen ? 'rotate-180 text-[#38BDF8]' : ''
+              className={`w-3.5 h-3.5 text-[#B6A8D9] transition-transform duration-200 shrink-0 ${
+                workspaceDropdownOpen ? 'rotate-180 text-[#42B9FF]' : ''
               }`}
             />
           </button>
@@ -360,9 +360,9 @@ export function DashboardLayout({
             type="button"
             onClick={() => setIsCollapsed(false)}
             title={`Active Workspace: ${activeProject?.name ?? 'None'}`}
-            className="w-full flex items-center justify-center p-2 rounded-xl bg-[#101525]/90 border border-[#8B5CF6]/25 hover:border-[#38BDF8]/45 transition-all"
+            className="w-full flex items-center justify-center p-2 rounded-xl bg-[#211638]/90 border border-[#8257FF]/25 hover:border-[#42B9FF]/45 transition-all"
           >
-            <Layers className="w-4 h-4 text-[#38BDF8]" />
+            <Layers className="w-4 h-4 text-[#42B9FF]" />
           </button>
         )}
 
@@ -373,9 +373,9 @@ export function DashboardLayout({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -6, scale: 0.97 }}
               transition={{ duration: 0.15 }}
-              className="absolute left-3 right-3 top-16 rounded-xl bg-[#101525]/98 backdrop-blur-xl border border-[#8B5CF6]/35 shadow-2xl py-1.5 z-50 max-h-64 overflow-y-auto"
+              className="absolute left-3 right-3 top-16 rounded-xl bg-[#211638]/98 backdrop-blur-xl border border-[#8257FF]/35 shadow-2xl py-1.5 z-50 max-h-64 overflow-y-auto"
             >
-              <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#B6A8D9]">
                 Switch Project Workspace
               </div>
               {projects.map((proj) => {
@@ -393,15 +393,15 @@ export function DashboardLayout({
                     }}
                     className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs transition-colors text-left ${
                       isSelected
-                        ? 'bg-[#8B5CF6]/20 text-white font-semibold'
-                        : 'text-slate-300 hover:bg-white/[0.06] hover:text-white'
+                        ? 'bg-[#8257FF]/25 text-white font-semibold'
+                        : 'text-[#DCD4F5] hover:bg-white/[0.06] hover:text-white'
                     }`}
                   >
                     <div className="min-w-0">
                       <div className="truncate">{proj.name}</div>
-                      <div className="text-[10px] text-slate-400 truncate">{proj.framework}</div>
+                      <div className="text-[10px] text-[#B6A8D9] truncate">{proj.framework}</div>
                     </div>
-                    {isSelected && <Check className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />}
+                    {isSelected && <Check className="w-3.5 h-3.5 text-[#42B9FF] shrink-0" />}
                   </button>
                 );
               })}
@@ -412,7 +412,7 @@ export function DashboardLayout({
                     setWorkspaceDropdownOpen(false);
                     onOpenCreateProject();
                   }}
-                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs font-medium text-[#38BDF8] hover:bg-[#38BDF8]/10 transition-colors"
+                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs font-medium text-[#42B9FF] hover:bg-[#42B9FF]/10 transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>New Project Workspace</span>
@@ -431,7 +431,7 @@ export function DashboardLayout({
         {navGroups.map((group) => (
           <div key={group.groupName} className="space-y-1">
             {(!collapsed || isMobileDrawer) && (
-              <div className="px-3 pb-1 text-[10px] font-bold tracking-[0.16em] text-slate-400 uppercase">
+              <div className="px-3 pb-1 text-[10px] font-bold tracking-[0.16em] text-[#B6A8D9]/80 uppercase">
                 {group.groupName === 'BOTTOM' ? 'ACCOUNT & SUPPORT' : group.groupName}
               </div>
             )}
@@ -443,22 +443,22 @@ export function DashboardLayout({
                   type="button"
                   onClick={() => handleNavClick(item)}
                   title={collapsed && !isMobileDrawer ? item.label : undefined}
-                  className={`w-full relative flex items-center gap-3 py-2 text-xs font-medium rounded-xl transition-colors duration-200 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B5CF6] group ${
+                  className={`w-full relative flex items-center gap-3 py-2 text-xs font-medium rounded-xl transition-colors duration-200 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8257FF] group ${
                     collapsed && !isMobileDrawer ? 'px-0 justify-center' : 'px-3'
-                  } ${item.active ? 'text-white font-semibold' : 'text-slate-400 hover:text-white'}`}
+                  } ${item.active ? 'text-white font-semibold' : 'text-[#B6A8D9] hover:text-white'}`}
                 >
                   {item.active && (
                     <motion.span
                       layoutId={isMobileDrawer ? 'pf-sidebar-active-mobile' : 'pf-sidebar-active'}
                       transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-                      className="absolute inset-0 rounded-xl bg-gradient-to-r from-[#8B5CF6]/25 via-[#6366F1]/15 to-[#38BDF8]/10 border border-[#8B5CF6]/40 shadow-[0_0_20px_rgba(139,92,246,0.2)]"
+                      className="absolute inset-0 rounded-xl bg-gradient-to-r from-[#8257FF]/28 via-[#6366F1]/18 to-[#42B9FF]/12 border border-[#8257FF]/45 shadow-[0_0_20px_rgba(130,87,255,0.22)]"
                       aria-hidden="true"
                     />
                   )}
 
                   {!item.active && (
                     <span
-                      className="absolute inset-0 rounded-xl bg-white/[0.04] opacity-0 group-hover:opacity-100 transition-opacity"
+                      className="absolute inset-0 rounded-xl bg-white/[0.05] opacity-0 group-hover:opacity-100 transition-opacity"
                       aria-hidden="true"
                     />
                   )}
@@ -466,8 +466,8 @@ export function DashboardLayout({
                   <Icon
                     className={`relative z-10 w-4 h-4 shrink-0 transition-transform duration-200 group-hover:scale-110 ${
                       item.active
-                        ? 'text-[#38BDF8] drop-shadow-[0_0_8px_rgba(56,189,248,0.65)]'
-                        : 'text-slate-400 group-hover:text-violet-300'
+                        ? 'text-[#42B9FF] drop-shadow-[0_0_8px_rgba(66,185,255,0.65)]'
+                        : 'text-[#B6A8D9] group-hover:text-white'
                     }`}
                     aria-hidden="true"
                   />
@@ -484,13 +484,13 @@ export function DashboardLayout({
 
       {/* AI Cloud Tier Card */}
       {(!collapsed || isMobileDrawer) && (
-        <div className="mx-3 mb-3 p-3.5 rounded-2xl bg-gradient-to-br from-[#8B5CF6]/18 via-[#101525] to-[#38BDF8]/10 border border-[#8B5CF6]/30 shadow-lg relative overflow-hidden shrink-0">
-          <div className="absolute -top-6 -right-6 w-20 h-20 bg-[#38BDF8]/15 rounded-full blur-xl pointer-events-none" />
+        <div className="mx-3 mb-3 p-3.5 rounded-2xl bg-gradient-to-br from-[#8257FF]/20 via-[#211638] to-[#42B9FF]/12 border border-[#8257FF]/30 shadow-lg relative overflow-hidden shrink-0">
+          <div className="absolute -top-6 -right-6 w-20 h-20 bg-[#42B9FF]/15 rounded-full blur-xl pointer-events-none" />
           <div className="flex items-center gap-2 relative z-10">
-            <Sparkles className="w-3.5 h-3.5 text-[#38BDF8]" />
+            <Sparkles className="w-3.5 h-3.5 text-[#42B9FF]" />
             <span className="text-xs font-semibold text-white">{user.plan} Cloud Tier</span>
           </div>
-          <p className="text-[11px] text-slate-400 mt-1 leading-relaxed relative z-10">
+          <p className="text-[11px] text-[#B6A8D9] mt-1 leading-relaxed relative z-10">
             AI generation, live sandboxes &amp; Postgres runtime enabled.
           </p>
           <button
@@ -499,7 +499,7 @@ export function DashboardLayout({
               onNavigate({ name: 'pricing' });
               setMobileOpen(false);
             }}
-            className="mt-2.5 w-full py-1.5 text-[11px] font-semibold text-center rounded-lg bg-[#8B5CF6]/20 border border-[#8B5CF6]/40 text-violet-200 hover:bg-[#8B5CF6]/35 hover:text-white transition-all"
+            className="mt-2.5 w-full py-1.5 text-[11px] font-semibold text-center rounded-lg bg-[#8257FF]/22 border border-[#8257FF]/45 text-white hover:bg-[#8257FF]/35 transition-all"
           >
             Upgrade Workspace
           </button>
@@ -507,13 +507,13 @@ export function DashboardLayout({
       )}
 
       {/* User profile menu */}
-      <div className="p-3 border-t border-white/[0.08] bg-[#080B14] relative shrink-0">
+      <div className="p-3 border-t border-[#8257FF]/15 bg-[#120C24] relative shrink-0">
         <button
           type="button"
           onClick={() => setProfileMenuOpen((prev) => !prev)}
           aria-expanded={profileMenuOpen}
           aria-label="User account menu"
-          className={`w-full flex items-center gap-2.5 p-2 rounded-xl hover:bg-white/[0.05] transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B5CF6] ${
+          className={`w-full flex items-center gap-2.5 p-2 rounded-xl hover:bg-white/[0.05] transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8257FF] ${
             collapsed && !isMobileDrawer ? 'justify-center px-0' : 'justify-between'
           }`}
         >
@@ -522,19 +522,19 @@ export function DashboardLayout({
               <FallbackImage
                 src={user.avatarUrl}
                 alt={user.name}
-                className="w-8 h-8 rounded-lg object-cover border border-[#8B5CF6]/40"
+                className="w-8 h-8 rounded-lg object-cover border border-[#8257FF]/40"
               />
-              <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#38BDF8] border-2 border-[#080B14] shadow-[0_0_8px_#38BDF8]" />
+              <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#42B9FF] border-2 border-[#120C24] shadow-[0_0_8px_#42B9FF]" />
             </div>
             {(!collapsed || isMobileDrawer) && (
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-white truncate">{user.name}</div>
-                <div className="text-[11px] text-slate-400 truncate">{user.plan} Plan</div>
+                <div className="text-[11px] text-[#B6A8D9] truncate">{user.plan} Plan</div>
               </div>
             )}
           </div>
           {(!collapsed || isMobileDrawer) && (
-            <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+            <ChevronDown className="w-3.5 h-3.5 text-[#B6A8D9] shrink-0" aria-hidden="true" />
           )}
         </button>
 
@@ -545,13 +545,13 @@ export function DashboardLayout({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 6, scale: 0.96 }}
               transition={{ duration: 0.14 }}
-              className={`absolute bottom-16 rounded-xl bg-[#101525]/98 backdrop-blur-xl border border-[#8B5CF6]/35 shadow-2xl py-1.5 z-40 ${
+              className={`absolute bottom-16 rounded-xl bg-[#211638]/98 backdrop-blur-xl border border-[#8257FF]/35 shadow-2xl py-1.5 z-40 ${
                 collapsed && !isMobileDrawer ? 'left-16 w-52' : 'left-3 right-3'
               }`}
             >
               <div className="px-3.5 py-2 border-b border-white/[0.08]">
                 <p className="text-xs font-semibold text-white truncate">{user.name}</p>
-                <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
+                <p className="text-[11px] text-[#B6A8D9] truncate">{user.email}</p>
               </div>
               <button
                 type="button"
@@ -560,9 +560,9 @@ export function DashboardLayout({
                   onNavigate({ name: 'billing' });
                   setMobileOpen(false);
                 }}
-                className="w-full flex items-center gap-2 px-3.5 py-2 text-xs text-slate-300 hover:bg-white/[0.06] hover:text-white transition-colors"
+                className="w-full flex items-center gap-2 px-3.5 py-2 text-xs text-[#DCD4F5] hover:bg-white/[0.06] hover:text-white transition-colors"
               >
-                <CreditCard className="w-3.5 h-3.5 text-[#8B5CF6]" aria-hidden="true" />
+                <CreditCard className="w-3.5 h-3.5 text-[#8257FF]" aria-hidden="true" />
                 <span>Usage &amp; Billing</span>
               </button>
               <button
@@ -572,9 +572,9 @@ export function DashboardLayout({
                   onNavigate({ name: 'settings' });
                   setMobileOpen(false);
                 }}
-                className="w-full flex items-center gap-2 px-3.5 py-2 text-xs text-slate-300 hover:bg-white/[0.06] hover:text-white transition-colors"
+                className="w-full flex items-center gap-2 px-3.5 py-2 text-xs text-[#DCD4F5] hover:bg-white/[0.06] hover:text-white transition-colors"
               >
-                <Settings className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
+                <Settings className="w-3.5 h-3.5 text-[#42B9FF]" aria-hidden="true" />
                 <span>Workspace Settings</span>
               </button>
               <div className="my-1 border-t border-white/[0.08]" />
@@ -584,9 +584,9 @@ export function DashboardLayout({
                   setProfileMenuOpen(false);
                   onSignOut();
                 }}
-                className="w-full flex items-center gap-2 px-3.5 py-2 text-xs text-rose-400 hover:bg-rose-500/15 transition-colors"
+                className="w-full flex items-center gap-2 px-3.5 py-2 text-xs text-[#B6A8D9] hover:text-white hover:bg-[#8257FF]/15 transition-colors"
               >
-                <LogOut className="w-3.5 h-3.5 text-rose-400" aria-hidden="true" />
+                <LogOut className="w-3.5 h-3.5 text-[#B6A8D9]" aria-hidden="true" />
                 <span>Sign Out</span>
               </button>
             </motion.div>
@@ -597,7 +597,7 @@ export function DashboardLayout({
   );
 
   return (
-    <div className="min-h-screen bg-[#05070E] text-white flex relative overflow-x-hidden">
+    <div className="min-h-screen bg-[#080817] text-white flex relative overflow-x-hidden">
       <AnimatedWaveBackground />
 
       {/* Desktop Collapsible Sidebar */}
@@ -615,7 +615,7 @@ export function DashboardLayout({
             className="fixed inset-0 z-50 lg:hidden flex"
           >
             <div
-              className="fixed inset-0 bg-[#080B14]/85 backdrop-blur-sm"
+              className="fixed inset-0 bg-[#080817]/85 backdrop-blur-sm"
               onClick={() => setMobileOpen(false)}
             />
             <motion.div
@@ -633,19 +633,19 @@ export function DashboardLayout({
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 relative z-10">
-        <header className="h-16 px-6 border-b border-white/[0.08] bg-[#080B14]/80 backdrop-blur-xl sticky top-0 z-30 flex items-center justify-between gap-4 shrink-0">
+        <header className="h-16 px-6 border-b border-[#8257FF]/15 bg-[#080817]/80 backdrop-blur-xl sticky top-0 z-30 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="Open navigation menu"
-              className="lg:hidden p-2 -ml-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.06]"
+              className="lg:hidden p-2 -ml-2 rounded-lg text-[#B6A8D9] hover:text-white hover:bg-white/[0.06]"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-xs md:text-sm min-w-0">
-              <span className="text-slate-400 whitespace-nowrap">ProjectForge</span>
-              <span className="text-[#8B5CF6]/50" aria-hidden="true">/</span>
+              <span className="text-[#B6A8D9] whitespace-nowrap">ProjectForge</span>
+              <span className="text-[#8257FF]/60" aria-hidden="true">/</span>
               <span className="font-semibold text-white truncate">{breadcrumb}</span>
             </div>
           </div>
@@ -655,17 +655,17 @@ export function DashboardLayout({
               type="button"
               onClick={() => setHelpModalOpen(true)}
               title="Help & Shortcuts"
-              className="p-2 rounded-xl border border-white/[0.08] bg-[#101525]/80 text-slate-300 hover:text-white hover:border-[#38BDF8]/40 transition-colors hidden sm:inline-flex"
+              className="p-2 rounded-xl border border-[#8257FF]/20 bg-[#211638]/75 text-[#B6A8D9] hover:text-white hover:border-[#42B9FF]/45 transition-colors hidden sm:inline-flex"
             >
               <HelpCircle className="w-4 h-4" />
             </button>
             <button
               type="button"
               onClick={onOpenCreateProject}
-              className="btn-purple-gradient inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B5CF6]"
+              className="btn-purple-gradient inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8257FF]"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Create Project</span>
+              <span>Create New Project</span>
             </button>
           </div>
         </header>
@@ -694,33 +694,33 @@ export function DashboardLayout({
         maxWidthClass="max-w-xl"
       >
         <div className="space-y-5">
-          <div className="rounded-xl bg-[#080B14] border border-white/[0.08] p-4 space-y-3">
+          <div className="rounded-xl bg-[#080817] border border-[#8257FF]/20 p-4 space-y-3">
             <div className="flex items-center gap-2 text-xs font-semibold text-white">
-              <Keyboard className="w-4 h-4 text-[#38BDF8]" />
+              <Keyboard className="w-4 h-4 text-[#42B9FF]" />
               <span>IDE Keyboard Shortcuts</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-              <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#101525] border border-white/[0.06]">
-                <span className="text-slate-300">Save current file</span>
-                <kbd className="px-2 py-0.5 rounded bg-[#080B14] border border-white/10 font-mono text-[11px] text-[#38BDF8]">
+              <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#211638]/80 border border-[#8257FF]/15">
+                <span className="text-[#DCD4F5]">Save current file</span>
+                <kbd className="px-2 py-0.5 rounded bg-[#080817] border border-[#8257FF]/25 font-mono text-[11px] text-[#42B9FF]">
                   Cmd / Ctrl + S
                 </kbd>
               </div>
-              <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#101525] border border-white/[0.06]">
-                <span className="text-slate-300">Send AI Builder prompt</span>
-                <kbd className="px-2 py-0.5 rounded bg-[#080B14] border border-white/10 font-mono text-[11px] text-[#8B5CF6]">
+              <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#211638]/80 border border-[#8257FF]/15">
+                <span className="text-[#DCD4F5]">Send AI Builder prompt</span>
+                <kbd className="px-2 py-0.5 rounded bg-[#080817] border border-[#8257FF]/25 font-mono text-[11px] text-[#8257FF]">
                   Enter
                 </kbd>
               </div>
-              <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#101525] border border-white/[0.06]">
-                <span className="text-slate-300">Newline in prompt</span>
-                <kbd className="px-2 py-0.5 rounded bg-[#080B14] border border-white/10 font-mono text-[11px] text-slate-300">
+              <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#211638]/80 border border-[#8257FF]/15">
+                <span className="text-[#DCD4F5]">Newline in prompt</span>
+                <kbd className="px-2 py-0.5 rounded bg-[#080817] border border-[#8257FF]/25 font-mono text-[11px] text-[#B6A8D9]">
                   Shift + Enter
                 </kbd>
               </div>
-              <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#101525] border border-white/[0.06]">
-                <span className="text-slate-300">Close dialogs</span>
-                <kbd className="px-2 py-0.5 rounded bg-[#080B14] border border-white/10 font-mono text-[11px] text-slate-300">
+              <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#211638]/80 border border-[#8257FF]/15">
+                <span className="text-[#DCD4F5]">Close dialogs</span>
+                <kbd className="px-2 py-0.5 rounded bg-[#080817] border border-[#8257FF]/25 font-mono text-[11px] text-[#B6A8D9]">
                   Esc
                 </kbd>
               </div>
@@ -734,13 +734,13 @@ export function DashboardLayout({
                 setHelpModalOpen(false);
                 onNavigate({ name: 'templates' });
               }}
-              className="p-4 rounded-xl bg-[#080B14] border border-white/[0.08] hover:border-[#8B5CF6]/45 text-left transition-all group"
+              className="p-4 rounded-xl bg-[#080817] border border-[#8257FF]/20 hover:border-[#8257FF]/50 text-left transition-all group"
             >
-              <BookOpen className="w-4 h-4 text-[#8B5CF6] mb-2" />
-              <div className="text-xs font-semibold text-white group-hover:text-[#38BDF8] transition-colors">
+              <BookOpen className="w-4 h-4 text-[#8257FF] mb-2" />
+              <div className="text-xs font-semibold text-white group-hover:text-[#42B9FF] transition-colors">
                 Explore Starter Templates
               </div>
-              <p className="text-[11px] text-slate-400 mt-1">
+              <p className="text-[11px] text-[#B6A8D9] mt-1">
                 Launch pre-configured full-stack apps with schemas and live previews.
               </p>
             </button>
@@ -750,13 +750,13 @@ export function DashboardLayout({
                 setHelpModalOpen(false);
                 onNavigate({ name: 'integrations' });
               }}
-              className="p-4 rounded-xl bg-[#080B14] border border-white/[0.08] hover:border-[#38BDF8]/45 text-left transition-all group"
+              className="p-4 rounded-xl bg-[#080817] border border-[#8257FF]/20 hover:border-[#42B9FF]/50 text-left transition-all group"
             >
-              <Plug className="w-4 h-4 text-[#38BDF8] mb-2" />
-              <div className="text-xs font-semibold text-white group-hover:text-[#38BDF8] transition-colors">
+              <Plug className="w-4 h-4 text-[#42B9FF] mb-2" />
+              <div className="text-xs font-semibold text-white group-hover:text-[#42B9FF] transition-colors">
                 Configure API &amp; Cloud Providers
               </div>
-              <p className="text-[11px] text-slate-400 mt-1">
+              <p className="text-[11px] text-[#B6A8D9] mt-1">
                 Verify Gemini, OpenAI, Anthropic, GitHub OAuth, Supabase, and E2B keys.
               </p>
             </button>

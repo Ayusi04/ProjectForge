@@ -144,7 +144,7 @@ export function SettingsPage({
       </div>
 
       {/* Tabs Bar */}
-      <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#101525]/85 border border-white/[0.08] overflow-x-auto">
+      <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#17102B]/85 border border-white/[0.08] overflow-x-auto">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           return (
@@ -154,12 +154,12 @@ export function SettingsPage({
               onClick={() => setActiveTab(tab.id)}
               className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${
                 activeTab === tab.id
-                  ? 'bg-[#8B5CF6]/25 text-white border border-[#8B5CF6]/45'
-                  : 'text-slate-400 hover:text-white hover:bg-white/[0.04]'
+                  ? 'bg-[#8257FF]/25 text-white border border-[#8257FF]/45'
+                  : 'text-[#B6A8D9] hover:text-white hover:bg-white/[0.04]'
               }`}
             >
               <Icon
-                className={`w-3.5 h-3.5 ${activeTab === tab.id ? 'text-[#38BDF8]' : 'text-slate-400'}`}
+                className={`w-3.5 h-3.5 ${activeTab === tab.id ? 'text-[#42B9FF]' : 'text-[#B6A8D9]'}`}
               />
               <span>{tab.label}</span>
             </button>
@@ -183,13 +183,13 @@ export function SettingsPage({
             <FallbackImage
               src={user.avatarUrl}
               alt={user.name}
-              className="w-12 h-12 rounded-xl object-cover border border-[#8B5CF6]/40 shadow"
+              className="w-12 h-12 rounded-xl object-cover border border-[#8257FF]/40 shadow"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="pf-name" className="block text-xs font-medium text-slate-300 mb-1.5">
+              <label htmlFor="pf-name" className="block text-xs font-medium text-slate-200 mb-1.5">
                 Display Name
               </label>
               <input
@@ -197,12 +197,12 @@ export function SettingsPage({
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full px-3.5 py-2 text-xs rounded-xl bg-[#080B14] border border-white/[0.1] text-white focus:outline-none focus:border-[#8B5CF6]"
+                className="w-full px-3.5 py-2 text-xs rounded-xl bg-[#080817] border border-white/[0.1] text-white focus:outline-none focus:border-[#8257FF]"
               />
             </div>
 
             <div>
-              <label htmlFor="pf-role" className="block text-xs font-medium text-slate-300 mb-1.5">
+              <label htmlFor="pf-role" className="block text-xs font-medium text-slate-200 mb-1.5">
                 Engineering Role
               </label>
               <input
@@ -210,12 +210,12 @@ export function SettingsPage({
                 type="text"
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
-                className="w-full px-3.5 py-2 text-xs rounded-xl bg-[#080B14] border border-white/[0.1] text-white focus:outline-none focus:border-[#8B5CF6]"
+                className="w-full px-3.5 py-2 text-xs rounded-xl bg-[#080817] border border-white/[0.1] text-white focus:outline-none focus:border-[#8257FF]"
               />
             </div>
 
             <div>
-              <label htmlFor="pf-email" className="block text-xs font-medium text-slate-300 mb-1.5">
+              <label htmlFor="pf-email" className="block text-xs font-medium text-slate-200 mb-1.5">
                 Email Address
               </label>
               <input
@@ -223,15 +223,15 @@ export function SettingsPage({
                 type="email"
                 value={email}
                 disabled
-                className="w-full px-3.5 py-2 text-xs rounded-xl bg-[#080B14]/60 border border-white/[0.06] text-slate-400 cursor-not-allowed"
+                className="w-full px-3.5 py-2 text-xs rounded-xl bg-[#080817]/60 border border-white/[0.06] text-[#B6A8D9] cursor-not-allowed"
               />
-              <span className="text-[10px] text-slate-500 mt-1 block">
+              <span className="text-[10px] text-[#B6A8D9]/70 mt-1 block">
                 Managed via authenticated session.
               </span>
             </div>
 
             <div>
-              <label htmlFor="pf-org" className="block text-xs font-medium text-slate-300 mb-1.5">
+              <label htmlFor="pf-org" className="block text-xs font-medium text-slate-200 mb-1.5">
                 Organization / Team
               </label>
               <input
@@ -239,19 +239,19 @@ export function SettingsPage({
                 type="text"
                 value={organization}
                 onChange={(e) => setOrganization(e.target.value)}
-                className="w-full px-3.5 py-2 text-xs rounded-xl bg-[#080B14] border border-white/[0.1] text-white focus:outline-none focus:border-[#8B5CF6]"
+                className="w-full px-3.5 py-2 text-xs rounded-xl bg-[#080817] border border-white/[0.1] text-white focus:outline-none focus:border-[#8257FF]"
               />
             </div>
           </div>
 
           <div className="flex items-center justify-between pt-3 border-t border-white/[0.08]">
             {profileSaved ? (
-              <span className="inline-flex items-center gap-1.5 text-xs text-emerald-400">
+              <span className="inline-flex items-center gap-1.5 text-xs text-[#42B9FF]">
                 <CheckCircle2 className="w-4 h-4" />
                 <span>Profile changes successfully saved</span>
               </span>
             ) : (
-              <span className="text-xs text-slate-400">Plan: {user.plan} Active</span>
+              <span className="text-xs text-[#B6A8D9]">Plan: {user.plan} Active</span>
             )}
 
             <button
@@ -277,12 +277,12 @@ export function SettingsPage({
           </div>
 
           <div className="space-y-3">
-            <label className="block text-xs font-medium text-slate-300">Surface Profile</label>
+            <label className="block text-xs font-medium text-slate-200">Surface Profile</label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {[
-                { id: 'midnight', label: 'Midnight Canvas (#080B14)', desc: 'Deep midnight black with ambient glow' },
-                { id: 'obsidian', label: 'Deep Navy (#101525)', desc: 'Elevated glassmorphic navy surfaces' },
-                { id: 'nebula', label: 'Cosmic Slate (#0B0F1E)', desc: 'Balanced contrast for long coding' },
+                { id: 'midnight', label: 'Midnight Navy (#080817)', desc: 'Deep midnight navy with ambient glow' },
+                { id: 'obsidian', label: 'Dark Violet (#211638)', desc: 'Elevated glassmorphic violet surfaces' },
+                { id: 'nebula', label: 'Sidebar Purple (#17102B)', desc: 'Balanced contrast for long coding' },
               ].map((theme) => (
                 <button
                   key={theme.id}
@@ -290,24 +290,24 @@ export function SettingsPage({
                   onClick={() => setThemeMode(theme.id as 'midnight' | 'obsidian' | 'nebula')}
                   className={`p-3.5 rounded-xl border text-left transition-all ${
                     themeMode === theme.id
-                      ? 'bg-[#8B5CF6]/15 border-[#8B5CF6] text-white ring-2 ring-[#8B5CF6]/25'
-                      : 'bg-[#080B14] border-white/[0.08] text-slate-400 hover:text-white'
+                      ? 'bg-[#8257FF]/15 border-[#8257FF] text-white ring-2 ring-[#8257FF]/25'
+                      : 'bg-[#080817] border-white/[0.08] text-[#B6A8D9] hover:text-white'
                   }`}
                 >
                   <div className="text-xs font-bold text-white">{theme.label}</div>
-                  <div className="text-[11px] text-slate-400 mt-1">{theme.desc}</div>
+                  <div className="text-[11px] text-[#B6A8D9] mt-1">{theme.desc}</div>
                 </button>
               ))}
             </div>
           </div>
 
           <div className="space-y-3">
-            <label className="block text-xs font-medium text-slate-300">Primary Accent</label>
+            <label className="block text-xs font-medium text-slate-200">Primary Accent</label>
             <div className="flex flex-wrap items-center gap-3">
               {[
-                { id: 'purple', label: 'Electric Purple (#8B5CF6)', color: 'bg-[#8B5CF6]' },
-                { id: 'blue', label: 'Neon Blue (#38BDF8)', color: 'bg-[#38BDF8]' },
-                { id: 'violet', label: 'Soft Violet (#A78BFA)', color: 'bg-[#A78BFA]' },
+                { id: 'purple', label: 'Royal Purple (#8257FF)', color: 'bg-[#8257FF]' },
+                { id: 'blue', label: 'Electric Blue (#42B9FF)', color: 'bg-[#42B9FF]' },
+                { id: 'violet', label: 'Soft Lavender (#C4B5FD)', color: 'bg-[#C4B5FD]' },
               ].map((acc) => (
                 <button
                   key={acc.id}
@@ -315,8 +315,8 @@ export function SettingsPage({
                   onClick={() => setAccentColor(acc.id as 'purple' | 'blue' | 'violet')}
                   className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-all ${
                     accentColor === acc.id
-                      ? 'bg-[#8B5CF6]/15 border-[#8B5CF6] text-white ring-2 ring-[#8B5CF6]/25'
-                      : 'bg-[#080B14] border-white/[0.08] text-slate-400 hover:text-white'
+                      ? 'bg-[#8257FF]/15 border-[#8257FF] text-white ring-2 ring-[#8257FF]/25'
+                      : 'bg-[#080817] border-white/[0.08] text-[#B6A8D9] hover:text-white'
                   }`}
                 >
                   <span className={`w-3 h-3 rounded-full ${acc.color}`} />
@@ -328,14 +328,14 @@ export function SettingsPage({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="pf-font" className="block text-xs font-medium text-slate-300 mb-1.5">
+              <label htmlFor="pf-font" className="block text-xs font-medium text-slate-200 mb-1.5">
                 Code Editor Font
               </label>
               <select
                 id="pf-font"
                 value={editorFont}
                 onChange={(e) => setEditorFont(e.target.value)}
-                className="w-full px-3.5 py-2 text-xs rounded-xl bg-[#080B14] border border-white/[0.1] text-white focus:outline-none focus:border-[#8B5CF6] font-mono"
+                className="w-full px-3.5 py-2 text-xs rounded-xl bg-[#080817] border border-white/[0.1] text-white focus:outline-none focus:border-[#8257FF] font-mono"
               >
                 <option value="JetBrains Mono">JetBrains Mono (Default)</option>
                 <option value="Fira Code">Fira Code</option>
@@ -345,7 +345,7 @@ export function SettingsPage({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+              <label className="block text-xs font-medium text-slate-200 mb-1.5">
                 Workspace Density
               </label>
               <div className="grid grid-cols-2 gap-2">
@@ -356,8 +356,8 @@ export function SettingsPage({
                     onClick={() => setDensity(d)}
                     className={`py-2 px-3 text-xs font-semibold rounded-xl border capitalize transition-colors ${
                       density === d
-                        ? 'bg-[#8B5CF6]/20 border-[#8B5CF6]/55 text-white'
-                        : 'bg-[#080B14] border-white/[0.08] text-slate-400'
+                        ? 'bg-[#8257FF]/20 border-[#8257FF]/55 text-white'
+                        : 'bg-[#080817] border-white/[0.08] text-[#B6A8D9]'
                     }`}
                   >
                     {d}
@@ -369,12 +369,12 @@ export function SettingsPage({
 
           <div className="flex items-center justify-between pt-3 border-t border-white/[0.08]">
             {appearanceSaved ? (
-              <span className="inline-flex items-center gap-1.5 text-xs text-emerald-400">
+              <span className="inline-flex items-center gap-1.5 text-xs text-[#42B9FF]">
                 <CheckCircle2 className="w-4 h-4" />
                 <span>Appearance settings applied</span>
               </span>
             ) : (
-              <span className="text-xs text-slate-400">Cosmic Midnight theme active</span>
+              <span className="text-xs text-[#B6A8D9]">Royal Midnight theme active</span>
             )}
 
             <button
@@ -395,23 +395,23 @@ export function SettingsPage({
             <h2 className="font-display text-base font-bold text-white">
               AI Model Routing &amp; Reasoning Settings
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-[#B6A8D9] mt-0.5">
               Control the default AI model, creativity temperature, and project instruction rules.
             </p>
           </div>
 
           <div>
-            <label htmlFor="ai-model-sel" className="block text-xs font-medium text-slate-300 mb-1.5">
+            <label htmlFor="ai-model-sel" className="block text-xs font-medium text-slate-200 mb-1.5">
               Default AI Builder Model
             </label>
             <select
               id="ai-model-sel"
               value={selectedModel}
               onChange={(e) => onSelectModel(e.target.value as AIModelId)}
-              className="w-full px-3.5 py-2 text-xs rounded-xl bg-[#080B14] border border-white/[0.1] text-white focus:outline-none focus:border-[#8B5CF6]"
+              className="w-full px-3.5 py-2 text-xs rounded-xl bg-[#080817] border border-white/[0.1] text-white focus:outline-none focus:border-[#8257FF]"
             >
               {models.map((m) => (
-                <option key={m.id} value={m.id} className="bg-[#101525]">
+                <option key={m.id} value={m.id} className="bg-[#17102B]">
                   {m.name} ({m.providerLabel}) —{' '}
                   {m.configured
                     ? m.isDefault
@@ -427,8 +427,8 @@ export function SettingsPage({
 
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-300 font-medium">Generation Temperature</span>
-              <span className="font-mono text-[#38BDF8] font-bold tabular-nums">
+              <span className="text-slate-200 font-medium">Generation Temperature</span>
+              <span className="font-mono text-[#42B9FF] font-bold tabular-nums">
                 {temperature.toFixed(2)} ({temperature < 0.5 ? 'Precise Code' : 'Creative Exploratory'})
               </span>
             </div>
@@ -439,9 +439,9 @@ export function SettingsPage({
               step="0.05"
               value={temperature}
               onChange={(e) => setTemperature(parseFloat(e.target.value))}
-              className="w-full accent-[#8B5CF6]"
+              className="w-full accent-[#8257FF]"
             />
-            <div className="flex justify-between text-[11px] text-slate-400">
+            <div className="flex justify-between text-[11px] text-[#B6A8D9]">
               <span>0.0 Strict Deterministic</span>
               <span>0.4 Recommended for Code</span>
               <span>1.0 Experimental</span>
@@ -449,7 +449,7 @@ export function SettingsPage({
           </div>
 
           <div>
-            <label htmlFor="custom-sys" className="block text-xs font-medium text-slate-300 mb-1.5">
+            <label htmlFor="custom-sys" className="block text-xs font-medium text-slate-200 mb-1.5">
               Custom Project System Prompt
             </label>
             <textarea
@@ -457,18 +457,18 @@ export function SettingsPage({
               rows={3}
               value={customSystemPrompt}
               onChange={(e) => setCustomSystemPrompt(e.target.value)}
-              className="w-full px-3.5 py-2 text-xs rounded-xl bg-[#080B14] border border-white/[0.1] text-white focus:outline-none focus:border-[#8B5CF6] leading-relaxed"
+              className="w-full px-3.5 py-2 text-xs rounded-xl bg-[#080817] border border-white/[0.1] text-white focus:outline-none focus:border-[#8257FF] leading-relaxed"
             />
           </div>
 
           <div className="flex items-center justify-between pt-3 border-t border-white/[0.08]">
             {aiSaved ? (
-              <span className="inline-flex items-center gap-1.5 text-xs text-emerald-400">
+              <span className="inline-flex items-center gap-1.5 text-xs text-[#42B9FF]">
                 <CheckCircle2 className="w-4 h-4" />
                 <span>AI model preferences updated</span>
               </span>
             ) : (
-              <span className="text-xs text-slate-400">Active engine: Gemini 4 Hydrogen</span>
+              <span className="text-xs text-[#B6A8D9]">Active engine: Gemini 4 Hydrogen</span>
             )}
 
             <button
@@ -488,36 +488,36 @@ export function SettingsPage({
           <div className="flex items-start justify-between gap-4">
             <div>
               <h2 className="font-display text-base font-bold text-white">GitHub Integration</h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-[#B6A8D9] mt-0.5">
                 Connect your GitHub account to sync repositories, push AI commits, and manage branches.
               </p>
             </div>
             <span
               className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
                 githubStatus?.connected
-                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                  : 'bg-[#080B14] text-slate-400 border-white/[0.1]'
+                  ? 'bg-[#42B9FF]/15 text-[#42B9FF] border-[#42B9FF]/30'
+                  : 'bg-[#080817] text-[#B6A8D9] border-white/[0.1]'
               }`}
             >
               {githubStatus?.connected ? 'Connected' : 'Not Connected'}
             </span>
           </div>
 
-          <div className="p-4 rounded-xl bg-[#080B14] border border-white/[0.08] space-y-3">
+          <div className="p-4 rounded-xl bg-[#080817] border border-white/[0.08] space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-300">OAuth App Client ID</span>
-              <span className="font-mono text-xs text-slate-400">
+              <span className="text-xs font-medium text-slate-200">OAuth App Client ID</span>
+              <span className="font-mono text-xs text-[#B6A8D9]">
                 {githubStatus?.clientIdConfigured ? 'Set on server' : 'GITHUB_CLIENT_ID missing'}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-300">OAuth Client Secret</span>
-              <span className="font-mono text-xs text-slate-400">
+              <span className="text-xs font-medium text-slate-200">OAuth Client Secret</span>
+              <span className="font-mono text-xs text-[#B6A8D9]">
                 {githubStatus?.clientSecretConfigured ? 'Set on server' : 'GITHUB_CLIENT_SECRET missing'}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-300">Default Commit Branch</span>
+              <span className="text-xs font-medium text-slate-200">Default Commit Branch</span>
               <span className="font-mono text-xs text-white">main</span>
             </div>
           </div>
@@ -526,7 +526,7 @@ export function SettingsPage({
             <button
               type="button"
               onClick={onOpenIntegrations}
-              className="text-xs text-[#38BDF8] hover:text-violet-300 font-semibold inline-flex items-center gap-1"
+              className="text-xs text-[#42B9FF] hover:text-[#C4B5FD] font-semibold inline-flex items-center gap-1"
             >
               <span>Manage in Integrations Dashboard</span>
               <ExternalLink className="w-3 h-3" />
@@ -541,9 +541,9 @@ export function SettingsPage({
                     : 'Opening GitHub OAuth flow... (Configure GITHUB_CLIENT_ID in Settings > Secrets)'
                 )
               }
-              className="px-4 py-2 text-xs font-semibold text-white rounded-xl bg-[#080B14] hover:bg-[#8B5CF6]/15 border border-white/[0.1] hover:border-[#8B5CF6]/45 transition-colors inline-flex items-center gap-2"
+              className="px-4 py-2 text-xs font-semibold text-white rounded-xl bg-[#080817] hover:bg-[#8257FF]/15 border border-white/[0.1] hover:border-[#8257FF]/45 transition-colors inline-flex items-center gap-2"
             >
-              <FolderGit2 className="w-3.5 h-3.5 text-[#8B5CF6]" />
+              <FolderGit2 className="w-3.5 h-3.5 text-[#8257FF]" />
               <span>{githubStatus?.connected ? 'Reconnect Account' : 'Connect GitHub'}</span>
             </button>
           </div>
@@ -558,15 +558,15 @@ export function SettingsPage({
               <h2 className="font-display text-base font-bold text-white">
                 Supabase &amp; Postgres Database Integration
               </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-[#B6A8D9] mt-0.5">
                 Connect dedicated PostgreSQL storage, visual schema editor, and authentication admin.
               </p>
             </div>
             <span
               className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
                 supabaseStatus?.connected
-                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                  : 'bg-[#080B14] text-slate-400 border-white/[0.1]'
+                  ? 'bg-[#42B9FF]/15 text-[#42B9FF] border-[#42B9FF]/30'
+                  : 'bg-[#080817] text-[#B6A8D9] border-white/[0.1]'
               }`}
             >
               {supabaseStatus?.connected ? 'Connected' : 'Not Connected'}
@@ -574,14 +574,14 @@ export function SettingsPage({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-            <div className="p-4 rounded-xl bg-[#080B14] border border-white/[0.08] space-y-1.5">
-              <div className="text-slate-400 font-mono text-[11px]">SUPABASE_URL</div>
+            <div className="p-4 rounded-xl bg-[#080817] border border-white/[0.08] space-y-1.5">
+              <div className="text-[#B6A8D9] font-mono text-[11px]">SUPABASE_URL</div>
               <div className="text-white font-medium truncate">
                 {supabaseStatus?.urlConfigured ? 'https://****.supabase.co' : 'Not set (Demo mode)'}
               </div>
             </div>
-            <div className="p-4 rounded-xl bg-[#080B14] border border-white/[0.08] space-y-1.5">
-              <div className="text-slate-400 font-mono text-[11px]">SUPABASE_DB_URL</div>
+            <div className="p-4 rounded-xl bg-[#080817] border border-white/[0.08] space-y-1.5">
+              <div className="text-[#B6A8D9] font-mono text-[11px]">SUPABASE_DB_URL</div>
               <div className="text-white font-medium truncate">
                 {supabaseStatus?.dbUrlConfigured
                   ? 'postgresql://postgres:****@db.****'
@@ -590,9 +590,9 @@ export function SettingsPage({
             </div>
           </div>
 
-          <div className="p-4 rounded-xl bg-[#080B14] border border-white/[0.08] text-xs space-y-2">
+          <div className="p-4 rounded-xl bg-[#080817] border border-white/[0.08] text-xs space-y-2">
             <div className="font-semibold text-white">Security &amp; RLS Governance</div>
-            <p className="text-slate-400 text-[11px] leading-relaxed">
+            <p className="text-[#B6A8D9] text-[11px] leading-relaxed">
               Row Level Security is enabled by default across all generated schemas. Service role keys
               remain strictly isolated on the server.
             </p>
@@ -602,7 +602,7 @@ export function SettingsPage({
             <button
               type="button"
               onClick={onOpenIntegrations}
-              className="text-xs text-[#38BDF8] hover:text-violet-300 font-semibold inline-flex items-center gap-1"
+              className="text-xs text-[#42B9FF] hover:text-[#C4B5FD] font-semibold inline-flex items-center gap-1"
             >
               <span>Open Server Integrations Hub</span>
               <ExternalLink className="w-3 h-3" />
@@ -612,7 +612,7 @@ export function SettingsPage({
               type="button"
               disabled={testingDb}
               onClick={handleTestDatabase}
-              className="px-4 py-2 text-xs font-semibold text-white rounded-xl bg-[#080B14] hover:bg-[#38BDF8]/15 border border-white/[0.1] hover:border-[#38BDF8]/45 transition-colors inline-flex items-center gap-2"
+              className="px-4 py-2 text-xs font-semibold text-white rounded-xl bg-[#080817] hover:bg-[#42B9FF]/15 border border-white/[0.1] hover:border-[#42B9FF]/45 transition-colors inline-flex items-center gap-2"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${testingDb ? 'animate-spin' : ''}`} />
               <span>{testingDb ? 'Testing Connection...' : 'Test Database Connection'}</span>
@@ -628,7 +628,7 @@ export function SettingsPage({
             <h2 className="font-display text-base font-bold text-white">
               Cloud Deployment Providers
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-[#B6A8D9] mt-0.5">
               Publish applications to global edge hosting networks with custom domain routing.
             </p>
           </div>
@@ -658,16 +658,16 @@ export function SettingsPage({
             ].map((provider) => (
               <div
                 key={provider.name}
-                className="p-4 rounded-xl bg-[#080B14] border border-white/[0.08] space-y-3 flex flex-col justify-between"
+                className="p-4 rounded-xl bg-[#080817] border border-white/[0.08] space-y-3 flex flex-col justify-between"
               >
                 <div>
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-white">{provider.name}</span>
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-[#101525] border border-white/[0.08] text-slate-400">
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-[#211638] border border-white/[0.08] text-[#B6A8D9]">
                       {provider.status}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
+                  <p className="text-[11px] text-[#B6A8D9] mt-1.5 leading-relaxed">
                     {provider.desc}
                   </p>
                 </div>
@@ -677,7 +677,7 @@ export function SettingsPage({
                   onClick={() =>
                     triggerDemoNotice(`Connect ${provider.name} dialog opened`)
                   }
-                  className="w-full py-1.5 text-xs font-semibold rounded-xl bg-[#101525] hover:bg-[#8B5CF6]/20 border border-white/[0.1] hover:border-[#8B5CF6]/45 text-white transition-colors"
+                  className="w-full py-1.5 text-xs font-semibold rounded-xl bg-[#211638] hover:bg-[#8257FF]/20 border border-white/[0.1] hover:border-[#8257FF]/45 text-white transition-colors"
                 >
                   Connect Provider
                 </button>
@@ -688,7 +688,7 @@ export function SettingsPage({
       )}
 
       {demoNotice && (
-        <div className="fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl bg-[#101525]/95 border border-[#8B5CF6]/50 text-xs text-violet-200 shadow-2xl">
+        <div className="fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl bg-[#211638]/95 border border-[#8257FF]/50 text-xs text-violet-200 shadow-2xl">
           {demoNotice}
         </div>
       )}
@@ -697,16 +697,16 @@ export function SettingsPage({
       <div className="card-glass-purple p-6 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="font-display text-sm font-bold text-white">Reset Sample Data</h2>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-[#B6A8D9] mt-0.5">
             Restore initial sample projects, files, schemas, and deployment records in browser storage.
           </p>
         </div>
         <button
           type="button"
           onClick={onResetWorkspace}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white rounded-xl border border-white/[0.1] bg-[#080B14] hover:border-[#8B5CF6]/45 hover:bg-[#8B5CF6]/15 transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white rounded-xl border border-white/[0.1] bg-[#080817] hover:border-[#8257FF]/45 hover:bg-[#8257FF]/15 transition-colors whitespace-nowrap shrink-0"
         >
-          <RotateCcw className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
+          <RotateCcw className="w-3.5 h-3.5 text-[#42B9FF]" aria-hidden="true" />
           <span>Reset Demo Data</span>
         </button>
       </div>

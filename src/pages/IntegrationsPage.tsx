@@ -191,7 +191,7 @@ export function IntegrationsPage({
           <h1 className="font-display text-2xl font-semibold tracking-tight text-white">
             Integrations Configuration
           </h1>
-          <p className="text-sm text-slate-400 mt-1">
+          <p className="text-sm text-[#B6A8D9] mt-1">
             Connect optional Supabase and GitHub infrastructure anytime. Application generation,
             editing, and preview always run independently without them.
           </p>
@@ -201,21 +201,21 @@ export function IntegrationsPage({
           type="button"
           onClick={() => void loadOverview()}
           disabled={loading}
-          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-200 rounded-xl bg-[#101525] border border-white/10 hover:border-[#8B5CF6]/45 transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-200 rounded-xl bg-[#211638] border border-white/10 hover:border-[#8257FF]/45 transition-colors whitespace-nowrap shrink-0"
         >
-          <RefreshCw className={`w-3.5 h-3.5 text-[#38BDF8] ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+          <RefreshCw className={`w-3.5 h-3.5 text-[#42B9FF] ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
           <span>Refresh Server Status</span>
         </button>
       </div>
 
       {/* Security & Non-Blocking Guarantee Notice */}
       <div className="p-4 rounded-2xl card-glass-purple flex items-start gap-3">
-        <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
+        <ShieldCheck className="w-4 h-4 text-[#42B9FF] shrink-0 mt-0.5" aria-hidden="true" />
         <div className="text-xs text-slate-300 space-y-1 leading-relaxed">
           <div className="font-medium text-white">
             Optional During Development · Server-Side Secret Isolation
           </div>
-          <p className="text-slate-400">
+          <p className="text-[#B6A8D9]">
             Missing Supabase or GitHub credentials never block startup or AI code generation. All
             privileged credentials (<span className="font-mono text-slate-200">SUPABASE_SERVICE_ROLE_KEY</span>,{' '}
             <span className="font-mono text-slate-200">SUPABASE_DB_URL</span>, and{' '}
@@ -228,8 +228,8 @@ export function IntegrationsPage({
       </div>
 
       {loadError && (
-        <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" aria-hidden="true" />
+        <div className="p-3.5 rounded-xl bg-[#211638] border border-[#C4B5FD]/40 text-xs text-[#DDD6FE] flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-[#C4B5FD] shrink-0" aria-hidden="true" />
           <span>{loadError}</span>
         </div>
       )}
@@ -243,14 +243,14 @@ export function IntegrationsPage({
         >
           <div className="p-5 border-b border-white/10 flex items-start justify-between gap-3">
             <div className="flex items-start gap-3">
-              <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center shrink-0">
-                <Database className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+              <div className="w-9 h-9 rounded-xl bg-[#42B9FF]/15 border border-[#42B9FF]/35 flex items-center justify-center shrink-0">
+                <Database className="w-4 h-4 text-[#42B9FF]" aria-hidden="true" />
               </div>
               <div>
                 <h2 className="font-display text-base font-semibold text-white">
                   Supabase Database &amp; Auth
                 </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
+                <p className="text-xs text-[#B6A8D9] mt-0.5">
                   Optional live PostgreSQL, Visual Table Editor, SQL Editor, Auth Admin, and Storage
                 </p>
               </div>
@@ -258,10 +258,10 @@ export function IntegrationsPage({
             <span
               className={`px-2.5 py-1 rounded-lg text-[11px] font-medium shrink-0 border ${
                 supabase?.connected
-                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                  ? 'bg-[#42B9FF]/15 text-[#42B9FF] border-[#42B9FF]/30'
                   : supabaseAnyConfigured
-                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                    : 'bg-[#080B14] text-slate-300 border-white/10'
+                    ? 'bg-[#8257FF]/15 text-[#C4B5FD] border-[#8257FF]/35'
+                    : 'bg-[#080817] text-[#B6A8D9] border-white/10'
               }`}
             >
               {supabaseStatusLabel}
@@ -271,21 +271,21 @@ export function IntegrationsPage({
           <div className="p-5 space-y-4 flex-1">
             {/* Live metrics when connected */}
             {supabase?.connected && (
-              <div className="p-3 rounded-xl bg-[#080B14]/85 border border-emerald-500/30 grid grid-cols-3 gap-2 text-xs">
+              <div className="p-3 rounded-xl bg-[#080817]/85 border border-[#42B9FF]/30 grid grid-cols-3 gap-2 text-xs">
                 <div>
-                  <div className="text-[11px] text-slate-500">Project Ref</div>
+                  <div className="text-[11px] text-[#B6A8D9]">Project Ref</div>
                   <div className="font-mono text-slate-100 truncate">
                     {supabase.projectRef || 'Configured'}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] text-slate-500">SQL Engine</div>
+                  <div className="text-[11px] text-[#B6A8D9]">SQL Engine</div>
                   <div className="font-mono text-slate-100">
                     {supabase.sqlConnected ? 'Connected' : 'REST only'}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] text-slate-500">DB Size</div>
+                  <div className="text-[11px] text-[#B6A8D9]">DB Size</div>
                   <div className="font-mono text-slate-100 truncate">
                     {supabase.databaseSizeLabel}
                   </div>
@@ -294,7 +294,7 @@ export function IntegrationsPage({
             )}
 
             {/* Server Env Checklist */}
-            <div className="rounded-xl bg-[#080B14]/85 border border-white/10 divide-y divide-white/[0.06]">
+            <div className="rounded-xl bg-[#080817]/85 border border-white/10 divide-y divide-white/[0.06]">
               {supabaseSecretChecks.map((item) => (
                 <div
                   key={item.name}
@@ -304,21 +304,21 @@ export function IntegrationsPage({
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-slate-200">{item.name}</span>
                       {item.serverOnly && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#101525] border border-white/10 text-slate-400">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#211638] border border-white/10 text-[#B6A8D9]">
                           Server-only
                         </span>
                       )}
                     </div>
-                    <p className="text-[11px] text-slate-500 mt-0.5">{item.hint}</p>
+                    <p className="text-[11px] text-[#B6A8D9]/80 mt-0.5">{item.hint}</p>
                   </div>
                   {item.configured ? (
-                    <span className="inline-flex items-center gap-1 text-emerald-400 shrink-0 text-[11px]">
+                    <span className="inline-flex items-center gap-1 text-[#42B9FF] shrink-0 text-[11px]">
                       <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Set</span>
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 text-slate-400 shrink-0 text-[11px]">
-                      <XCircle className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1 text-[#B6A8D9] shrink-0 text-[11px]">
+                      <XCircle className="w-3.5 h-3.5 text-[#B6A8D9]/70" aria-hidden="true" />
                       <span>Missing</span>
                     </span>
                   )}
@@ -327,8 +327,8 @@ export function IntegrationsPage({
             </div>
 
             {/* Setup Instructions */}
-            <div className="p-3.5 rounded-xl bg-[#38BDF8]/10 border border-[#38BDF8]/25 text-[11px] text-sky-100/90 space-y-1.5 leading-relaxed">
-              <div className="font-medium text-[#38BDF8]">Administrator Setup Instructions</div>
+            <div className="p-3.5 rounded-xl bg-[#42B9FF]/10 border border-[#42B9FF]/25 text-[11px] text-sky-100/90 space-y-1.5 leading-relaxed">
+              <div className="font-medium text-[#42B9FF]">Administrator Setup Instructions</div>
               <ol className="list-decimal list-inside space-y-1 text-sky-100/85">
                 <li>
                   Open your project in the{' '}
@@ -365,8 +365,8 @@ export function IntegrationsPage({
               <div
                 className={`p-3 rounded-xl border text-xs ${
                   supabase?.connected
-                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
-                    : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                    ? 'bg-[#42B9FF]/10 border-[#42B9FF]/30 text-sky-100'
+                    : 'bg-[#8257FF]/15 border-[#8257FF]/35 text-[#DDD6FE]'
                 }`}
               >
                 {supabase?.error || supabaseNotice}
@@ -374,7 +374,7 @@ export function IntegrationsPage({
             )}
           </div>
 
-          <div className="px-5 py-3.5 border-t border-white/10 bg-[#080B14]/70 flex flex-wrap items-center justify-between gap-2">
+          <div className="px-5 py-3.5 border-t border-white/10 bg-[#080817]/70 flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => void handleVerifySupabase()}
@@ -392,7 +392,7 @@ export function IntegrationsPage({
             <button
               type="button"
               onClick={() => onNavigate({ name: 'database' })}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-300 hover:text-white rounded-xl border border-white/10 hover:bg-white/5 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-200 hover:text-white rounded-xl border border-white/10 hover:bg-white/5 transition-colors"
             >
               <span>Database Studio</span>
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -407,14 +407,14 @@ export function IntegrationsPage({
         >
           <div className="p-5 border-b border-white/10 flex items-start justify-between gap-3">
             <div className="flex items-start gap-3">
-              <div className="w-9 h-9 rounded-xl bg-[#8B5CF6]/15 border border-[#8B5CF6]/35 flex items-center justify-center shrink-0">
-                <FolderGit2 className="w-4 h-4 text-[#8B5CF6]" aria-hidden="true" />
+              <div className="w-9 h-9 rounded-xl bg-[#8257FF]/15 border border-[#8257FF]/35 flex items-center justify-center shrink-0">
+                <FolderGit2 className="w-4 h-4 text-[#8257FF]" aria-hidden="true" />
               </div>
               <div>
                 <h2 className="font-display text-base font-semibold text-white">
                   GitHub OAuth &amp; Repository Sync
                 </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
+                <p className="text-xs text-[#B6A8D9] mt-0.5">
                   Optional OAuth sign-in, repository import, branch operations, pull/push, and AI commits
                 </p>
               </div>
@@ -422,10 +422,10 @@ export function IntegrationsPage({
             <span
               className={`px-2.5 py-1 rounded-lg text-[11px] font-medium shrink-0 border ${
                 github?.connected
-                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                  ? 'bg-[#42B9FF]/15 text-[#42B9FF] border-[#42B9FF]/30'
                   : github?.configured
-                    ? 'bg-[#38BDF8]/15 text-[#38BDF8] border-[#38BDF8]/30'
-                    : 'bg-[#080B14] text-slate-300 border-white/10'
+                    ? 'bg-[#8257FF]/15 text-[#C4B5FD] border-[#8257FF]/35'
+                    : 'bg-[#080817] text-[#B6A8D9] border-white/10'
               }`}
             >
               {githubStatusLabel}
@@ -435,7 +435,7 @@ export function IntegrationsPage({
           <div className="p-5 space-y-4 flex-1">
             {/* Authenticated GitHub Account Card */}
             {github?.connected && github.user && (
-              <div className="p-3 rounded-xl bg-[#080B14]/85 border border-emerald-500/30 flex items-center justify-between gap-3">
+              <div className="p-3 rounded-xl bg-[#080817]/85 border border-[#42B9FF]/30 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   {github.user.avatarUrl && (
                     <img
@@ -447,9 +447,9 @@ export function IntegrationsPage({
                   <div className="min-w-0 text-xs">
                     <div className="font-medium text-white truncate">
                       {github.user.name || github.user.login}{' '}
-                      <span className="font-mono text-slate-400">@{github.user.login}</span>
+                      <span className="font-mono text-[#B6A8D9]">@{github.user.login}</span>
                     </div>
-                    <div className="text-[11px] text-emerald-400">
+                    <div className="text-[11px] text-[#42B9FF]">
                       Authorized via server-side HttpOnly OAuth session
                     </div>
                   </div>
@@ -458,7 +458,7 @@ export function IntegrationsPage({
                   type="button"
                   disabled={disconnectingGitHub}
                   onClick={() => void handleDisconnectGitHub()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] text-slate-300 hover:text-white rounded-lg border border-white/10 hover:bg-white/5 shrink-0"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] text-slate-200 hover:text-white rounded-lg border border-white/10 hover:bg-white/5 shrink-0"
                 >
                   <LogOut className="w-3 h-3" aria-hidden="true" />
                   <span>{disconnectingGitHub ? 'Disconnecting...' : 'Disconnect'}</span>
@@ -467,7 +467,7 @@ export function IntegrationsPage({
             )}
 
             {/* Server Env Checklist */}
-            <div className="rounded-xl bg-[#080B14]/85 border border-white/10 divide-y divide-white/[0.06]">
+            <div className="rounded-xl bg-[#080817]/85 border border-white/10 divide-y divide-white/[0.06]">
               {githubSecretChecks.map((item) => (
                 <div
                   key={item.name}
@@ -477,21 +477,21 @@ export function IntegrationsPage({
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-slate-200">{item.name}</span>
                       {item.serverOnly && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#101525] border border-white/10 text-slate-400">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#211638] border border-white/10 text-[#B6A8D9]">
                           Server-only
                         </span>
                       )}
                     </div>
-                    <p className="text-[11px] text-slate-500 mt-0.5">{item.hint}</p>
+                    <p className="text-[11px] text-[#B6A8D9]/80 mt-0.5">{item.hint}</p>
                   </div>
                   {item.configured ? (
-                    <span className="inline-flex items-center gap-1 text-emerald-400 shrink-0 text-[11px]">
+                    <span className="inline-flex items-center gap-1 text-[#42B9FF] shrink-0 text-[11px]">
                       <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Set</span>
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 text-slate-400 shrink-0 text-[11px]">
-                      <XCircle className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1 text-[#B6A8D9] shrink-0 text-[11px]">
+                      <XCircle className="w-3.5 h-3.5 text-[#B6A8D9]/70" aria-hidden="true" />
                       <span>Missing</span>
                     </span>
                   )}
@@ -500,8 +500,8 @@ export function IntegrationsPage({
             </div>
 
             {/* Setup Instructions + Callback URL */}
-            <div className="p-3.5 rounded-xl bg-[#38BDF8]/10 border border-[#38BDF8]/25 text-[11px] text-sky-100/90 space-y-2 leading-relaxed">
-              <div className="font-medium text-[#38BDF8]">Administrator Setup Instructions</div>
+            <div className="p-3.5 rounded-xl bg-[#42B9FF]/10 border border-[#42B9FF]/25 text-[11px] text-sky-100/90 space-y-2 leading-relaxed">
+              <div className="font-medium text-[#42B9FF]">Administrator Setup Instructions</div>
               <ol className="list-decimal list-inside space-y-1 text-sky-100/85">
                 <li>
                   Create an OAuth App in{' '}
@@ -519,17 +519,17 @@ export function IntegrationsPage({
                 <li>
                   Set the <span className="font-medium">Authorization callback URL</span> to:
                   <div className="mt-1 flex items-center gap-1.5">
-                    <code className="flex-1 px-2 py-1 rounded-lg bg-[#080B14] border border-[#38BDF8]/30 font-mono text-[10px] text-sky-200 truncate select-all">
+                    <code className="flex-1 px-2 py-1 rounded-lg bg-[#080817] border border-[#42B9FF]/30 font-mono text-[10px] text-sky-200 truncate select-all">
                       {callbackUrl}
                     </code>
                     <button
                       type="button"
                       onClick={() => handleCopyCallback(callbackUrl)}
                       aria-label="Copy callback URL"
-                      className="p-1.5 rounded-lg bg-[#080B14] border border-[#38BDF8]/30 text-sky-200 hover:text-white shrink-0"
+                      className="p-1.5 rounded-lg bg-[#080817] border border-[#42B9FF]/30 text-sky-200 hover:text-white shrink-0"
                     >
                       {copiedCallback ? (
-                        <Check className="w-3 h-3 text-emerald-400" />
+                        <Check className="w-3 h-3 text-[#42B9FF]" />
                       ) : (
                         <Copy className="w-3 h-3" />
                       )}
@@ -546,7 +546,7 @@ export function IntegrationsPage({
             </div>
           </div>
 
-          <div className="px-5 py-3.5 border-t border-white/10 bg-[#080B14]/70 flex flex-wrap items-center justify-between gap-2">
+          <div className="px-5 py-3.5 border-t border-white/10 bg-[#080817]/70 flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setGithubConnectOpen(true)}
@@ -561,7 +561,7 @@ export function IntegrationsPage({
             <button
               type="button"
               onClick={() => onNavigate({ name: 'github' })}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-300 hover:text-white rounded-xl border border-white/10 hover:bg-white/5 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-200 hover:text-white rounded-xl border border-white/10 hover:bg-white/5 transition-colors"
             >
               <span>GitHub Dashboard</span>
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -581,7 +581,7 @@ export function IntegrationsPage({
               <h2 className="font-display text-sm font-semibold text-white">
                 AI Model &amp; Cloud Sandbox Providers
               </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-[#B6A8D9] mt-0.5">
                 Gemini powers app generation by default; OpenAI, Anthropic, E2B, and Daytona are
                 optional add-ons.
               </p>
@@ -589,7 +589,7 @@ export function IntegrationsPage({
             <button
               type="button"
               onClick={() => onNavigate({ name: 'settings' })}
-              className="text-xs text-[#38BDF8] hover:text-sky-300 font-medium"
+              className="text-xs text-[#42B9FF] hover:text-sky-300 font-medium"
             >
               Workspace Settings
             </button>
@@ -626,20 +626,20 @@ export function IntegrationsPage({
             ].map((item) => (
               <div
                 key={item.label}
-                className="p-3.5 rounded-xl bg-[#080B14]/85 border border-white/10 space-y-1.5"
+                className="p-3.5 rounded-xl bg-[#080817]/85 border border-white/10 space-y-1.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-medium text-slate-200 truncate">{item.label}</span>
                   <span
                     className={`text-[10px] font-medium ${
-                      item.configured ? 'text-emerald-400' : 'text-slate-400'
+                      item.configured ? 'text-[#42B9FF]' : 'text-[#B6A8D9]'
                     }`}
                   >
                     {item.configured ? 'Connected' : 'Not Configured'}
                   </span>
                 </div>
-                <div className="text-[11px] text-slate-500">{item.role}</div>
-                <div className="font-mono text-[10px] text-slate-500 truncate">{item.env}</div>
+                <div className="text-[11px] text-[#B6A8D9]/80">{item.role}</div>
+                <div className="font-mono text-[10px] text-[#B6A8D9]/70 truncate">{item.env}</div>
               </div>
             ))}
           </div>
@@ -657,7 +657,7 @@ export function IntegrationsPage({
               <h2 className="font-display text-sm font-semibold text-white">
                 Billing &amp; Payment Gateways (Stripe &amp; Razorpay)
               </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-[#B6A8D9] mt-0.5">
                 Optional during development. Add Stripe or Razorpay server secrets to process
                 verified subscription upgrades, webhooks, and refunds.
               </p>
@@ -665,7 +665,7 @@ export function IntegrationsPage({
             <button
               type="button"
               onClick={() => onNavigate({ name: 'pricing' })}
-              className="text-xs text-[#38BDF8] hover:text-sky-300 font-medium"
+              className="text-xs text-[#42B9FF] hover:text-sky-300 font-medium"
             >
               Pricing &amp; Plans
             </button>
@@ -675,21 +675,21 @@ export function IntegrationsPage({
             {overview.paymentProviders.map((prov) => (
               <div
                 key={prov.id}
-                className="p-4 rounded-xl bg-[#080B14]/85 border border-white/10 space-y-2.5"
+                className="p-4 rounded-xl bg-[#080817]/85 border border-white/10 space-y-2.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-medium text-white">{prov.name}</span>
                   <span
                     className={`px-2 py-0.5 rounded-lg text-[10px] font-medium border ${
                       prov.configured
-                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                        : 'bg-[#101525] text-slate-400 border-white/10'
+                        ? 'bg-[#42B9FF]/15 text-[#42B9FF] border-[#42B9FF]/30'
+                        : 'bg-[#211638] text-[#B6A8D9] border-white/10'
                     }`}
                   >
                     {prov.configured ? 'Configured' : 'Not Configured'}
                   </span>
                 </div>
-                <div className="text-[11px] text-slate-400">
+                <div className="text-[11px] text-[#B6A8D9]">
                   Webhook signature secret:{' '}
                   <span className="font-mono text-slate-200">
                     {prov.webhookConfigured ? 'Set' : 'Missing'}
@@ -700,14 +700,14 @@ export function IntegrationsPage({
                     {prov.missingEnvVars.map((envVar) => (
                       <code
                         key={envVar}
-                        className="px-1.5 py-0.5 rounded bg-[#101525] border border-white/10 font-mono text-[10px] text-slate-400"
+                        className="px-1.5 py-0.5 rounded bg-[#211638] border border-white/10 font-mono text-[10px] text-[#B6A8D9]"
                       >
                         {envVar}
                       </code>
                     ))}
                   </div>
                 )}
-                <ul className="list-disc list-inside space-y-0.5 text-[11px] text-slate-500">
+                <ul className="list-disc list-inside space-y-0.5 text-[11px] text-[#B6A8D9]/80">
                   {prov.setupInstructions.map((step) => (
                     <li key={step}>{step}</li>
                   ))}
