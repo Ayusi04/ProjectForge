@@ -3,12 +3,13 @@ import { motion } from 'motion/react';
 import { ArrowLeft, Eye, EyeOff, Info } from 'lucide-react';
 import { BrandMark } from '../components/ui/BrandMark';
 import { AnimatedRedBackground } from '../components/layout/AnimatedRedBackground';
+import { getSupabaseAuthClient } from '../services/supabaseAuthClient';
 
 interface AuthPageProps {
   mode: 'login' | 'register';
   onSwitchMode: (mode: 'login' | 'register') => void;
   onBackToLanding: () => void;
-  onAuthenticate: (name?: string, email?: string) => void;
+  onAuthenticate: (name?: string, email?: string) => Promise<void> | void;
 }
 
 export function AuthPage({
@@ -18,27 +19,81 @@ export function AuthPage({
   onAuthenticate,
 }: AuthPageProps) {
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('daniel@northstarlabs.dev');
-  const [password, setPassword] = useState('••••••••••••');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [googleNotice, setGoogleNotice] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!email.includes('@')) {
-      setError('Enter a valid developer email address.');
-      return;
+    setError('');
+    setNotice('');
+    setIsSubmitting(true);
+
+    try {
+      const supabase = getSupabaseAuthClient();
+      if (mode === 'register') {
+        const { data, error: authError } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: {
+            emailRedirectTo: import.meta.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL ||
+              `${window.location.origin}/auth/callback`,
+            data: { display_name: name.trim() },
+          },
+        });
+        if (authError) {
+          if (authError.status === 429) {
+            throw new Error('Too many attempts. Wait a moment and try again.');
+          }
+          if (authError.code === 'weak_password') {
+            throw new Error('Choose a stronger password that meets the password requirements.');
+          }
+          if (authError.code === 'over_email_send_rate_limit') {
+            throw new Error('Email confirmation is temporarily rate limited. Try again later.');
+          }
+          if (authError.code === 'user_already_exists') {
+            setNotice('If this address can be registered, a confirmation email will arrive shortly.');
+            return;
+          }
+          throw new Error('Unable to create the account. Check the details and try again.');
+        }
+        if (!data.session) {
+          setNotice('Check your inbox and confirm your email before signing in.');
+          return;
+        }
+      } else {
+        const { error: authError } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+        if (authError) {
+          if (authError.code === 'email_not_confirmed') {
+            throw new Error('Confirm your email address using the link in your inbox.');
+          }
+          if (authError.status === 429) {
+            throw new Error('Too many attempts. Wait a moment and try again.');
+          }
+          if (authError.code === 'invalid_credentials') {
+            throw new Error('Invalid email or password.');
+          }
+          throw new Error('Unable to sign in right now. Please try again.');
+        }
+      }
+
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (!sessionData.session?.access_token) {
+        throw new Error('Supabase did not establish a verified session.');
+      }
+      await onAuthenticate(mode === 'register' ? name.trim() : undefined, email.trim());
+    } catch (authError) {
+      setError(authError instanceof Error ? authError.message : 'Authentication failed. Please try again.');
+    } finally {
+      setIsSubmitting(false);
     }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters.');
-      return;
-    }
-    if (mode === 'register' && !name.trim()) {
-      setError('Enter your full name to create your workspace account.');
-      return;
-    }
-    onAuthenticate(mode === 'register' ? name : undefined, email);
   };
 
   return (
@@ -97,16 +152,8 @@ export function AuthPage({
                 <Info className="w-4 h-4 text-[#42B9FF] shrink-0 mt-0.5" aria-hidden="true" />
                 <div className="space-y-2">
                   <p>
-                    Google OAuth UI preview active. Connect your OAuth client to authenticate live, or
-                    enter the frontend workspace preview now.
+                    Google sign-in is not configured. Sign in with your verified email and password instead.
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => onAuthenticate('Daniel Vance', 'daniel@northstarlabs.dev')}
-                    className="font-semibold text-[#42B9FF] underline underline-offset-4 hover:text-white"
-                  >
-                    Enter Workspace Preview
-                  </button>
                 </div>
               </div>
             )}
@@ -129,6 +176,8 @@ export function AuthPage({
                   <input
                     id="auth-name"
                     type="text"
+                    autoComplete="name"
+                    required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Daniel Vance"
@@ -141,10 +190,12 @@ export function AuthPage({
                 <label htmlFor="auth-email" className="block text-xs font-medium text-slate-200 mb-1.5">
                   Work Email
                 </label>
-                <input
-                  id="auth-email"
-                  type="email"
-                  value={email}
+                  <input
+                    id="auth-email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@company.dev"
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#080817] border border-white/[0.1] text-white placeholder:text-[#B6A8D9]/55 focus:outline-none focus:border-[#8257FF] focus:ring-1 focus:ring-[#8257FF]"
@@ -159,6 +210,9 @@ export function AuthPage({
                   <input
                     id="auth-password"
                     type={showPassword ? 'text' : 'password'}
+                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                    minLength={8}
+                    required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter password"
@@ -175,13 +229,15 @@ export function AuthPage({
                 </div>
               </div>
 
-              {error && <p className="text-xs text-[#C4B5FD]">{error}</p>}
+              {error && <p role="alert" className="text-xs text-[#C4B5FD]">{error}</p>}
+              {notice && <p role="status" className="text-xs text-[#B6A8D9]">{notice}</p>}
 
               <button
                 type="submit"
-                className="btn-purple-gradient w-full py-2.5 px-4 text-sm font-semibold text-white rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8257FF]"
+                disabled={isSubmitting}
+                className="btn-purple-gradient w-full py-2.5 px-4 text-sm font-semibold text-white rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8257FF] disabled:opacity-60"
               >
-                {mode === 'login' ? 'Sign In' : 'Create Account'}
+                {isSubmitting ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Account'}
               </button>
             </form>
 
@@ -191,6 +247,7 @@ export function AuthPage({
                 type="button"
                 onClick={() => {
                   setError('');
+                  setNotice('');
                   onSwitchMode(mode === 'login' ? 'register' : 'login');
                 }}
                 className="text-[#42B9FF] hover:text-[#C4B5FD] font-semibold transition-colors"
@@ -203,7 +260,7 @@ export function AuthPage({
       </motion.div>
 
       <p className="relative z-10 text-xs text-[#B6A8D9]/70 text-center">
-        Frontend authentication preview — local session stored in browser storage.
+        Authentication and email confirmation are managed by Supabase.
       </p>
     </div>
   );

@@ -21,16 +21,17 @@ import {
   checkProjectCreationAllowed,
   fetchAuthSession,
   logoutServerAuthSession,
-  syncServerAuthSession,
   syncWorkspaceMetrics,
 } from './services/billingService';
 import type { ProjectFramework, ServerSessionUser } from './types';
+import { getSupabaseAuthClient } from './services/supabaseAuthClient';
 
 export default function App() {
   const { route, navigate } = useNavigation();
   const store = useProjectStore();
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [serverUser, setServerUser] = useState<ServerSessionUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [templateNotice, setTemplateNotice] = useState<string | null>(null);
 
   const activeProject =
@@ -38,25 +39,45 @@ export default function App() {
       (p) => p.id === (route.name === 'builder' ? route.projectId : store.activeProjectId)
     ) ?? store.projects[0];
 
-  // Hydrate or synchronize signed server session for RBAC & billing metering
   useEffect(() => {
     let active = true;
-    fetchAuthSession().then((res) => {
-      if (!active) return;
-      if (res.ok && res.data?.authenticated && res.data.user) {
-        setServerUser(res.data.user);
-      } else if (store.isAuthenticated && store.user.email) {
-        syncServerAuthSession(store.user.email, store.user.name).then((syncRes) => {
-          if (active && syncRes.ok && syncRes.data?.user) {
-            setServerUser(syncRes.data.user);
-          }
-        });
+    const hydrateVerifiedSession = async () => {
+      const callbackUrl = new URL(window.location.href);
+      const isSupabaseCallback = callbackUrl.pathname === '/auth/callback' &&
+        callbackUrl.searchParams.has('code') && !callbackUrl.searchParams.has('state');
+
+      try {
+        if (isSupabaseCallback) {
+          const code = callbackUrl.searchParams.get('code');
+          if (!code) throw new Error('Missing Supabase callback code.');
+          const { error } = await getSupabaseAuthClient().auth.exchangeCodeForSession(code);
+          if (error) throw error;
+          window.history.replaceState({}, '', `${callbackUrl.pathname}${callbackUrl.hash}`);
+        }
+
+        const res = await fetchAuthSession();
+        if (!active) return;
+        if (res.ok && res.data?.authenticated && res.data.user) {
+          setServerUser(res.data.user);
+          store.signIn(res.data.user.displayName, res.data.user.email);
+          if (isSupabaseCallback) navigate({ name: 'dashboard' });
+        } else {
+          setServerUser(null);
+          store.signOut();
+        }
+      } catch {
+        if (!active) return;
+        setServerUser(null);
+        store.signOut();
+      } finally {
+        if (active) setAuthReady(true);
       }
-    });
+    };
+    void hydrateVerifiedSession();
     return () => {
       active = false;
     };
-  }, [store.isAuthenticated, store.user.email, store.user.name]);
+  }, [navigate, store.signIn, store.signOut]);
 
   // Keep server-side project count and workspace storage metrics synchronized
   useEffect(() => {
@@ -174,16 +195,10 @@ export default function App() {
       <LandingPage
         isAuthenticated={store.isAuthenticated}
         onGetStarted={() =>
-          navigate(store.isAuthenticated ? { name: 'dashboard' } : { name: 'register' })
+          navigate(serverUser ? { name: 'dashboard' } : { name: 'register' })
         }
         onLogin={() => navigate({ name: 'login' })}
-        onOpenDemoBuilder={() => {
-          store.signIn();
-          void syncServerAuthSession(store.user.email, store.user.name).then((res) => {
-            if (res.ok && res.data?.user) setServerUser(res.data.user);
-          });
-          navigate({ name: 'builder', projectId: activeProject.id });
-        }}
+        onOpenDemoBuilder={() => navigate({ name: 'login' })}
         onViewFullPricing={() => navigate({ name: 'pricing' })}
       />
     );
@@ -195,13 +210,40 @@ export default function App() {
         mode={route.name}
         onSwitchMode={(nextMode) => navigate({ name: nextMode })}
         onBackToLanding={() => navigate({ name: 'landing' })}
-        onAuthenticate={(name, email) => {
-          store.signIn(name, email);
-          const resolvedEmail = email?.trim() || store.user.email;
-          const resolvedName = name?.trim() || store.user.name;
-          void syncServerAuthSession(resolvedEmail, resolvedName).then((res) => {
-            if (res.ok && res.data?.user) setServerUser(res.data.user);
-          });
+        onAuthenticate={async () => {
+          const res = await fetchAuthSession();
+          if (!res.ok || !res.data?.authenticated || !res.data.user) {
+            throw new Error('Supabase could not verify this session. Please try signing in again.');
+          }
+          setServerUser(res.data.user);
+          store.signIn(res.data.user.displayName, res.data.user.email);
+          navigate({ name: 'dashboard' });
+        }}
+      />
+    );
+  }
+
+  if (!authReady) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-[#080817] text-slate-100" aria-busy="true">
+        <p role="status" className="text-sm text-[#B6A8D9]">Verifying your Supabase session…</p>
+      </main>
+    );
+  }
+
+  if (!serverUser) {
+    return (
+      <AuthPage
+        mode="login"
+        onSwitchMode={(nextMode) => navigate({ name: nextMode })}
+        onBackToLanding={() => navigate({ name: 'landing' })}
+        onAuthenticate={async () => {
+          const res = await fetchAuthSession();
+          if (!res.ok || !res.data?.authenticated || !res.data.user) {
+            throw new Error('Supabase could not verify this session. Please try signing in again.');
+          }
+          setServerUser(res.data.user);
+          store.signIn(res.data.user.displayName, res.data.user.email);
           navigate({ name: 'dashboard' });
         }}
       />

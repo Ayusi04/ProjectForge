@@ -169,7 +169,7 @@ function getInitialState(): PersistedWorkspaceState {
           const hydrated = hydrateProjects(parsed.projects);
           const defaultDbs = buildInitialDatabases(hydrated);
           return {
-            isAuthenticated: parsed.isAuthenticated ?? false,
+            isAuthenticated: false,
             user: parsed.user ?? DEFAULT_USER,
             projects: hydrated,
             activeProjectId: parsed.activeProjectId ?? hydrated[0].id,

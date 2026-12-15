@@ -1,3 +1,4 @@
+import { apiFetch } from './apiClient';
 import type {
   CloudProviderId,
   CloudProviderInfo,
@@ -8,7 +9,7 @@ import type {
 
 export async function fetchCloudProviders(): Promise<CloudProviderInfo[]> {
   try {
-    const res = await fetch('/api/cloud/providers');
+    const res = await apiFetch('/api/cloud/providers');
     if (!res.ok) return [];
     const data = (await res.json()) as { providers?: CloudProviderInfo[] };
     return Array.isArray(data.providers) ? data.providers : [];
@@ -21,7 +22,7 @@ export async function fetchCloudWorkspace(
   projectId: string
 ): Promise<CloudWorkspaceSession | null> {
   try {
-    const res = await fetch(`/api/cloud/workspaces/${encodeURIComponent(projectId)}`);
+    const res = await apiFetch(`/api/cloud/workspaces/${encodeURIComponent(projectId)}`);
     if (!res.ok) return null;
     const data = (await res.json()) as { workspace?: CloudWorkspaceSession | null };
     return data.workspace ?? null;
@@ -43,7 +44,7 @@ export async function startCloudWorkspaceRequest(
   providerId: CloudProviderId
 ): Promise<StartCloudResult> {
   try {
-    const res = await fetch('/api/cloud/workspaces/start', {
+    const res = await apiFetch('/api/cloud/workspaces/start', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -81,7 +82,7 @@ export async function startCloudWorkspaceRequest(
 }
 
 export async function stopCloudWorkspaceRequest(projectId: string): Promise<void> {
-  await fetch(`/api/cloud/workspaces/${encodeURIComponent(projectId)}/stop`, {
+  await apiFetch(`/api/cloud/workspaces/${encodeURIComponent(projectId)}/stop`, {
     method: 'POST',
   }).catch(() => {});
 }
@@ -91,7 +92,7 @@ export async function syncFilesToCloudWorkspace(
   files: ProjectFile[]
 ): Promise<{ ok: boolean; error?: string }> {
   try {
-    const res = await fetch(`/api/cloud/workspaces/${encodeURIComponent(projectId)}/sync`, {
+    const res = await apiFetch(`/api/cloud/workspaces/${encodeURIComponent(projectId)}/sync`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -111,7 +112,7 @@ export async function streamCloudCommand(params: {
   background?: boolean;
   onLog: (stream: 'stdout' | 'stderr' | 'system', line: string) => void;
 }): Promise<{ exitCode: number; error?: string; code?: string; envVar?: string }> {
-  const res = await fetch(
+  const res = await apiFetch(
     `/api/cloud/workspaces/${encodeURIComponent(params.projectId)}/exec`,
     {
       method: 'POST',
@@ -185,7 +186,7 @@ export async function startCloudDevServerRequest(params: {
   framework: string;
   onLog: (stream: 'stdout' | 'stderr' | 'system', line: string) => void;
 }): Promise<{ previewUrl?: string | null; error?: string; code?: string }> {
-  const res = await fetch(
+  const res = await apiFetch(
     `/api/cloud/workspaces/${encodeURIComponent(params.projectId)}/dev-server`,
     {
       method: 'POST',

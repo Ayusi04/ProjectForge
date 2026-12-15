@@ -1,4 +1,5 @@
 import type { ApiUsageStat, DatabaseColumn, DatabaseTable } from '../types';
+import { apiFetch, requestDatabaseApproval } from './apiClient';
 
 export interface DatabaseMutationResult<T = Record<string, unknown>> {
   ok: boolean;
@@ -9,7 +10,7 @@ export interface DatabaseMutationResult<T = Record<string, unknown>> {
 
 async function postDbJson<T>(url: string, body: unknown): Promise<DatabaseMutationResult<T>> {
   try {
-    const res = await fetch(url, {
+    const res = await apiFetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -34,7 +35,7 @@ async function postDbJson<T>(url: string, body: unknown): Promise<DatabaseMutati
 export async function fetchLiveTables(schema?: string): Promise<DatabaseMutationResult<{ tables: DatabaseTable[] }>> {
   try {
     const query = schema ? `?schema=${encodeURIComponent(schema)}` : '';
-    const res = await fetch(`/api/database/tables${query}`);
+    const res = await apiFetch(`/api/database/tables${query}`);
     const payload = (await res.json().catch(() => ({}))) as {
       tables?: DatabaseTable[];
       error?: string;
@@ -72,7 +73,11 @@ export async function renameLiveTable(schema: string, oldName: string, newName: 
 }
 
 export async function dropLiveTable(schema: string, tableName: string, approved: boolean) {
-  return postDbJson<{ ddl: string }>('/api/database/tables/drop', { schema, tableName, approved });
+  if (!approved) return { ok: false, error: 'Explicit confirmation is required.', code: 'DESTRUCTIVE_APPROVAL_REQUIRED' };
+  const payload = { schema, tableName };
+  const confirmation = await requestDatabaseApproval('table.drop', payload);
+  if (!confirmation.token) return { ok: false, error: confirmation.error, code: 'DESTRUCTIVE_APPROVAL_REQUIRED' };
+  return postDbJson<{ ddl: string }>('/api/database/tables/drop', { ...payload, approvalToken: confirmation.token });
 }
 
 export async function addLiveTableColumn(schema: string, tableName: string, column: DatabaseColumn) {
@@ -110,18 +115,19 @@ export async function deleteLiveRow(
   pkValue: string | number,
   approved: boolean
 ) {
+  if (!approved) return { ok: false, error: 'Explicit confirmation is required.', code: 'DESTRUCTIVE_APPROVAL_REQUIRED' };
+  const payload = { schema, tableName, pkColumn, pkValue };
+  const confirmation = await requestDatabaseApproval('row.delete', payload);
+  if (!confirmation.token) return { ok: false, error: confirmation.error, code: 'DESTRUCTIVE_APPROVAL_REQUIRED' };
   return postDbJson<{ deleted: boolean }>('/api/database/tables/rows/delete', {
-    schema,
-    tableName,
-    pkColumn,
-    pkValue,
-    approved,
+    ...payload,
+    approvalToken: confirmation.token,
   });
 }
 
 export async function fetchApiUsageMetrics(): Promise<ApiUsageStat[]> {
   try {
-    const res = await fetch('/api/database/api-usage');
+    const res = await apiFetch('/api/database/api-usage');
     if (!res.ok) return [];
     const data = (await res.json()) as { metrics?: ApiUsageStat[] };
     return Array.isArray(data.metrics) ? data.metrics : [];

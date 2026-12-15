@@ -1,4 +1,5 @@
 import { AI_MODELS } from '../data/mockData';
+import { apiFetch } from './apiClient';
 import type {
   AIModelId,
   AIModelOption,
@@ -109,7 +110,7 @@ export interface StreamWorkspacePromptResult {
 export async function streamWorkspacePrompt(
   params: StreamWorkspacePromptParams
 ): Promise<StreamWorkspacePromptResult> {
-  const response = await fetch('/api/ai/chat', {
+  const response = await apiFetch('/api/ai/chat', {
     method: 'POST',
     signal: params.signal,
     headers: { 'Content-Type': 'application/json' },

@@ -1,4 +1,5 @@
 import type { DatabaseProviderId, SupabaseConnectionStatus } from '../types';
+import { apiFetch } from './apiClient';
 
 export interface DatabaseProviderOption {
   id: DatabaseProviderId;
@@ -31,7 +32,7 @@ const FALLBACK_STATUS: SupabaseConnectionStatus = {
 
 export async function fetchDatabaseStatus(): Promise<DatabaseStatusResponse> {
   try {
-    const res = await fetch('/api/database/status');
+    const res = await apiFetch('/api/database/status');
     if (!res.ok) {
       return { status: FALLBACK_STATUS, providers: [] };
     }
@@ -43,7 +44,7 @@ export async function fetchDatabaseStatus(): Promise<DatabaseStatusResponse> {
 
 export async function testSupabaseConnection(): Promise<DatabaseStatusResponse> {
   try {
-    const res = await fetch('/api/database/test-connection', { method: 'POST' });
+    const res = await apiFetch('/api/database/test-connection', { method: 'POST' });
     if (!res.ok) {
       return { status: FALLBACK_STATUS, providers: [] };
     }
