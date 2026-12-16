@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { motion } from 'motion/react';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import {
   Check,
@@ -385,8 +386,8 @@ export function RightCodePanel({
     >
       {/* Left File Explorer Sidebar */}
       {explorerOpen && (
-        <aside className="w-full md:w-52 lg:w-56 border-b md:border-b-0 md:border-r border-white/[0.08] bg-[#17102B]/80 flex flex-col max-h-48 md:max-h-none shrink-0 min-h-0">
-          <div className="px-3 py-2 border-b border-white/[0.08] bg-[#080817]/65 flex items-center justify-between text-xs font-semibold text-[#DDD6FE] shrink-0">
+        <aside className="w-full md:w-52 lg:w-56 border-b md:border-b-0 md:border-r border-white/[0.08] bg-[#0B0B1B] flex flex-col max-h-48 md:max-h-none shrink-0 min-h-0">
+          <div className="px-3 py-2 border-b border-white/[0.08] bg-[#100C20]/80 flex items-center justify-between text-xs font-semibold text-[#DDD6FE] shrink-0">
             <span className="truncate">Explorer ({files.length})</span>
             <div className="flex items-center gap-0.5 shrink-0">
               <button
@@ -462,7 +463,7 @@ export function RightCodePanel({
       {/* Center Tabbed Monaco Editor */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-[#080817]">
         {/* Tabs Bar */}
-        <div className="flex items-center bg-[#17102B]/85 border-b border-white/[0.08] overflow-x-auto shrink-0">
+        <div className="flex items-center bg-[#100C20]/90 border-b border-white/[0.08] overflow-x-auto shrink-0">
           {!explorerOpen && (
             <button
               type="button"
@@ -482,12 +483,20 @@ export function RightCodePanel({
             return (
               <div
                 key={tabPath}
-                className={`flex items-center gap-1.5 px-3 py-2 text-[11px] font-mono border-r border-white/[0.06] shrink-0 transition-colors ${
+                className={`relative flex items-center gap-1.5 px-3 py-2 text-[11px] font-mono border-r border-white/[0.06] shrink-0 transition-colors ${
                   isActive
-                    ? 'bg-[#080817] text-white border-t-2 border-t-[#8257FF]'
+                    ? 'bg-[#080817] text-white'
                     : 'text-[#B6A8D9] hover:text-white hover:bg-white/[0.04]'
                 }`}
               >
+                {isActive && (
+                  <motion.span
+                    layoutId="pf-editor-tab-indicator"
+                    transition={{ type: 'spring', stiffness: 450, damping: 34 }}
+                    className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#8257FF] to-[#42B9FF]"
+                    aria-hidden="true"
+                  />
+                )}
                 <button
                   type="button"
                   onClick={() => onSelectFile(tabPath)}

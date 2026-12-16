@@ -208,7 +208,7 @@ export function TerminalPanel({
       className="border-t border-white/[0.08] bg-[#080817] flex flex-col shrink-0"
     >
       {/* Terminal Header */}
-      <div className="px-3.5 py-2 bg-[#17102B]/95 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2 shrink-0">
+      <div className="px-3.5 py-2 bg-[#100C20]/95 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#080817] border border-white/[0.08]">
             <button

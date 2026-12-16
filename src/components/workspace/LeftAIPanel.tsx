@@ -110,37 +110,47 @@ export function LeftAIPanel({
   return (
     <section
       aria-label="AI conversation panel"
-      className="flex flex-col h-full bg-[#17102B]/80 backdrop-blur-xl min-h-0"
+      className="flex flex-col h-full bg-[#0B0B1B]/95 backdrop-blur-xl min-h-0"
     >
       {/* Header with Mode Toggle & Clear Confirmation */}
-      <div className="px-4 py-2.5 border-b border-white/[0.08] bg-[#080817]/65 flex items-center justify-between gap-2 shrink-0">
+      <div className="px-4 py-2.5 border-b border-white/[0.08] bg-[#100C20]/85 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-[#8257FF]" />
+            <Sparkles className="w-3.5 h-3.5 text-[#8257FF]" aria-hidden="true" />
             <span className="text-xs font-semibold text-white whitespace-nowrap">AI Architect</span>
           </div>
           <div className="flex items-center p-0.5 rounded-lg bg-[#080817] border border-white/[0.08]">
             <button
               type="button"
               onClick={() => onChangeAiMode('edit')}
-              className={`px-2 py-0.5 text-[11px] font-semibold rounded-md transition-colors ${
-                aiMode === 'edit'
-                  ? 'bg-[#8257FF]/25 border border-[#8257FF]/45 text-white'
-                  : 'text-[#B6A8D9] hover:text-white'
+              className={`relative px-2.5 py-0.5 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+                aiMode === 'edit' ? 'text-white' : 'text-[#B6A8D9] hover:text-white'
               }`}
             >
-              Edit
+              {aiMode === 'edit' && (
+                <motion.span
+                  layoutId="pf-ai-mode-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-md bg-[#8257FF]/28 border border-[#8257FF]/50"
+                />
+              )}
+              <span className="relative z-10">Edit</span>
             </button>
             <button
               type="button"
               onClick={() => onChangeAiMode('scaffold')}
-              className={`px-2 py-0.5 text-[11px] font-semibold rounded-md transition-colors ${
-                aiMode === 'scaffold'
-                  ? 'bg-[#42B9FF]/20 border border-[#42B9FF]/40 text-white'
-                  : 'text-[#B6A8D9] hover:text-white'
+              className={`relative px-2.5 py-0.5 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+                aiMode === 'scaffold' ? 'text-white' : 'text-[#B6A8D9] hover:text-white'
               }`}
             >
-              Scaffold
+              {aiMode === 'scaffold' && (
+                <motion.span
+                  layoutId="pf-ai-mode-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-md bg-[#42B9FF]/22 border border-[#42B9FF]/45"
+                />
+              )}
+              <span className="relative z-10">Scaffold</span>
             </button>
           </div>
         </div>
@@ -192,10 +202,10 @@ export function LeftAIPanel({
             className="px-4 py-2 bg-gradient-to-r from-[#8257FF]/18 to-[#42B9FF]/12 border-b border-[#8257FF]/30 flex items-center justify-between gap-2 text-[11px] shrink-0"
           >
             <span className="flex items-center gap-2 text-[#42B9FF] font-medium">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
               <span>Synthesizing code &amp; file diffs...</span>
             </span>
-            <span className="font-mono text-[10px] text-[#C4B5FD] animate-pulse">LIVE</span>
+            <span className="font-mono text-[10px] text-[#C4B5FD]">STREAMING</span>
           </motion.div>
         )}
       </AnimatePresence>
@@ -245,10 +255,10 @@ export function LeftAIPanel({
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.18 }}
-              className={`rounded-2xl p-3.5 text-sm leading-relaxed border shadow-md ${
+              className={`rounded-2xl p-3.5 text-sm leading-relaxed border ${
                 msg.role === 'user'
-                  ? 'bg-gradient-to-br from-[#8257FF]/22 to-[#211638] border-[#8257FF]/40 text-white ml-4'
-                  : 'bg-[#080817]/80 border-white/[0.08] text-[#EDE9FE]'
+                  ? 'bg-gradient-to-br from-[#8257FF]/20 to-[#1A1432] border-[#8257FF]/38 text-white ml-4'
+                  : 'bg-[#100C20]/90 border-white/[0.08] text-[#EDE9FE]'
               }`}
             >
               <div className="flex items-center justify-between gap-2 text-[11px] text-[#B6A8D9] mb-1.5">

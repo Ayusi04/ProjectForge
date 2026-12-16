@@ -34,7 +34,17 @@ export function AnimatedWaveBackground() {
         className="absolute inset-0"
         style={{
           background:
-            'radial-gradient(ellipse 85% 65% at 50% 0%, rgba(23, 16, 43, 0.85) 0%, #080817 75%)',
+            'radial-gradient(ellipse 85% 65% at 50% 0%, rgba(23, 16, 43, 0.88) 0%, #080817 75%)',
+        }}
+      />
+
+      {/* Subtle architectural coordinate grid (masked toward edges) */}
+      <div
+        className="absolute inset-0 pf-grid-pattern opacity-70"
+        style={{
+          maskImage: 'radial-gradient(ellipse 75% 55% at 50% 18%, black 20%, transparent 90%)',
+          WebkitMaskImage:
+            'radial-gradient(ellipse 75% 55% at 50% 18%, black 20%, transparent 90%)',
         }}
       />
 

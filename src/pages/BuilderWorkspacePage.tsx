@@ -778,15 +778,15 @@ export function BuilderWorkspacePage({
       />
 
       {/* Mobile Panel Switcher */}
-      <div className="lg:hidden flex items-center gap-1 p-1.5 bg-[#17102B] border-b border-white/[0.08] shrink-0">
+      <div className="lg:hidden flex items-center gap-1 p-1.5 bg-[#0B0B1B] border-b border-white/[0.08] shrink-0">
         {(['ai', 'code', 'preview'] as const).map((tab) => (
           <button
             key={tab}
             type="button"
             onClick={() => setMobileTab(tab)}
-            className={`flex-1 py-1.5 text-xs font-medium rounded-lg capitalize transition-colors ${
+            className={`flex-1 py-1.5 text-xs font-medium rounded-lg capitalize transition-colors whitespace-nowrap ${
               mobileTab === tab
-                ? 'bg-[#8257FF]/25 border border-[#8257FF]/45 text-white'
+                ? 'bg-[#8257FF]/24 border border-[#8257FF]/45 text-white'
                 : 'text-[#B6A8D9] hover:text-white'
             }`}
           >
@@ -1163,7 +1163,7 @@ export function BuilderWorkspacePage({
           </div>
 
           {projectSettingsError && (
-            <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/35 text-xs text-rose-200">
+            <div className="p-2.5 rounded-xl bg-[#8257FF]/15 border border-[#C4B5FD]/35 text-xs text-[#EDE9FE]">
               {projectSettingsError}
             </div>
           )}

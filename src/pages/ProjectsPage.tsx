@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import {
+  AlertTriangle,
+  ArrowUpRight,
   FolderPlus,
   Grid,
   List,
-  Loader2,
   RefreshCw,
   Search,
-  ArrowUpRight,
   Sparkles,
 } from 'lucide-react';
 import type { LocalMigrationCandidate, Project, ProjectFramework, ProjectStatus } from '../types';
@@ -123,15 +123,21 @@ export function ProjectsPage({
       )}
 
       {projectsError && (
-        <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-400/35 text-xs text-rose-200 flex items-center justify-between gap-3">
-          <span>{projectsError}</span>
+        <div
+          role="alert"
+          className="p-4 rounded-2xl bg-[#8257FF]/12 border border-[#C4B5FD]/35 text-xs text-[#EDE9FE] flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-[#C4B5FD] shrink-0" aria-hidden="true" />
+            <span className="truncate">{projectsError}</span>
+          </div>
           {onRetryLoad && (
             <button
               type="button"
               onClick={onRetryLoad}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#080817] border border-white/15 text-white hover:border-[#8257FF]/50 shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#080817] border border-[#8257FF]/35 text-white hover:border-[#42B9FF] shrink-0 whitespace-nowrap"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Retry</span>
             </button>
           )}
@@ -139,28 +145,28 @@ export function ProjectsPage({
       )}
 
       {/* Quick Metrics Bar */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-2xl bg-[#211638]/75 backdrop-blur-xl border border-[#8257FF]/20 text-xs shadow-lg">
-        <div className="p-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 rounded-2xl pf-panel text-xs">
+        <div className="p-2">
           <div className="text-[#B6A8D9] text-[11px]">Total Workspaces</div>
-          <div className="font-display text-lg font-bold text-white tabular-nums">
+          <div className="font-display text-lg font-bold text-white tabular-nums mt-0.5">
             {projects.length}
           </div>
         </div>
-        <div className="p-2.5 border-l border-white/[0.08]">
+        <div className="p-2 border-l border-white/[0.08]">
           <div className="text-[#B6A8D9] text-[11px]">Ready / Deployed</div>
-          <div className="font-display text-lg font-bold text-[#42B9FF] tabular-nums">
+          <div className="font-display text-lg font-bold text-[#42B9FF] tabular-nums mt-0.5">
             {deployedCount}
           </div>
         </div>
-        <div className="p-2.5 border-l border-white/[0.08]">
+        <div className="p-2 border-l border-white/[0.08]">
           <div className="text-[#B6A8D9] text-[11px]">Tracked Source Files</div>
-          <div className="font-display text-lg font-bold text-white tabular-nums">
+          <div className="font-display text-lg font-bold text-white tabular-nums mt-0.5">
             {totalFiles}
           </div>
         </div>
-        <div className="p-2.5 border-l border-white/[0.08]">
+        <div className="p-2 border-l border-white/[0.08]">
           <div className="text-[#B6A8D9] text-[11px]">Connected Repos</div>
-          <div className="font-display text-lg font-bold text-[#C4B5FD] tabular-nums">
+          <div className="font-display text-lg font-bold text-[#C4B5FD] tabular-nums mt-0.5">
             {projects.filter((p) => p.repoName).length}
           </div>
         </div>
@@ -168,21 +174,30 @@ export function ProjectsPage({
 
       {/* Controls */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-[#17102B]/85 border border-white/[0.08] overflow-x-auto">
-          {STATUS_FILTERS.map((status) => (
-            <button
-              key={status}
-              type="button"
-              onClick={() => setStatusFilter(status)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${
-                statusFilter === status
-                  ? 'bg-[#8257FF]/25 border border-[#8257FF]/45 text-white'
-                  : 'text-[#B6A8D9] hover:text-white'
-              }`}
-            >
-              {status}
-            </button>
-          ))}
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-[#100C20]/90 border border-white/[0.08] overflow-x-auto">
+          {STATUS_FILTERS.map((status) => {
+            const active = statusFilter === status;
+            return (
+              <button
+                key={status}
+                type="button"
+                onClick={() => setStatusFilter(status)}
+                className={`relative px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                  active ? 'text-white' : 'text-[#B6A8D9] hover:text-white'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="pf-projects-status-pill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-lg bg-[#8257FF]/26 border border-[#8257FF]/50"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10">{status}</span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex items-center gap-3">
@@ -234,10 +249,24 @@ export function ProjectsPage({
 
       {/* Content */}
       {projectsLoading ? (
-        <div className="card-glass-purple p-14 rounded-2xl text-center space-y-3">
-          <Loader2 className="w-6 h-6 text-[#42B9FF] animate-spin mx-auto" />
-          <p className="text-sm font-semibold text-white">Loading your workspace projects...</p>
-          <p className="text-xs text-[#B6A8D9]">Syncing files, snapshots, and settings from Supabase.</p>
+        <div
+          aria-label="Loading workspace projects"
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+        >
+          {[0, 1, 2, 3, 4, 5].map((slot) => (
+            <div key={slot} className="pf-panel rounded-2xl overflow-hidden p-5 space-y-4">
+              <div className="aspect-[16/9] rounded-xl pf-skeleton" />
+              <div className="space-y-2.5">
+                <div className="h-4 w-2/3 rounded-md pf-skeleton" />
+                <div className="h-3 w-full rounded-md pf-skeleton" />
+                <div className="h-3 w-4/5 rounded-md pf-skeleton" />
+              </div>
+              <div className="pt-3 border-t border-white/[0.06] flex justify-between">
+                <div className="h-3 w-1/3 rounded-md pf-skeleton" />
+                <div className="h-3 w-1/4 rounded-md pf-skeleton" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : projects.length === 0 ? (
         <div className="card-glass-purple p-14 rounded-2xl text-center space-y-3">

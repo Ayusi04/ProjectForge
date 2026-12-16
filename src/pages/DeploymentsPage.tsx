@@ -2,15 +2,18 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Activity,
+  ArrowUpRight,
   Cpu,
   Eye,
   EyeOff,
+  GitBranch,
   Globe,
   Info,
   Key,
   Loader2,
   Plus,
   Rocket,
+  Terminal,
   Trash2,
 } from 'lucide-react';
 import type { DeploymentRecord, DomainRecord, EnvVariable, Project } from '../types';
@@ -224,14 +227,14 @@ export function DeploymentsPage({
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
-            className="p-4 rounded-2xl bg-[#211638]/90 border border-[#42B9FF]/40 space-y-2.5 shadow-[0_0_30px_rgba(66,185,255,0.16)]"
+            className="p-4 rounded-2xl pf-panel border-[#42B9FF]/40 space-y-2.5 shadow-[0_0_30px_rgba(66,185,255,0.16)]"
           >
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-white flex items-center gap-2">
-                <Loader2 className="w-3.5 h-3.5 text-[#42B9FF] animate-spin" />
-                <span>Building &amp; packaging edge bundle for {projects[0]?.name}...</span>
+                <Loader2 className="w-3.5 h-3.5 text-[#42B9FF] animate-spin" aria-hidden="true" />
+                <span>Building &amp; packaging edge bundle for {targetProject?.name || 'project'}...</span>
               </span>
-              <span className="font-mono text-[#42B9FF]">LIVE PIPELINE</span>
+              <span className="font-mono text-[#42B9FF]">DEPLOYING</span>
             </div>
             <div className="h-1.5 w-full rounded-full bg-[#080817] overflow-hidden">
               <motion.div
@@ -379,105 +382,186 @@ export function DeploymentsPage({
 
       {/* DEPLOYMENT HISTORY */}
       {activeTab === 'history' && (
-        <div className="rounded-2xl bg-[#211638]/75 backdrop-blur-xl border border-[#8257FF]/20 overflow-hidden shadow-xl">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[#17102B]/85 text-[#B6A8D9] border-b border-white/[0.08]">
-                <tr>
-                  <th className="px-5 py-3.5 font-medium">Project</th>
-                  <th className="px-5 py-3.5 font-medium">Environment</th>
-                  <th className="px-5 py-3.5 font-medium">Branch / Commit</th>
-                  <th className="px-5 py-3.5 font-medium">Status</th>
-                  <th className="px-5 py-3.5 font-medium text-right">Duration</th>
-                  <th className="px-5 py-3.5 font-medium text-right">Created</th>
-                  <th className="px-5 py-3.5 font-medium text-right">Logs</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/[0.06]">
-                {deployments.map((dep) => (
-                  <tr key={dep.id} className="hover:bg-white/[0.03] transition-colors">
-                    <td className="px-5 py-3.5">
-                      <div className="font-medium text-white">{dep.projectName}</div>
-                      <div className="font-mono text-[11px] text-slate-400 mt-0.5">{dep.url}</div>
-                    </td>
-                    <td className="px-5 py-3.5 text-slate-300">{dep.environment}</td>
-                    <td className="px-5 py-3.5 font-mono text-slate-400">
-                      {dep.branch} · {dep.commitSha}
-                    </td>
-                    <td className="px-5 py-3.5">
+        <div className="space-y-6">
+          {deployments.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {deployments.slice(0, 3).map((dep, idx) => (
+                <motion.div
+                  key={dep.id}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.24, delay: idx * 0.04 }}
+                  className="card-glass-purple rounded-2xl p-4 flex flex-col justify-between gap-3.5"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-white truncate">
+                          {dep.projectName}
+                        </div>
+                        <div className="font-mono text-[11px] text-[#B6A8D9] truncate mt-0.5">
+                          {dep.url}
+                        </div>
+                      </div>
                       <StatusBadge status={dep.status} />
-                    </td>
-                    <td className="px-5 py-3.5 text-right font-mono text-slate-200 tabular-nums">
-                      {dep.duration}
-                    </td>
-                    <td className="px-5 py-3.5 text-right text-slate-400">{dep.createdAt}</td>
-                    <td className="px-5 py-3.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedDeploymentId(dep.id);
-                          setActiveTab('logs');
-                        }}
-                        className="text-[#42B9FF] hover:text-[#C4B5FD] font-semibold transition-colors"
-                      >
-                        Inspect
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-[#B6A8D9]">
+                      <span className="inline-flex items-center gap-1 text-[#DDD6FE]">
+                        <GitBranch className="w-3 h-3 text-[#42B9FF]" aria-hidden="true" />
+                        <span>{dep.branch}</span>
+                      </span>
+                      <span aria-hidden="true" className="text-[#8257FF]/50">
+                        ·
+                      </span>
+                      <span>{dep.commitSha}</span>
+                      <span aria-hidden="true" className="text-[#8257FF]/50">
+                        ·
+                      </span>
+                      <span>{dep.environment}</span>
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-white/[0.06] flex items-center justify-between gap-2 text-xs">
+                    <span className="font-mono text-[11px] text-[#B6A8D9] tabular-nums">
+                      {dep.duration} · {dep.createdAt}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedDeploymentId(dep.id);
+                        setActiveTab('logs');
+                      }}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#42B9FF] hover:text-white transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <span>Logs</span>
+                      <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </motion.div>
+              ))}
+            </div>
+          )}
+
+          <div className="rounded-2xl pf-panel overflow-hidden">
+            {deployments.length === 0 ? (
+              <div className="p-12 text-center space-y-2">
+                <p className="text-sm font-semibold text-white">No deployments recorded yet</p>
+                <p className="text-xs text-[#B6A8D9] max-w-sm mx-auto">
+                  Stage a preview deployment above to generate build logs and inspect edge telemetry.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#100C20]/95 text-[#B6A8D9] border-b border-white/[0.08]">
+                    <tr>
+                      <th className="px-5 py-3.5 font-medium">Project</th>
+                      <th className="px-5 py-3.5 font-medium">Environment</th>
+                      <th className="px-5 py-3.5 font-medium">Branch / Commit</th>
+                      <th className="px-5 py-3.5 font-medium">Status</th>
+                      <th className="px-5 py-3.5 font-medium text-right">Duration</th>
+                      <th className="px-5 py-3.5 font-medium text-right">Created</th>
+                      <th className="px-5 py-3.5 font-medium text-right">Logs</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.06]">
+                    {deployments.map((dep) => (
+                      <tr key={dep.id} className="hover:bg-white/[0.03] transition-colors">
+                        <td className="px-5 py-3.5">
+                          <div className="font-medium text-white">{dep.projectName}</div>
+                          <div className="font-mono text-[11px] text-[#B6A8D9] mt-0.5">{dep.url}</div>
+                        </td>
+                        <td className="px-5 py-3.5 text-[#DDD6FE]">{dep.environment}</td>
+                        <td className="px-5 py-3.5 font-mono text-[#B6A8D9]">
+                          {dep.branch} · {dep.commitSha}
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <StatusBadge status={dep.status} />
+                        </td>
+                        <td className="px-5 py-3.5 text-right font-mono text-[#EDE9FE] tabular-nums">
+                          {dep.duration}
+                        </td>
+                        <td className="px-5 py-3.5 text-right text-[#B6A8D9] tabular-nums">{dep.createdAt}</td>
+                        <td className="px-5 py-3.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedDeploymentId(dep.id);
+                              setActiveTab('logs');
+                            }}
+                            className="text-[#42B9FF] hover:text-[#C4B5FD] font-semibold transition-colors whitespace-nowrap"
+                          >
+                            Inspect
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}
 
       {/* BUILD LOGS */}
-      {activeTab === 'logs' && activeDeployment && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-4 rounded-2xl bg-[#211638]/75 backdrop-blur-xl border border-[#8257FF]/20 divide-y divide-white/[0.06] self-start overflow-hidden">
-            {deployments.map((dep) => (
-              <button
-                key={dep.id}
-                type="button"
-                onClick={() => setSelectedDeploymentId(dep.id)}
-                className={`w-full text-left p-4 transition-colors ${
-                  activeDeployment.id === dep.id
-                    ? 'bg-[#8257FF]/15 border-l-2 border-l-[#42B9FF]'
-                    : 'hover:bg-white/[0.04]'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-white truncate">
-                    {dep.projectName}
-                  </span>
-                  <StatusBadge status={dep.status} />
-                </div>
-                <div className="text-[11px] font-mono text-[#B6A8D9] mt-1">
-                  {dep.environment} · {dep.commitSha} · {dep.createdAt}
-                </div>
-              </button>
-            ))}
-          </div>
+      {activeTab === 'logs' && (
+        activeDeployment ? (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-4 rounded-2xl pf-panel p-2 space-y-1.5 self-start overflow-hidden">
+              {deployments.map((dep) => {
+                const isSelected = activeDeployment.id === dep.id;
+                return (
+                  <button
+                    key={dep.id}
+                    type="button"
+                    onClick={() => setSelectedDeploymentId(dep.id)}
+                    className={`w-full text-left p-3.5 rounded-xl border transition-all ${
+                      isSelected
+                        ? 'bg-[#8257FF]/18 border-[#8257FF]/50 shadow-[0_0_20px_rgba(130,87,255,0.16)]'
+                        : 'border-transparent hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-white truncate">
+                        {dep.projectName}
+                      </span>
+                      <StatusBadge status={dep.status} />
+                    </div>
+                    <div className="text-[11px] font-mono text-[#B6A8D9] mt-1">
+                      {dep.environment} · {dep.commitSha} · {dep.createdAt}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
 
-          <div className="lg:col-span-8 rounded-2xl bg-[#211638]/75 backdrop-blur-xl border border-[#8257FF]/20 overflow-hidden">
-            <div className="px-5 py-3 border-b border-white/[0.08] flex items-center justify-between text-xs bg-[#17102B]/80">
-              <span className="font-semibold text-white">
-                Build Output · {activeDeployment.projectName}
-              </span>
-              <span className="font-mono text-[#B6A8D9]">{activeDeployment.commitSha}</span>
-            </div>
-            <div className="p-5 bg-[#080817] font-mono text-xs leading-6 text-slate-300 space-y-1 overflow-x-auto">
-              {activeDeployment.logs.map((line, idx) => (
-                <div
-                  key={idx}
-                  className={line.toLowerCase().includes('error') ? 'text-[#C4B5FD]' : 'text-slate-300'}
-                >
-                  {line}
-                </div>
-              ))}
+            <div className="lg:col-span-8 rounded-2xl pf-panel overflow-hidden">
+              <div className="px-5 py-3 border-b border-white/[0.08] flex items-center justify-between text-xs bg-[#100C20]/90">
+                <span className="font-semibold text-white inline-flex items-center gap-2">
+                  <Terminal className="w-3.5 h-3.5 text-[#42B9FF]" aria-hidden="true" />
+                  <span>Build Output · {activeDeployment.projectName}</span>
+                </span>
+                <span className="font-mono text-[#B6A8D9]">{activeDeployment.commitSha}</span>
+              </div>
+              <div className="p-5 bg-[#080817] font-mono text-xs leading-6 text-[#DDD6FE] space-y-1 overflow-x-auto">
+                {activeDeployment.logs.map((line, idx) => (
+                  <div
+                    key={idx}
+                    className={line.toLowerCase().includes('error') ? 'text-[#C4B5FD]' : 'text-[#DDD6FE]/90'}
+                  >
+                    {line}
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
+        ) : (
+          <div className="pf-panel p-12 rounded-2xl text-center text-xs text-[#B6A8D9]">
+            No deployment build logs available yet.
+          </div>
+        )
       )}
 
       {/* ENVIRONMENT VARIABLES */}

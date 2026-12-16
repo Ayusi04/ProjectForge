@@ -339,27 +339,27 @@ export default function App() {
   if (route.name === 'builder') {
     if (!activeProject) {
       return (
-        <div className="min-h-screen bg-[#080808] text-slate-100 flex items-center justify-center p-6">
-          <div className="max-w-md w-full rounded-2xl bg-[#171313] border border-red-500/20 p-7 text-center space-y-4">
+        <div className="min-h-screen bg-[#080817] text-slate-100 flex items-center justify-center p-6">
+          <div className="max-w-md w-full rounded-2xl pf-panel border border-[#8257FF]/25 p-7 text-center space-y-4">
             {store.projectsLoading ? (
               <>
-                <Loader2 className="w-8 h-8 text-[#FF2020] animate-spin mx-auto" />
+                <Loader2 className="w-8 h-8 text-[#42B9FF] animate-spin mx-auto" />
                 <h2 className="font-display text-lg font-semibold text-white">
                   Loading Your Workspace...
                 </h2>
-                <p className="text-xs text-[#A1A1AA]">
+                <p className="text-xs text-[#A99FD1]">
                   Fetching your projects, files, and settings from Supabase.
                 </p>
               </>
             ) : (
               <>
-                <div className="w-12 h-12 rounded-2xl bg-red-500/10 border border-red-500/25 flex items-center justify-center mx-auto text-[#FF2020]">
+                <div className="w-12 h-12 rounded-2xl bg-[#8257FF]/15 border border-[#8257FF]/35 flex items-center justify-center mx-auto text-[#42B9FF]">
                   <FolderKanban className="w-5 h-5" />
                 </div>
                 <h2 className="font-display text-lg font-semibold text-white">
                   No Active Project Selected
                 </h2>
-                <p className="text-xs text-[#A1A1AA] leading-relaxed">
+                <p className="text-xs text-[#A99FD1] leading-relaxed">
                   {store.projectsError ||
                     'Create your first Supabase-backed project or choose one from your workspace.'}
                 </p>
@@ -367,15 +367,15 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setCreateModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-xl bg-gradient-to-r from-[#8B0000] to-[#FF2020] text-white"
+                    className="btn-purple-gradient inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl text-white"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    Create Project
+                    <span>Create Project</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => navigate({ name: 'projects' })}
-                    className="px-4 py-2 text-xs font-medium rounded-xl bg-[#101010] border border-white/10 text-[#A1A1AA] hover:text-white transition-colors"
+                    className="px-4 py-2 text-xs font-medium rounded-xl bg-[#0B0B1B] border border-white/[0.1] text-[#A99FD1] hover:text-white hover:border-[#8257FF]/45 transition-colors"
                   >
                     Back to Projects
                   </button>
@@ -619,18 +619,20 @@ export default function App() {
               onNavigate={navigate}
             />
           ) : (
-            <div className="max-w-xl mx-auto my-12 p-8 rounded-2xl bg-[#17102B]/90 border border-rose-400/30 text-center space-y-4">
-              <ShieldAlert className="w-10 h-10 text-rose-400 mx-auto" aria-hidden="true" />
+            <div className="max-w-xl mx-auto my-12 p-8 rounded-2xl pf-panel border border-[#8257FF]/30 text-center space-y-4">
+              <div className="w-12 h-12 rounded-2xl bg-[#8257FF]/15 border border-[#8257FF]/35 flex items-center justify-center mx-auto">
+                <ShieldAlert className="w-6 h-6 text-[#C4B5FD]" aria-hidden="true" />
+              </div>
               <h2 className="font-display text-xl font-semibold text-white">
                 Administrator Access Required
               </h2>
-              <p className="text-xs text-[#B6A8D9] leading-relaxed">
+              <p className="text-xs text-[#A99FD1] leading-relaxed">
                 Your verified account ({serverUser.email}) does not have administrator privileges.
               </p>
               <button
                 type="button"
                 onClick={() => navigate({ name: 'dashboard' })}
-                className="px-4 py-2 text-xs font-medium rounded-xl bg-[#080817] border border-white/15 text-white hover:border-[#8257FF]/50 transition-colors"
+                className="px-4 py-2 text-xs font-medium rounded-xl bg-[#0B0B1B] border border-white/[0.12] text-white hover:border-[#8257FF]/50 transition-colors"
               >
                 Return to Dashboard
               </button>

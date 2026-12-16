@@ -71,7 +71,7 @@ export function WorkspaceTopBar({
   };
 
   return (
-    <header className="h-14 px-4 bg-[#17102B]/95 backdrop-blur-xl border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0 overflow-x-auto select-none relative z-30">
+    <header className="h-14 px-4 bg-[#0B0B1B]/95 backdrop-blur-xl border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0 overflow-x-auto select-none relative z-30">
       {/* Left Zone: Back Button, Project Switcher & Save Status */}
       <div className="flex items-center gap-2.5 min-w-0 shrink-0">
         <button
@@ -115,10 +115,10 @@ export function WorkspaceTopBar({
           }
           className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 border ${
             saveError
-              ? 'text-rose-200 bg-rose-500/15 border-rose-400/40'
+              ? 'text-[#EDE9FE] bg-[#8257FF]/20 border-[#C4B5FD]/45'
               : hasUnsavedChanges
                 ? 'text-[#42B9FF] bg-[#42B9FF]/15 border-[#42B9FF]/40 hover:bg-[#42B9FF]/25 shadow-sm'
-                : 'text-[#DDD6FE] border-white/[0.08] bg-[#080817] hover:text-white'
+                : 'text-[#DDD6FE] border-white/[0.08] bg-[#080817] hover:text-white hover:border-[#8257FF]/35'
           }`}
         >
           {isSaving ? (

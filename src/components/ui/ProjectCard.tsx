@@ -82,8 +82,8 @@ export function ProjectCard({
   return (
     <motion.div
       whileHover={{ y: -4 }}
-      transition={{ type: 'spring', stiffness: 350, damping: 26 }}
-      className="group relative rounded-2xl bg-[#211638]/75 backdrop-blur-xl border border-[#8257FF]/22 hover:border-[#42B9FF]/45 transition-colors duration-300 flex flex-col justify-between overflow-hidden shadow-[0_14px_36px_-14px_rgba(4,4,15,0.72)] hover:shadow-[0_18px_44px_-12px_rgba(130,87,255,0.26)]"
+      transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+      className="group relative rounded-2xl bg-[#100C20]/88 backdrop-blur-xl border border-[#8257FF]/22 hover:border-[#42B9FF]/45 transition-colors duration-300 flex flex-col justify-between overflow-hidden shadow-[0_14px_36px_-14px_rgba(4,4,15,0.75)] hover:shadow-[0_18px_44px_-12px_rgba(130,87,255,0.28)]"
     >
       <div>
         {/* Project Preview Thumbnail */}
@@ -91,7 +91,8 @@ export function ProjectCard({
           onClick={() => onOpenProject(project.id)}
           className={`aspect-[16/9] w-full bg-gradient-to-br ${getThumbnailGradient()} p-4 relative cursor-pointer border-b border-[#8257FF]/15 overflow-hidden flex flex-col justify-between`}
         >
-          <div className="absolute -top-10 -right-10 w-36 h-36 rounded-full bg-[#8257FF]/20 blur-2xl pointer-events-none group-hover:bg-[#42B9FF]/22 transition-colors duration-300" />
+          <div className="pf-grid-pattern absolute inset-0 opacity-35 pointer-events-none" />
+          <div className="absolute -top-10 -right-10 w-36 h-36 rounded-full bg-[#8257FF]/20 blur-2xl pointer-events-none group-hover:bg-[#42B9FF]/24 transition-colors duration-300" />
 
           <div className="relative z-10 flex items-center justify-between gap-2">
             <span className="font-mono text-[11px] tracking-wide text-[#DCD4F5]">
@@ -100,20 +101,48 @@ export function ProjectCard({
             <StatusBadge status={project.status} />
           </div>
 
-          <div className="relative z-10 rounded-xl bg-[#080817]/88 border border-[#8257FF]/20 group-hover:border-[#42B9FF]/35 p-3 backdrop-blur-md shadow-md space-y-1.5 transition-all duration-300 group-hover:scale-[1.015]">
+          <div className="relative z-10 rounded-xl bg-[#080817]/90 border border-[#8257FF]/22 group-hover:border-[#42B9FF]/40 p-3 backdrop-blur-md shadow-md space-y-2 transition-all duration-300 group-hover:scale-[1.015]">
             <div className="flex items-center justify-between text-[11px] text-[#DCD4F5]">
-              <span className="font-mono font-medium truncate max-w-[160px] text-white">
-                {project.files[0]?.name || 'App.tsx'}
-              </span>
-              <span className="font-mono text-[10px] text-[#B6A8D9] tabular-nums">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#8257FF] shrink-0" />
+                <span className="font-mono font-medium truncate max-w-[140px] text-white">
+                  {project.files[0]?.name || 'App.tsx'}
+                </span>
+              </div>
+              <span className="font-mono text-[10px] text-[#B6A8D9] tabular-nums shrink-0">
                 {project.files.length} files
               </span>
             </div>
-            <div className="space-y-1">
-              <div className="h-1.5 bg-gradient-to-r from-[#8257FF]/75 to-[#42B9FF]/55 rounded-full w-4/5" />
-              <div className="h-1.5 bg-gradient-to-r from-[#42B9FF]/45 to-[#8257FF]/30 rounded-full w-3/5" />
-              <div className="h-1.5 bg-[#8257FF]/20 rounded-full w-1/2" />
-            </div>
+
+            {project.previewVariant === 'telemetry' ? (
+              <div className="flex items-end gap-1.5 h-7 pt-1">
+                {[38, 62, 48, 84, 68, 95, 74].map((h, i) => (
+                  <span
+                    key={i}
+                    style={{ height: `${h}%` }}
+                    className="flex-1 rounded-sm bg-gradient-to-t from-[#8257FF]/70 to-[#42B9FF]/80 opacity-85"
+                  />
+                ))}
+              </div>
+            ) : project.previewVariant === 'commerce' ? (
+              <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                {[0, 1, 2].map((cell) => (
+                  <div
+                    key={cell}
+                    className="h-6 rounded-md bg-[#1A1432] border border-[#8257FF]/25 flex items-center justify-between px-1.5"
+                  >
+                    <span className="w-2.5 h-2.5 rounded-sm bg-[#42B9FF]/45" />
+                    <span className="w-4 h-1 rounded-full bg-[#C4B5FD]/50" />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="h-1.5 bg-gradient-to-r from-[#8257FF]/80 to-[#42B9FF]/60 rounded-full w-4/5" />
+                <div className="h-1.5 bg-gradient-to-r from-[#42B9FF]/45 to-[#8257FF]/30 rounded-full w-3/5" />
+                <div className="h-1.5 bg-[#8257FF]/22 rounded-full w-1/2" />
+              </div>
+            )}
           </div>
         </div>
 
@@ -247,9 +276,9 @@ export function ProjectCard({
                             showFeedback('Project preserved');
                           }
                         }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 text-[#B6A8D9] hover:text-rose-200 hover:bg-rose-500/15 transition-colors text-left"
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-[#B6A8D9] hover:text-white hover:bg-[#8257FF]/20 transition-colors text-left"
                       >
-                        <Trash2 className="w-3.5 h-3.5 text-rose-300/80" />
+                        <Trash2 className="w-3.5 h-3.5 text-[#C4B5FD]" />
                         <span>Delete Project</span>
                       </button>
                     </div>

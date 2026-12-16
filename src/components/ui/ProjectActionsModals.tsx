@@ -115,7 +115,7 @@ export function RenameProjectModal({ project, onClose, onSave }: RenameProjectMo
         </div>
 
         {error && (
-          <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/35 text-xs text-rose-200">
+          <div className="p-2.5 rounded-xl bg-[#8257FF]/15 border border-[#C4B5FD]/40 text-xs text-[#DDD6FE]">
             {error}
           </div>
         )}
@@ -183,8 +183,8 @@ export function DeleteProjectModal({
       subtitle="This permanently removes the project, its source files, version snapshots, and settings."
     >
       <div className="space-y-4">
-        <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-400/25 text-xs text-slate-200 flex items-start gap-3">
-          <Trash2 className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
+        <div className="p-3.5 rounded-xl bg-[#8257FF]/12 border border-[#C4B5FD]/30 text-xs text-slate-200 flex items-start gap-3">
+          <Trash2 className="w-4 h-4 text-[#C4B5FD] shrink-0 mt-0.5" />
           <div>
             Are you sure you want to delete{' '}
             <span className="font-semibold text-white">{project?.name}</span> ({project?.files.length ?? 0}{' '}
@@ -193,7 +193,7 @@ export function DeleteProjectModal({
         </div>
 
         {error && (
-          <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/35 text-xs text-rose-200">
+          <div className="p-2.5 rounded-xl bg-[#8257FF]/15 border border-[#C4B5FD]/40 text-xs text-[#DDD6FE]">
             {error}
           </div>
         )}
@@ -210,7 +210,7 @@ export function DeleteProjectModal({
             type="button"
             disabled={deleting}
             onClick={() => void handleDelete()}
-            className="px-4 py-2 text-xs font-semibold text-white rounded-xl bg-rose-600 hover:bg-rose-500 transition-colors disabled:opacity-50"
+            className="px-4 py-2 text-xs font-semibold text-white rounded-xl bg-[#8257FF]/28 border border-[#C4B5FD]/45 hover:bg-[#8257FF]/45 transition-colors disabled:opacity-50"
           >
             {deleting ? 'Deleting...' : 'Delete Permanently'}
           </button>

@@ -115,7 +115,7 @@ export function CenterPreviewPanel({
       className="flex flex-col h-full bg-[#080817] min-h-0"
     >
       {/* Browser-Style Preview Chrome Toolbar */}
-      <div className="px-3.5 py-2 border-b border-white/[0.08] bg-[#17102B]/90 backdrop-blur-md flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+      <div className="px-3.5 py-2 border-b border-white/[0.08] bg-[#100C20]/95 backdrop-blur-md flex flex-wrap items-center justify-between gap-2.5 shrink-0">
         {/* Window Chrome + Viewport Controls */}
         <div className="flex items-center gap-2.5">
           <div className="hidden sm:flex items-center gap-1.5 mr-1" aria-hidden="true">
@@ -161,15 +161,15 @@ export function CenterPreviewPanel({
         {/* Browser Address Bar */}
         <div className="flex-1 min-w-[120px] max-w-md px-3 py-1 rounded-lg bg-[#080817] border border-white/[0.08] text-xs font-mono text-[#DDD6FE] truncate flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 truncate">
-            <span
-              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                bundleError || runtimeError
-                  ? 'bg-[#C4B5FD]'
-                  : isBundling
-                    ? 'bg-[#42B9FF] animate-pulse'
-                    : 'bg-[#42B9FF]'
-              }`}
-            />
+            {isBundling ? (
+              <Loader2 className="w-3 h-3 text-[#42B9FF] animate-spin shrink-0" aria-hidden="true" />
+            ) : (
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  bundleError || runtimeError ? 'bg-[#C4B5FD]' : 'bg-[#42B9FF]'
+                }`}
+              />
+            )}
             <span className="truncate">{activeUrl}</span>
           </span>
           {previewMode === 'sandbox' && entryPath && (
@@ -185,24 +185,36 @@ export function CenterPreviewPanel({
             <button
               type="button"
               onClick={() => setPreviewMode('sandbox')}
-              className={`px-2 py-1 text-[10px] font-semibold rounded-md transition-colors ${
-                previewMode === 'sandbox'
-                  ? 'bg-[#8257FF]/25 text-white border border-[#8257FF]/45'
-                  : 'text-[#B6A8D9] hover:text-white'
+              className={`relative px-2 py-1 text-[10px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+                previewMode === 'sandbox' ? 'text-white' : 'text-[#B6A8D9] hover:text-white'
               }`}
             >
-              Sandbox
+              {previewMode === 'sandbox' && (
+                <motion.span
+                  layoutId="pf-preview-mode-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-md bg-[#8257FF]/28 border border-[#8257FF]/45"
+                  aria-hidden="true"
+                />
+              )}
+              <span className="relative z-10">Sandbox</span>
             </button>
             <button
               type="button"
               onClick={() => setPreviewMode('cloud')}
-              className={`px-2 py-1 text-[10px] font-semibold rounded-md transition-colors ${
-                previewMode === 'cloud'
-                  ? 'bg-[#42B9FF]/20 text-white border border-[#42B9FF]/40'
-                  : 'text-[#B6A8D9] hover:text-white'
+              className={`relative px-2 py-1 text-[10px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+                previewMode === 'cloud' ? 'text-white' : 'text-[#B6A8D9] hover:text-white'
               }`}
             >
-              Cloud URL
+              {previewMode === 'cloud' && (
+                <motion.span
+                  layoutId="pf-preview-mode-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-md bg-[#42B9FF]/22 border border-[#42B9FF]/45"
+                  aria-hidden="true"
+                />
+              )}
+              <span className="relative z-10">Cloud URL</span>
             </button>
           </div>
 
@@ -228,7 +240,7 @@ export function CenterPreviewPanel({
       </div>
 
       {/* Preview Status Bar */}
-      <div className="px-3.5 py-1.5 border-b border-white/[0.06] bg-[#17102B]/55 flex items-center justify-between gap-2 text-[11px] text-[#B6A8D9] shrink-0">
+      <div className="px-3.5 py-1.5 border-b border-white/[0.06] bg-[#0B0B1B]/90 flex items-center justify-between gap-2 text-[11px] text-[#B6A8D9] shrink-0">
         {previewMode === 'cloud' ? (
           <span className="inline-flex items-center gap-1.5">
             <Cloud className="w-3.5 h-3.5 text-[#42B9FF]" aria-hidden="true" />

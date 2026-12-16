@@ -364,7 +364,7 @@ export function AuthPage({
               )}
 
               {error && (
-                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-400/30 text-xs text-rose-200">
+                <div className="p-3 rounded-xl bg-[#8257FF]/15 border border-[#C4B5FD]/35 text-xs text-[#EDE9FE]">
                   {error}
                 </div>
               )}

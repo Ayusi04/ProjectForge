@@ -235,7 +235,7 @@ export function IntegrationsPage({
       )}
 
       {/* Primary Integrations Grid: Supabase + GitHub */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
         {/* SUPABASE CARD */}
         <section
           aria-label="Supabase integration configuration"
@@ -626,7 +626,7 @@ export function IntegrationsPage({
             ].map((item) => (
               <div
                 key={item.label}
-                className="p-3.5 rounded-xl bg-[#080817]/85 border border-white/10 space-y-1.5"
+                className="p-3.5 rounded-xl bg-[#080817]/90 border border-white/[0.08] hover:border-[#8257FF]/35 transition-colors space-y-1.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-medium text-slate-200 truncate">{item.label}</span>

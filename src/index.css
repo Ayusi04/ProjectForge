@@ -9,29 +9,40 @@
 
 :root {
   --pf-bg: #080817;
-  --pf-sidebar: #17102B;
-  --pf-surface: #211638;
-  --pf-surface-elevated: #281B45;
+  --pf-bg-charcoal: #0B0B1B;
+  --pf-sidebar: #120E24;
+  --pf-surface: #1A1432;
+  --pf-surface-elevated: #231B42;
   --pf-accent-purple: #8257FF;
   --pf-accent-blue: #42B9FF;
-  --pf-text-muted: #B6A8D9;
-  --pf-border: rgba(130, 87, 255, 0.24);
+  --pf-text-primary: #F8FAFC;
+  --pf-text-muted: #A99FD1;
+  --pf-border-subtle: rgba(255, 255, 255, 0.08);
+  --pf-border-glow: rgba(130, 87, 255, 0.28);
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
     background-color: #080817;
-    color: #FFFFFF;
+    color: #F8FAFC;
     scroll-behavior: smooth;
+    color-scheme: dark;
   }
 
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
+    text-wrap: balance;
   }
 
   code, pre, .font-mono {
     font-family: var(--font-mono);
+  }
+
+  button:not(:disabled),
+  a[href],
+  select:not(:disabled) {
+    cursor: pointer;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -61,15 +72,15 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(130, 87, 255, 0.32);
+  background: rgba(130, 87, 255, 0.28);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(66, 185, 255, 0.5);
+  background: rgba(66, 185, 255, 0.45);
 }
 
-/* Ambient orb, subtle wave flow & particle motion */
+/* Ambient orb, subtle wave flow, skeleton shimmer & particle motion */
 @keyframes pf-ambient-drift {
   0%, 100% {
     opacity: 0.24;
@@ -83,11 +94,11 @@
 
 @keyframes pf-wave-ambient-pulse {
   0%, 100% {
-    opacity: 0.45;
+    opacity: 0.42;
     transform: translate3d(0, 0, 0) scale(1);
   }
   50% {
-    opacity: 0.78;
+    opacity: 0.72;
     transform: translate3d(-14px, 10px, 0) scale(1.05);
   }
 }
@@ -126,7 +137,7 @@
   }
   50% {
     transform: translate3d(10px, -18px, 0) scale(1.12);
-    opacity: 0.52;
+    opacity: 0.5;
   }
 }
 
@@ -144,10 +155,19 @@
 
 @keyframes pf-glow-pulse {
   0%, 100% {
-    box-shadow: 0 0 20px rgba(130, 87, 255, 0.25);
+    box-shadow: 0 0 20px rgba(130, 87, 255, 0.22);
   }
   50% {
-    box-shadow: 0 0 34px rgba(130, 87, 255, 0.42), 0 0 54px rgba(66, 185, 255, 0.22);
+    box-shadow: 0 0 34px rgba(130, 87, 255, 0.38), 0 0 54px rgba(66, 185, 255, 0.2);
+  }
+}
+
+@keyframes pf-shimmer {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(100%, 0, 0);
   }
 }
 
@@ -199,6 +219,25 @@
   animation: pf-glow-pulse 4s ease-in-out infinite;
 }
 
+.pf-skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: rgba(35, 27, 66, 0.55);
+}
+
+.pf-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(130, 87, 255, 0.14) 50%,
+    transparent 100%
+  );
+  animation: pf-shimmer 1.8s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-futuristic-ambient,
   .pf-wave-ambient,
@@ -212,48 +251,89 @@
   .pf-wave-bob-fast,
   .animate-pf-particle,
   .animate-purple-glow,
-  .pf-animated-border {
+  .pf-animated-border,
+  .pf-skeleton::after {
     animation: none !important;
   }
+}
+
+/* Subtle engineering grid background texture */
+.pf-grid-pattern {
+  background-image:
+    linear-gradient(to right, rgba(130, 87, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(130, 87, 255, 0.06) 1px, transparent 1px);
+  background-size: 48px 48px;
 }
 
 /* Animated gradient border wrapper for AI Builder & flagship surfaces */
 .pf-animated-border {
   position: relative;
-  background: linear-gradient(120deg, rgba(130, 87, 255, 0.58), rgba(66, 185, 255, 0.55), rgba(167, 139, 250, 0.52), rgba(130, 87, 255, 0.58));
+  background: linear-gradient(
+    120deg,
+    rgba(130, 87, 255, 0.62),
+    rgba(66, 185, 255, 0.58),
+    rgba(196, 181, 253, 0.48),
+    rgba(130, 87, 255, 0.62)
+  );
   background-size: 260% 260%;
-  animation: pf-gradient-flow 8s ease infinite;
+  animation: pf-gradient-flow 9s ease infinite;
 }
 
 /* Primary Royal Purple -> Electric Blue CTA */
 .btn-purple-gradient {
   background: linear-gradient(135deg, #8257FF 0%, #6366F1 52%, #42B9FF 100%);
   color: #FFFFFF;
-  box-shadow: 0 4px 24px rgba(130, 87, 255, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, filter 0.2s ease;
+  box-shadow:
+    0 4px 22px rgba(130, 87, 255, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  transition:
+    transform 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.18s ease,
+    filter 0.18s ease;
 }
 
 .btn-purple-gradient:hover:not(:disabled) {
-  box-shadow: 0 8px 32px rgba(130, 87, 255, 0.48), 0 0 24px rgba(66, 185, 255, 0.35);
+  box-shadow:
+    0 8px 30px rgba(130, 87, 255, 0.46),
+    0 0 22px rgba(66, 185, 255, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
   filter: brightness(1.07);
   transform: translateY(-1px);
 }
 
 .btn-purple-gradient:active:not(:disabled) {
-  transform: translateY(0) scale(0.98);
+  transform: translateY(0) scale(0.985);
 }
 
-/* Glassmorphism Rich Dark Violet Surfaces (#211638) */
+/* Refined Charcoal-Violet Surface Cards (Linear/Vercel Precision) */
 .card-glass-purple,
 .pf-glass {
-  background-color: rgba(33, 22, 56, 0.72);
+  background-color: rgba(20, 15, 39, 0.78);
   backdrop-filter: blur(18px);
-  border: 1px solid rgba(130, 87, 255, 0.22);
-  box-shadow: 0 14px 36px -14px rgba(4, 4, 15, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 14px 36px -16px rgba(4, 4, 15, 0.78),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition:
+    border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .card-glass-purple:hover {
-  border-color: rgba(66, 185, 255, 0.42);
-  box-shadow: 0 18px 44px -12px rgba(130, 87, 255, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  border-color: rgba(130, 87, 255, 0.36);
+  box-shadow:
+    0 18px 44px -14px rgba(130, 87, 255, 0.2),
+    0 0 0 1px rgba(66, 185, 255, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Secondary crisp charcoal surface without hover lift (for forms, tables, panels) */
+.pf-panel {
+  background-color: rgba(16, 13, 32, 0.86);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 14px 36px -16px rgba(4, 4, 15, 0.75),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }

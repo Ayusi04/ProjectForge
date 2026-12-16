@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { motion } from 'motion/react';
 import {
   CheckCircle2,
   Database,
@@ -260,24 +261,32 @@ export function SettingsPage({
       </div>
 
       {/* Tabs Bar */}
-      <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#17102B]/85 border border-white/[0.08] overflow-x-auto">
+      <div className="flex items-center gap-1 p-1 rounded-xl bg-[#100C20]/90 border border-white/[0.08] overflow-x-auto">
         {tabs.map((tab) => {
           const Icon = tab.icon;
+          const active = activeTab === tab.id;
           return (
             <button
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${
-                activeTab === tab.id
-                  ? 'bg-[#8257FF]/25 text-white border border-[#8257FF]/45'
-                  : 'text-[#B6A8D9] hover:text-white hover:bg-white/[0.04]'
+              className={`relative flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                active ? 'text-white' : 'text-[#B6A8D9] hover:text-white'
               }`}
             >
+              {active && (
+                <motion.span
+                  layoutId="pf-settings-tab-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-lg bg-[#8257FF]/25 border border-[#8257FF]/45"
+                  aria-hidden="true"
+                />
+              )}
               <Icon
-                className={`w-3.5 h-3.5 ${activeTab === tab.id ? 'text-[#42B9FF]' : 'text-[#B6A8D9]'}`}
+                className={`relative z-10 w-3.5 h-3.5 ${active ? 'text-[#42B9FF]' : 'text-[#B6A8D9]'}`}
+                aria-hidden="true"
               />
-              <span>{tab.label}</span>
+              <span className="relative z-10">{tab.label}</span>
             </button>
           );
         })}
@@ -362,7 +371,7 @@ export function SettingsPage({
 
           <div className="flex items-center justify-between pt-3 border-t border-white/[0.08]">
             {profileError ? (
-              <span className="text-xs text-rose-300">{profileError}</span>
+              <span className="text-xs text-[#C4B5FD]">{profileError}</span>
             ) : profileSaved ? (
               <span className="inline-flex items-center gap-1.5 text-xs text-[#42B9FF]">
                 <CheckCircle2 className="w-4 h-4" />
@@ -488,7 +497,7 @@ export function SettingsPage({
 
           <div className="flex items-center justify-between pt-3 border-t border-white/[0.08]">
             {appearanceError ? (
-              <span className="text-xs text-rose-300">{appearanceError}</span>
+              <span className="text-xs text-[#C4B5FD]">{appearanceError}</span>
             ) : appearanceSaved ? (
               <span className="inline-flex items-center gap-1.5 text-xs text-[#42B9FF]">
                 <CheckCircle2 className="w-4 h-4" />
@@ -585,7 +594,7 @@ export function SettingsPage({
 
           <div className="flex items-center justify-between pt-3 border-t border-white/[0.08]">
             {aiError ? (
-              <span className="text-xs text-rose-300">{aiError}</span>
+              <span className="text-xs text-[#C4B5FD]">{aiError}</span>
             ) : aiSaved ? (
               <span className="inline-flex items-center gap-1.5 text-xs text-[#42B9FF]">
                 <CheckCircle2 className="w-4 h-4" />
