@@ -1,5 +1,50 @@
 import path from 'path';
-import { Sandbox } from 'e2b';
+import type { Sandbox as E2BSandbox } from 'e2b';
+
+type E2BSandboxConstructor = typeof import('e2b').Sandbox;
+
+let cachedE2BSandbox: E2BSandboxConstructor | null = null;
+let e2bLoadPromise: Promise<E2BSandboxConstructor> | null = null;
+
+export function isE2BSdkLoaded(): boolean {
+  return cachedE2BSandbox !== null;
+}
+
+export async function loadE2BSandbox(): Promise<E2BSandboxConstructor> {
+  if (cachedE2BSandbox) {
+    return cachedE2BSandbox;
+  }
+  if (e2bLoadPromise) {
+    return e2bLoadPromise;
+  }
+
+  e2bLoadPromise = (async () => {
+    // Prefer the native ESM build (`e2b/dist/index.mjs`) so Node.js runtimes where
+    // CJS require(esm) is unavailable do not evaluate `e2b/dist/index.js` (CJS),
+    // which calls require("chalk") against ESM-only chalk@5.
+    // Fall back to the package root specifier `'e2b'` for future e2b releases that
+    // define an `exports` map pointing ESM imports directly to the ESM entrypoint.
+    try {
+      const esmMod = (await import('e2b/dist/index.mjs')) as unknown as {
+        Sandbox?: E2BSandboxConstructor;
+      };
+      if (esmMod?.Sandbox) {
+        cachedE2BSandbox = esmMod.Sandbox;
+        return cachedE2BSandbox;
+      }
+    } catch {
+      // Fall through to standard package specifier
+    }
+
+    const mod = await import('e2b');
+    cachedE2BSandbox = mod.Sandbox;
+    return cachedE2BSandbox;
+  })().finally(() => {
+    e2bLoadPromise = null;
+  });
+
+  return e2bLoadPromise;
+}
 
 export type CloudProviderId = 'e2b' | 'daytona';
 
@@ -40,7 +85,7 @@ export interface CloudWorkspaceSnapshot {
 interface ActiveSession {
   ownerUserId: string;
   snapshot: CloudWorkspaceSnapshot;
-  e2bSandbox?: Sandbox;
+  e2bSandbox?: E2BSandbox;
   devServerPid?: number;
 }
 
@@ -311,6 +356,7 @@ export async function startCloudWorkspace(params: {
     throw createMissingCredentialsError('e2b');
   }
 
+  const Sandbox = await loadE2BSandbox();
   const sandbox = await Sandbox.create({
     apiKey,
     timeoutMs: SANDBOX_TIMEOUT_MS,

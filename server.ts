@@ -16,16 +16,9 @@ import {
   type ChatHistoryTurn,
   type ProjectFileContext,
 } from './server/aiProviders.ts';
-import {
-  getCloudProvidersStatus,
-  getWorkspaceSnapshot,
-  runCloudCommandStream,
-  startCloudDevServer,
-  startCloudWorkspace,
-  stopCloudWorkspace,
-  syncCloudWorkspaceFiles,
-  type CloudFileInput,
-  type CloudProviderId,
+import type {
+  CloudFileInput,
+  CloudProviderId,
 } from './server/cloudProviders.ts';
 import {
   createAuthMiddlewares,
@@ -158,6 +151,16 @@ export interface CreateAppOptions {
   resolveUserRole?: RoleResolver;
   workspaceStore?: WorkspaceService;
   platformOps?: PlatformOpsService;
+}
+
+type CloudProvidersModule = typeof import('./server/cloudProviders.ts');
+let cloudProvidersModulePromise: Promise<CloudProvidersModule> | null = null;
+
+function loadCloudProviders(): Promise<CloudProvidersModule> {
+  if (!cloudProvidersModulePromise) {
+    cloudProvidersModulePromise = import('./server/cloudProviders.ts');
+  }
+  return cloudProvidersModulePromise;
 }
 
 function parseAiChangesBlockServer(rawText: string): {
@@ -456,7 +459,8 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
   // --- Cloud Execution Engine Routes ---
 
-  app.get('/api/cloud/providers', requireAuth, (_req, res) => {
+  app.get('/api/cloud/providers', requireAuth, async (_req, res) => {
+    const { getCloudProvidersStatus } = await loadCloudProviders();
     const providers = getCloudProvidersStatus();
     res.json({
       configured: providers.some((p) => p.configured),
@@ -464,8 +468,9 @@ export function createApp(options?: CreateAppOptions): express.Express {
     });
   });
 
-  app.get('/api/cloud/workspaces/:projectId', requireAuth, (req, res) => {
+  app.get('/api/cloud/workspaces/:projectId', requireAuth, async (req, res) => {
     try {
+      const { getWorkspaceSnapshot } = await loadCloudProviders();
       const snapshot = getWorkspaceSnapshot(req.params.projectId, req.authUser!.userId);
       res.json({ workspace: snapshot });
     } catch (err) {
@@ -495,6 +500,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
     const wsUser = req.authUser!;
     try {
       await assertCanUseCloud(wsUser.userId);
+      const { startCloudWorkspace } = await loadCloudProviders();
       const workspace = await startCloudWorkspace({
         projectId: body.projectId,
         ownerUserId: wsUser.userId,
@@ -519,6 +525,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
   app.post('/api/cloud/workspaces/:projectId/stop', requireAuth, async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
     try {
+      const { stopCloudWorkspace } = await loadCloudProviders();
       const workspace = await stopCloudWorkspace(req.params.projectId, req.authUser!.userId);
       res.json({ workspace });
     } catch (err) {
@@ -538,6 +545,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       return;
     }
     try {
+      const { syncCloudWorkspaceFiles } = await loadCloudProviders();
       const result = await syncCloudWorkspaceFiles(
         req.params.projectId,
         req.authUser!.userId,
@@ -562,6 +570,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
     }
 
     const wsUser = req.authUser!;
+    const { getWorkspaceSnapshot, runCloudCommandStream } = await loadCloudProviders();
     try {
       getWorkspaceSnapshot(req.params.projectId, wsUser.userId);
       await assertCanUseCloud(wsUser.userId);
@@ -611,6 +620,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
     if (!requireAllowedOrigin(req, res)) return;
     const body = req.body as { framework?: string };
     const wsUser = req.authUser!;
+    const { getWorkspaceSnapshot, startCloudDevServer } = await loadCloudProviders();
 
     try {
       getWorkspaceSnapshot(req.params.projectId, wsUser.userId);
@@ -1276,6 +1286,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       .getVercelIntegrationStatus(req.authUser!.userId)
       .catch(() => ({ configured: false, source: 'none', projectId: null, teamId: null }));
 
+    const { getCloudProvidersStatus } = await loadCloudProviders();
     res.json({
       supabase: {
         ...supabaseStatus,
