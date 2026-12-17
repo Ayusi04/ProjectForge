@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FolderKanban, Loader2, Plus, ShieldAlert } from 'lucide-react';
-import { CreateProjectModal } from './components/ui/CreateProjectModal';
+import { AlertCircle, CheckCircle2, FolderKanban, Loader2, Plus, RefreshCw, ShieldAlert, X } from 'lucide-react';
+import { CreateProjectModal, type CreateProjectModalResult } from './components/ui/CreateProjectModal';
 import { DashboardLayout } from './components/layout/DashboardLayout';
 import { useNavigation } from './hooks/useNavigation';
 import { useProjectStore } from './hooks/useProjectStore';
@@ -20,12 +20,15 @@ import { ProjectsPage } from './pages/ProjectsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TemplatesPage } from './pages/TemplatesPage';
 import { getAuthAccessToken, signOutClient } from './services/authClientService';
-import {
-  checkProjectCreationAllowed,
-  fetchAuthSession,
-  syncWorkspaceMetrics,
-} from './services/billingService';
-import type { ProjectFramework, ServerSessionUser } from './types';
+import { fetchAuthSession, syncWorkspaceMetrics } from './services/billingService';
+import { fetchProjectByIdApi } from './services/workspaceApiService';
+import type { ProjectFramework, ProjectStatus, ServerSessionUser } from './types';
+
+interface WorkspaceNotice {
+  type: 'success' | 'error';
+  message: string;
+  isQuotaError?: boolean;
+}
 
 export default function App() {
   const { route, navigate } = useNavigation();
@@ -34,14 +37,15 @@ export default function App() {
   const [recoveryMode, setRecoveryMode] = useState(false);
   const store = useProjectStore(Boolean(serverUser), serverUser?.userId);
   const [createModalOpen, setCreateModalOpen] = useState(false);
-  const [templateNotice, setTemplateNotice] = useState<string | null>(null);
+  const [workspaceNotice, setWorkspaceNotice] = useState<WorkspaceNotice | null>(null);
 
-  const activeProject =
-    store.projects.find(
-      (p) => p.id === (route.name === 'builder' ? route.projectId : store.activeProjectId)
-    ) ??
-    store.projects[0] ??
-    null;
+  const sidebarActiveProject =
+    store.projects.find((p) => p.id === store.activeProjectId) ?? store.projects[0] ?? null;
+
+  const builderProject =
+    route.name === 'builder' && route.projectId
+      ? (store.projects.find((p) => p.id === route.projectId) ?? null)
+      : null;
 
   const syncVerifiedSession = useCallback(async () => {
     const token = await getAuthAccessToken();
@@ -101,6 +105,21 @@ export default function App() {
     };
   }, [syncVerifiedSession, store.signOut]);
 
+  // Auto-dismiss success notices cleanly
+  useEffect(() => {
+    if (!workspaceNotice || workspaceNotice.type !== 'success') return;
+    const timer = window.setTimeout(() => setWorkspaceNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [workspaceNotice]);
+
+  // Hydrate fresh project data from Supabase whenever entering or refreshing a builder URL
+  const builderRouteProjectId = route.name === 'builder' ? route.projectId : '';
+  useEffect(() => {
+    if (!serverUser || route.name !== 'builder') return;
+    if (!builderRouteProjectId) return;
+    void store.openProject(builderRouteProjectId);
+  }, [serverUser, route.name, builderRouteProjectId, store.openProject]);
+
   // Keep server-side project count and workspace storage metrics synchronized for signed-in users
   useEffect(() => {
     if (!serverUser || store.projectsLoading) return;
@@ -131,6 +150,8 @@ export default function App() {
   );
 
   const handleOpenProject = (projectId: string) => {
+    if (!projectId) return;
+    setWorkspaceNotice(null);
     store.setActiveProject(projectId);
     navigate({ name: 'builder', projectId });
   };
@@ -139,15 +160,18 @@ export default function App() {
     name: string;
     description: string;
     framework: ProjectFramework;
-  }): Promise<string | void> => {
-    const check = await checkProjectCreationAllowed(store.projects.length);
-    if (!check.ok) {
-      return check.error || 'Project quota exceeded for your current plan.';
-    }
+  }): Promise<CreateProjectModalResult | void> => {
     const res = await store.createProject(input);
     if (res.error || !res.project) {
-      return res.error || 'Failed to create project.';
+      return {
+        error: res.error || 'Failed to create project.',
+        code: res.code,
+      };
     }
+    setWorkspaceNotice({
+      type: 'success',
+      message: `Created project "${res.project.name}".`,
+    });
     navigate({ name: 'builder', projectId: res.project.id });
   };
 
@@ -155,12 +179,7 @@ export default function App() {
     promptText: string,
     framework: ProjectFramework = 'React + Vite'
   ) => {
-    setTemplateNotice(null);
-    const check = await checkProjectCreationAllowed(store.projects.length);
-    if (!check.ok) {
-      setTemplateNotice(check.error || 'Project quota exceeded for your current plan.');
-      return;
-    }
+    setWorkspaceNotice(null);
     const words = promptText.trim().split(/\s+/).slice(0, 4).join(' ');
     const name = words.length > 0 ? words : 'New AI Project';
     const res = await store.createProject({
@@ -170,9 +189,17 @@ export default function App() {
       initialPrompt: promptText,
     });
     if (res.error || !res.project) {
-      setTemplateNotice(res.error || 'Failed to create project.');
+      setWorkspaceNotice({
+        type: 'error',
+        message: res.error || 'Failed to create project.',
+        isQuotaError: res.code === 'PROJECT_LIMIT_EXCEEDED',
+      });
       return;
     }
+    setWorkspaceNotice({
+      type: 'success',
+      message: `Created project "${res.project.name}".`,
+    });
     navigate({ name: 'builder', projectId: res.project.id });
   };
 
@@ -182,12 +209,7 @@ export default function App() {
     framework: ProjectFramework;
     previewVariant: 'ledger' | 'commerce' | 'telemetry';
   }) => {
-    setTemplateNotice(null);
-    const check = await checkProjectCreationAllowed(store.projects.length);
-    if (!check.ok) {
-      setTemplateNotice(check.error || 'Project quota exceeded. Upgrade your plan to create more projects.');
-      return;
-    }
+    setWorkspaceNotice(null);
     const res = await store.createProject({
       name: template.name,
       description: template.description,
@@ -195,38 +217,116 @@ export default function App() {
       previewVariant: template.previewVariant,
     });
     if (res.error || !res.project) {
-      setTemplateNotice(res.error || 'Failed to create project from template.');
+      setWorkspaceNotice({
+        type: 'error',
+        message: res.error || 'Failed to create project from template.',
+        isQuotaError: res.code === 'PROJECT_LIMIT_EXCEEDED',
+      });
       return;
     }
+    setWorkspaceNotice({
+      type: 'success',
+      message: `Created "${res.project.name}" from template.`,
+    });
     navigate({ name: 'builder', projectId: res.project.id });
   };
 
-  const handleDuplicateProject = async (projectId: string) => {
-    const source = store.projects.find((p) => p.id === projectId);
-    if (!source) return;
-    setTemplateNotice(null);
-    const check = await checkProjectCreationAllowed(store.projects.length);
-    if (!check.ok) {
-      setTemplateNotice(check.error || 'Project quota exceeded for your current plan.');
-      return;
+  const handleDuplicateProject = async (
+    projectId: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const cachedSource = store.projects.find((p) => p.id === projectId);
+    if (!cachedSource) {
+      const msg = 'Project not found.';
+      setWorkspaceNotice({ type: 'error', message: msg });
+      return { ok: false, error: msg };
     }
+    setWorkspaceNotice(null);
+
+    let fullSource = cachedSource;
+    if (serverUser && (!cachedSource.hydrated || cachedSource.files.length === 0)) {
+      try {
+        fullSource = await fetchProjectByIdApi(projectId);
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : 'Unable to load source project files to duplicate.';
+        setWorkspaceNotice({ type: 'error', message: msg });
+        return { ok: false, error: msg };
+      }
+    }
+
     const res = await store.createProject({
-      name: `${source.name} Copy`,
-      description: source.description,
-      framework: source.framework,
-      previewVariant: source.previewVariant,
-      folders: source.folders,
-      files: source.files.map((f) => ({
+      name: `${fullSource.name} Copy`,
+      description: fullSource.description,
+      framework: fullSource.framework,
+      previewVariant: fullSource.previewVariant,
+      folders: fullSource.folders,
+      files: fullSource.files.map((f) => ({
         path: f.path,
         content: f.content,
         language: f.language,
       })),
     });
     if (res.error || !res.project) {
-      setTemplateNotice(res.error || 'Failed to duplicate project.');
-      return;
+      const msg = res.error || 'Failed to duplicate project.';
+      setWorkspaceNotice({
+        type: 'error',
+        message: msg,
+        isQuotaError: res.code === 'PROJECT_LIMIT_EXCEEDED',
+      });
+      return { ok: false, error: msg };
     }
+    setWorkspaceNotice({
+      type: 'success',
+      message: `Duplicated "${fullSource.name}" as "${res.project.name}".`,
+    });
     navigate({ name: 'builder', projectId: res.project.id });
+    return { ok: true };
+  };
+
+  const handleUpdateProject = async (
+    projectId: string,
+    patch: Partial<{
+      name: string;
+      description: string;
+      framework: ProjectFramework;
+      status: ProjectStatus;
+      branch: string;
+      repoName: string | null;
+    }>
+  ) => {
+    const res = await store.updateProjectDetails(projectId, patch);
+    if (res.ok && res.project) {
+      setWorkspaceNotice({
+        type: 'success',
+        message: `Updated project "${res.project.name}".`,
+      });
+    } else if (res.error) {
+      setWorkspaceNotice({
+        type: 'error',
+        message: res.error,
+      });
+    }
+    return res;
+  };
+
+  const handleDeleteProject = async (projectId: string) => {
+    const targetName = store.projects.find((p) => p.id === projectId)?.name ?? 'project';
+    const res = await store.deleteProject(projectId);
+    if (res.ok) {
+      setWorkspaceNotice({
+        type: 'success',
+        message: `Deleted "${targetName}".`,
+      });
+      if (route.name === 'builder' && route.projectId === projectId) {
+        navigate({ name: 'projects' });
+      }
+    } else if (res.error) {
+      setWorkspaceNotice({
+        type: 'error',
+        message: res.error,
+      });
+    }
+    return res;
   };
 
   if (recoveryMode) {
@@ -259,8 +359,8 @@ export default function App() {
         onOpenDemoBuilder={() =>
           navigate(
             serverUser
-              ? activeProject
-                ? { name: 'builder', projectId: activeProject.id }
+              ? sidebarActiveProject
+                ? { name: 'builder', projectId: sidebarActiveProject.id }
                 : { name: 'projects' }
               : { name: 'login' }
           )
@@ -337,33 +437,69 @@ export default function App() {
   }
 
   if (route.name === 'builder') {
-    if (!activeProject) {
+    const isHydratingTarget =
+      Boolean(route.projectId) &&
+      store.activeProjectLoading &&
+      (!builderProject || !builderProject.hydrated);
+
+    if (!route.projectId || isHydratingTarget || !builderProject || !builderProject.hydrated) {
+      const isForbidden = store.activeProjectErrorCode === 'PROJECT_FORBIDDEN';
+      const isNotFound =
+        store.activeProjectErrorCode === 'PROJECT_NOT_FOUND' ||
+        store.activeProjectErrorCode === 'INVALID_UUID';
+      const showLoading =
+        isHydratingTarget ||
+        (Boolean(route.projectId) && store.projectsLoading && !store.activeProjectError);
+
       return (
         <div className="min-h-screen bg-[#080817] text-slate-100 flex items-center justify-center p-6">
           <div className="max-w-md w-full rounded-2xl pf-panel border border-[#8257FF]/25 p-7 text-center space-y-4">
-            {store.projectsLoading ? (
+            {showLoading ? (
               <>
                 <Loader2 className="w-8 h-8 text-[#42B9FF] animate-spin mx-auto" />
                 <h2 className="font-display text-lg font-semibold text-white">
-                  Loading Your Workspace...
+                  Loading Project Workspace...
                 </h2>
                 <p className="text-xs text-[#A99FD1]">
-                  Fetching your projects, files, and settings from Supabase.
+                  Hydrating files, version history, and settings from Supabase.
                 </p>
               </>
             ) : (
               <>
                 <div className="w-12 h-12 rounded-2xl bg-[#8257FF]/15 border border-[#8257FF]/35 flex items-center justify-center mx-auto text-[#42B9FF]">
-                  <FolderKanban className="w-5 h-5" />
+                  {isForbidden ? (
+                    <ShieldAlert className="w-5 h-5 text-[#C4B5FD]" />
+                  ) : (
+                    <FolderKanban className="w-5 h-5" />
+                  )}
                 </div>
                 <h2 className="font-display text-lg font-semibold text-white">
-                  No Active Project Selected
+                  {!route.projectId
+                    ? 'No Active Project Selected'
+                    : isForbidden
+                      ? 'Project Access Denied'
+                      : isNotFound
+                        ? 'Project Not Found'
+                        : 'Unable to Open Project'}
                 </h2>
                 <p className="text-xs text-[#A99FD1] leading-relaxed">
-                  {store.projectsError ||
-                    'Create your first Supabase-backed project or choose one from your workspace.'}
+                  {!route.projectId
+                    ? store.projectsError ||
+                      'Create a new Supabase-backed project or choose one from your workspace.'
+                    : store.activeProjectError ||
+                      'This project could not be loaded. It may have been deleted or belongs to another account.'}
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                  {route.projectId && !isForbidden && !isNotFound && (
+                    <button
+                      type="button"
+                      onClick={() => void store.openProject(route.projectId)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-[#42B9FF]/15 border border-[#42B9FF]/40 text-white hover:bg-[#42B9FF]/25 transition-colors"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Retry</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setCreateModalOpen(true)}
@@ -395,7 +531,7 @@ export default function App() {
 
     return (
       <BuilderWorkspacePage
-        project={activeProject}
+        project={builderProject}
         projects={store.projects}
         models={store.aiModels}
         cloudProviders={store.cloudProviders}
@@ -403,8 +539,9 @@ export default function App() {
         focusPanel={route.focusPanel}
         isSaving={store.workspaceSaving}
         saveError={store.workspaceError}
+        onDismissSaveError={store.clearWorkspaceError}
         onSelectModel={store.setSelectedModel}
-        onSelectProject={store.setActiveProject}
+        onSelectProject={handleOpenProject}
         onNavigate={navigate}
         onCreateFile={store.createFile}
         onCreateFolder={store.createFolder}
@@ -415,7 +552,8 @@ export default function App() {
         onUpdateFile={(projectId, path, content) => store.updateProjectFile(projectId, path, content)}
         onSaveFile={store.saveSingleFile}
         onSaveProject={store.markProjectSaved}
-        onUpdateProject={store.updateProjectDetails}
+        onUpdateProject={handleUpdateProject}
+        onDeleteProject={handleDeleteProject}
         onSaveProjectSettings={store.updateProjectSettings}
         onAppendMessage={store.appendProjectMessage}
         onUpdateMessage={store.updateProjectMessage}
@@ -453,7 +591,7 @@ export default function App() {
         user={store.user}
         isAdmin={Boolean(serverUser.isAdmin)}
         projects={store.projects}
-        activeProjectId={activeProject?.id ?? ''}
+        activeProjectId={sidebarActiveProject?.id ?? ''}
         breadcrumb={breadcrumbMap[route.name] ?? 'Overview'}
         onSelectProject={store.setActiveProject}
         onNavigate={navigate}
@@ -466,16 +604,45 @@ export default function App() {
           });
         }}
       >
-        {templateNotice && route.name !== 'templates' && (
-          <div className="max-w-7xl mx-auto mb-5 p-3.5 rounded-xl bg-[#211638]/90 border border-[#8257FF]/35 text-xs text-[#DDD6FE] flex items-center justify-between gap-2">
-            <span>{templateNotice}</span>
-            <button
-              type="button"
-              onClick={() => navigate({ name: 'pricing' })}
-              className="px-2.5 py-1 rounded-lg bg-[#080817] border border-[#8257FF]/45 text-white shrink-0 hover:bg-[#8257FF]/20 transition-colors"
-            >
-              Upgrade Plan
-            </button>
+        {workspaceNotice && (
+          <div
+            role={workspaceNotice.type === 'error' ? 'alert' : 'status'}
+            className={`max-w-7xl mx-auto mb-5 p-3.5 rounded-xl text-xs flex items-center justify-between gap-3 ${
+              workspaceNotice.type === 'success'
+                ? 'bg-[#121D34]/90 border border-[#42B9FF]/35 text-[#DFF4FF]'
+                : 'bg-[#211638]/90 border border-[#8257FF]/45 text-[#DDD6FE]'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {workspaceNotice.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-[#42B9FF] shrink-0" aria-hidden="true" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-[#C4B5FD] shrink-0" aria-hidden="true" />
+              )}
+              <span className="truncate">{workspaceNotice.message}</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {workspaceNotice.isQuotaError && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWorkspaceNotice(null);
+                    navigate({ name: 'pricing' });
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-[#080817] border border-[#8257FF]/45 text-white hover:bg-[#8257FF]/20 transition-colors"
+                >
+                  Upgrade Plan
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setWorkspaceNotice(null)}
+                aria-label="Dismiss notification"
+                className="p-1 rounded-lg text-[#A99FD1] hover:text-white hover:bg-white/[0.06] transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -494,9 +661,9 @@ export default function App() {
             onCreateProject={() => setCreateModalOpen(true)}
             onViewAllProjects={() => navigate({ name: 'projects' })}
             onCreateWithPrompt={handleCreateWithPrompt}
-            onDuplicateProject={(pid) => void handleDuplicateProject(pid)}
-            onUpdateProject={store.updateProjectDetails}
-            onDeleteProject={store.deleteProject}
+            onDuplicateProject={handleDuplicateProject}
+            onUpdateProject={handleUpdateProject}
+            onDeleteProject={handleDeleteProject}
             localImportCandidates={store.localImportCandidates}
             isImportingLocal={store.isImportingLocal}
             importLocalResult={store.importLocalResult}
@@ -518,9 +685,9 @@ export default function App() {
             onNavigateToGitHub={() => navigate({ name: 'github' })}
             onNavigateToDatabase={() => navigate({ name: 'database' })}
             onNavigateToDeployments={() => navigate({ name: 'deployments' })}
-            onDuplicateProject={(pid) => void handleDuplicateProject(pid)}
-            onUpdateProject={store.updateProjectDetails}
-            onDeleteProject={store.deleteProject}
+            onDuplicateProject={handleDuplicateProject}
+            onUpdateProject={handleUpdateProject}
+            onDeleteProject={handleDeleteProject}
             localImportCandidates={store.localImportCandidates}
             isImportingLocal={store.isImportingLocal}
             importLocalResult={store.importLocalResult}
@@ -531,21 +698,7 @@ export default function App() {
         )}
 
         {route.name === 'templates' && (
-          <div className="space-y-4">
-            {templateNotice && (
-              <div className="max-w-6xl mx-auto p-3.5 rounded-xl bg-[#211638]/90 border border-[#8257FF]/35 text-xs text-[#DDD6FE] flex items-center justify-between gap-2">
-                <span>{templateNotice}</span>
-                <button
-                  type="button"
-                  onClick={() => navigate({ name: 'pricing' })}
-                  className="px-2.5 py-1 rounded-lg bg-[#080817] border border-[#8257FF]/45 text-white shrink-0 hover:bg-[#8257FF]/20 transition-colors"
-                >
-                  Upgrade Plan
-                </button>
-              </div>
-            )}
-            <TemplatesPage onUseTemplate={(tpl) => void handleUseTemplate(tpl)} />
-          </div>
+          <TemplatesPage onUseTemplate={(tpl) => void handleUseTemplate(tpl)} />
         )}
 
         {route.name === 'database' && (

@@ -26,13 +26,19 @@ function parseHashToRoute(hash: string): AppRoute {
   if (cleaned === '/admin') return { name: 'admin' };
   if (cleaned === '/settings') return { name: 'settings' };
   if (cleaned.startsWith('/builder/')) {
-    const projectId = cleaned.slice('/builder/'.length);
+    const rawId = cleaned.slice('/builder/'.length);
+    let projectId = '';
+    try {
+      projectId = decodeURIComponent(rawId).trim();
+    } catch {
+      projectId = rawId.trim();
+    }
     const panel = params.get('panel');
     const focusPanel =
       panel === 'ai' || panel === 'code' || panel === 'preview' || panel === 'terminal'
         ? panel
         : undefined;
-    return { name: 'builder', projectId: projectId || 'proj_ledgerflow', focusPanel };
+    return { name: 'builder', projectId, focusPanel };
   }
   return { name: 'landing' };
 }
@@ -49,10 +55,12 @@ function routeToHash(route: AppRoute): string {
       return '#/dashboard';
     case 'projects':
       return '#/projects';
-    case 'builder':
+    case 'builder': {
+      const encodedId = route.projectId ? encodeURIComponent(route.projectId) : '';
       return route.focusPanel
-        ? `#/builder/${route.projectId}?panel=${route.focusPanel}`
-        : `#/builder/${route.projectId}`;
+        ? `#/builder/${encodedId}?panel=${route.focusPanel}`
+        : `#/builder/${encodedId}`;
+    }
     case 'templates':
       return '#/templates';
     case 'database':

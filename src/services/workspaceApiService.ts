@@ -91,6 +91,14 @@ export function normalizeServerProject(raw: Project): Project {
     files,
     versions,
     messages,
+    fileCount: typeof raw.fileCount === 'number' ? raw.fileCount : files.length,
+    versionCount: typeof raw.versionCount === 'number' ? raw.versionCount : versions.length,
+    messageCount: typeof raw.messageCount === 'number' ? raw.messageCount : messages.length,
+    promptCount:
+      typeof raw.promptCount === 'number'
+        ? raw.promptCount
+        : messages.filter((m) => m.role === 'user').length,
+    hydrated: raw.hydrated ?? true,
   };
 }
 
@@ -115,8 +123,9 @@ export async function updateUserProfileApi(patch: {
   return parseJsonOrThrow<WorkspaceUserProfileResponse>(res, 'Failed to update profile');
 }
 
-export async function fetchProjectsApi(): Promise<Project[]> {
-  const res = await authorizedFetch('/api/projects');
+export async function fetchProjectsApi(options?: { summary?: boolean }): Promise<Project[]> {
+  const url = options?.summary ? '/api/projects?summary=1' : '/api/projects';
+  const res = await authorizedFetch(url);
   const data = await parseJsonOrThrow<{ projects: Project[] }>(res, 'Failed to load projects');
   return (data.projects ?? []).map(normalizeServerProject);
 }
@@ -124,7 +133,7 @@ export async function fetchProjectsApi(): Promise<Project[]> {
 export async function fetchProjectByIdApi(projectId: string): Promise<Project> {
   const res = await authorizedFetch(`/api/projects/${encodeURIComponent(projectId)}`);
   const data = await parseJsonOrThrow<{ project: Project }>(res, 'Failed to load project');
-  return normalizeServerProject(data.project);
+  return normalizeServerProject({ ...data.project, hydrated: true });
 }
 
 export async function createProjectApi(input: {

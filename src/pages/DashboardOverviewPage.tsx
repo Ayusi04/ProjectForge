@@ -54,7 +54,7 @@ interface DashboardOverviewPageProps {
   onCreateProject: () => void;
   onViewAllProjects: () => void;
   onCreateWithPrompt?: (promptText: string, framework: ProjectFramework) => Promise<void> | void;
-  onDuplicateProject?: (projectId: string) => void;
+  onDuplicateProject?: (projectId: string) => Promise<{ ok: boolean; error?: string } | void> | void;
   onUpdateProject?: (
     projectId: string,
     patch: { name: string; description: string; framework: ProjectFramework }
@@ -207,14 +207,7 @@ export function DashboardOverviewPage({
     }
 
     setIsGenerating(true);
-    setGenerationStage(0);
-
-    await new Promise((r) => setTimeout(r, 280));
     setGenerationStage(1);
-    await new Promise((r) => setTimeout(r, 280));
-    setGenerationStage(2);
-    await new Promise((r) => setTimeout(r, 240));
-
     try {
       if (onCreateWithPrompt) {
         const enrichedPrompt = `[${selectedProjectType}] ${trimmed}`;
@@ -224,6 +217,7 @@ export function DashboardOverviewPage({
       }
     } finally {
       setIsGenerating(false);
+      setGenerationStage(0);
     }
   };
 
@@ -238,52 +232,72 @@ export function DashboardOverviewPage({
     (p) => p.status === 'Ready' || p.status === 'Building' || p.status === 'Deployed'
   ).length;
   const liveDeploymentsCount = deployments.filter((d) => d.status === 'Live').length;
-  const totalFiles = projects.reduce((acc, p) => acc + p.files.length, 0);
+  const totalFiles = projects.reduce(
+    (acc, p) => acc + (typeof p.fileCount === 'number' ? p.fileCount : p.files.length),
+    0
+  );
   const totalPrompts = projects.reduce(
-    (acc, p) => acc + p.messages.filter((m) => m.role === 'user').length,
+    (acc, p) =>
+      acc +
+      (typeof p.promptCount === 'number'
+        ? p.promptCount
+        : p.messages.filter((m) => m.role === 'user').length),
     0
   );
 
   const deploySuccessRate =
     deployments.length > 0
       ? Math.round((liveDeploymentsCount / deployments.length) * 100)
-      : 100;
+      : 0;
 
   const chartData = useMemo<ChartPoint[]>(() => {
-    const baseAi = Math.max(8, totalPrompts * 3 + projects.length * 4);
-    const baseBuilds = Math.max(4, deployments.length * 2 + liveDeploymentsCount * 2);
+    const bucketCount = 7;
+    const now = Date.now();
+    const spanDays = chartRange === '7D' ? 7 : chartRange === '14D' ? 14 : 30;
+    const bucketMs = (spanDays * 24 * 60 * 60 * 1000) / bucketCount;
+    const labels =
+      chartRange === '7D'
+        ? ['D-6', 'D-5', 'D-4', 'D-3', 'D-2', 'D-1', 'Today']
+        : chartRange === '14D'
+          ? ['D1', 'D3', 'D5', 'D7', 'D9', 'D11', 'Now']
+          : ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'Now'];
 
-    if (chartRange === '7D') {
-      const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-      const aiMult = [0.55, 0.72, 0.64, 0.88, 1.05, 0.92, 1.18];
-      const buildMult = [0.45, 0.62, 0.7, 0.78, 0.95, 0.86, 1.12];
-      return labels.map((label, i) => ({
-        label,
-        aiRuns: Math.round(baseAi * aiMult[i]),
-        builds: Math.round(baseBuilds * buildMult[i]),
-      }));
-    }
-
-    if (chartRange === '14D') {
-      const labels = ['D1', 'D3', 'D5', 'D7', 'D9', 'D11', 'D14'];
-      const aiMult = [0.48, 0.65, 0.74, 0.69, 0.96, 1.08, 1.24];
-      const buildMult = [0.4, 0.54, 0.68, 0.72, 0.88, 0.98, 1.15];
-      return labels.map((label, i) => ({
-        label,
-        aiRuns: Math.round(baseAi * aiMult[i]),
-        builds: Math.round(baseBuilds * buildMult[i]),
-      }));
-    }
-
-    const labels = ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'Now'];
-    const aiMult = [0.42, 0.58, 0.71, 0.84, 0.92, 1.14, 1.32];
-    const buildMult = [0.38, 0.52, 0.66, 0.79, 0.9, 1.04, 1.22];
-    return labels.map((label, i) => ({
+    const buckets: ChartPoint[] = labels.map((label) => ({
       label,
-      aiRuns: Math.round(baseAi * aiMult[i]),
-      builds: Math.round(baseBuilds * buildMult[i]),
+      aiRuns: 0,
+      builds: 0,
     }));
-  }, [chartRange, totalPrompts, projects.length, deployments.length, liveDeploymentsCount]);
+
+    const placeInBucket = (iso?: string): number => {
+      if (!iso) return bucketCount - 1;
+      const parsed = Date.parse(iso);
+      if (Number.isNaN(parsed)) return bucketCount - 1;
+      const ageMs = Math.max(0, now - parsed);
+      const offsetFromEnd = Math.floor(ageMs / bucketMs);
+      if (offsetFromEnd >= bucketCount) return -1;
+      return bucketCount - 1 - offsetFromEnd;
+    };
+
+    for (const proj of projects) {
+      const idx = placeInBucket(proj.updatedAtIso);
+      if (idx >= 0) {
+        const promptWeight =
+          typeof proj.promptCount === 'number'
+            ? proj.promptCount
+            : proj.messages.filter((m) => m.role === 'user').length;
+        buckets[idx].aiRuns += Math.max(1, promptWeight);
+      }
+    }
+
+    for (const dep of deployments) {
+      const idx = placeInBucket(dep.createdAt);
+      if (idx >= 0) {
+        buckets[idx].builds += 1;
+      }
+    }
+
+    return buckets;
+  }, [chartRange, projects, deployments]);
 
   const chartGeometry = useMemo(() => {
     const W = 620;
@@ -336,33 +350,28 @@ export function DashboardOverviewPage({
   }, [chartData]);
 
   const usageMetrics = useMemo(() => {
-    const filePct = Math.min(92, Math.max(18, Math.round((totalFiles / 60) * 100)));
-    const computePct = Math.min(
-      88,
-      Math.max(24, Math.round(((activeProjectsCount * 14 + liveDeploymentsCount * 12) / 100) * 100))
-    );
-    const aiPct = Math.min(
-      95,
-      Math.max(20, Math.round(((totalPrompts + projects.length * 4) / 50) * 100))
-    );
+    const filePct = totalFiles > 0 ? Math.min(100, Math.round((totalFiles / 60) * 100)) : 0;
+    const computePct =
+      activeProjectsCount > 0 ? Math.min(100, Math.round((activeProjectsCount / 8) * 100)) : 0;
+    const aiPct = totalPrompts > 0 ? Math.min(100, Math.round((totalPrompts / 60) * 100)) : 0;
     return [
       {
-        label: 'Cloud Sandbox Memory',
+        label: 'Active Workspaces',
         valueText: `${activeProjectsCount} / 8 active`,
         pct: computePct,
       },
       {
-        label: 'AI Generation Bandwidth',
-        valueText: `${totalPrompts + 12} / 60 prompts`,
+        label: 'AI Generation Prompts',
+        valueText: `${totalPrompts} / 60 prompts`,
         pct: aiPct,
       },
       {
         label: 'Workspace Source Footprint',
-        valueText: `${totalFiles} files indexed`,
+        valueText: `${totalFiles} ${totalFiles === 1 ? 'file' : 'files'} indexed`,
         pct: filePct,
       },
     ];
-  }, [totalFiles, activeProjectsCount, liveDeploymentsCount, totalPrompts, projects.length]);
+  }, [totalFiles, activeProjectsCount, totalPrompts]);
 
   const recentActivity = useMemo(() => {
     const deployItems = deployments.slice(0, 3).map((d) => ({
@@ -374,14 +383,17 @@ export function DashboardOverviewPage({
       onClick: () => onNavigate?.({ name: 'deployments', initialTab: 'history' }),
     }));
 
-    const projectItems = projects.slice(0, 3).map((p) => ({
-      id: `act_proj_${p.id}`,
-      title: `Updated ${p.name}`,
-      meta: `${p.framework} · ${p.files.length} workspace files`,
-      timestamp: p.updatedAt,
-      status: p.status,
-      onClick: () => onOpenProject(p.id),
-    }));
+    const projectItems = projects.slice(0, 3).map((p) => {
+      const count = typeof p.fileCount === 'number' ? p.fileCount : p.files.length;
+      return {
+        id: `act_proj_${p.id}`,
+        title: `Updated ${p.name}`,
+        meta: `${p.framework} · ${count} workspace ${count === 1 ? 'file' : 'files'}`,
+        timestamp: p.updatedAt,
+        status: p.status,
+        onClick: () => onOpenProject(p.id),
+      };
+    });
 
     return [...deployItems, ...projectItems].slice(0, 5);
   }, [deployments, projects, onNavigate, onOpenProject]);
@@ -390,8 +402,8 @@ export function DashboardOverviewPage({
     {
       label: 'Total Projects',
       value: projects.length,
-      meta: `${totalFiles} workspace files`,
-      trend: 'Synced',
+      meta: `${totalFiles} workspace ${totalFiles === 1 ? 'file' : 'files'}`,
+      trend: projects.length > 0 ? 'Synced' : 'Empty',
       icon: FolderKanban,
       accent: 'text-[#8257FF]',
       glow: 'from-[#8257FF]/18 to-transparent',
@@ -399,8 +411,8 @@ export function DashboardOverviewPage({
     {
       label: 'Active Sandboxes',
       value: activeProjectsCount,
-      meta: 'Cloud runtimes ready',
-      trend: 'Online',
+      meta: activeProjectsCount > 0 ? 'Cloud runtimes ready' : 'No active sandboxes',
+      trend: activeProjectsCount > 0 ? 'Online' : 'Idle',
       icon: Layers,
       accent: 'text-[#42B9FF]',
       glow: 'from-[#42B9FF]/18 to-transparent',
@@ -409,16 +421,16 @@ export function DashboardOverviewPage({
       label: 'Deployments',
       value: deployments.length,
       meta: `${liveDeploymentsCount} live on edge`,
-      trend: `${deploySuccessRate}% healthy`,
+      trend: deployments.length > 0 ? `${deploySuccessRate}% healthy` : 'No deploys yet',
       icon: Rocket,
       accent: 'text-[#42B9FF]',
       glow: 'from-[#42B9FF]/14 to-transparent',
     },
     {
       label: 'AI Iterations',
-      value: totalPrompts + deployments.length,
+      value: totalPrompts,
       meta: `${user.plan} plan active`,
-      trend: 'Activity log',
+      trend: totalPrompts > 0 ? 'Activity log' : 'Ready',
       icon: Activity,
       accent: 'text-[#C4B5FD]',
       glow: 'from-[#8257FF]/16 to-transparent',
@@ -442,7 +454,9 @@ export function DashboardOverviewPage({
       icon: Code2,
       accentClass: 'bg-[#42B9FF]/14 border-[#42B9FF]/35 text-[#42B9FF]',
       onClick: () =>
-        onNavigate?.({ name: 'builder', projectId: activeProjectId, focusPanel: 'code' }),
+        activeProjectId
+          ? onNavigate?.({ name: 'builder', projectId: activeProjectId, focusPanel: 'code' })
+          : onCreateProject(),
     },
     {
       title: 'Edge Deployments',
@@ -1107,9 +1121,11 @@ export function DashboardOverviewPage({
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
                 <span className="font-display text-lg font-bold text-white tabular-nums">
-                  {deploySuccessRate}%
+                  {deployments.length > 0 ? `${deploySuccessRate}%` : '—'}
                 </span>
-                <span className="text-[10px] text-[#B6A8D9]">Healthy</span>
+                <span className="text-[10px] text-[#B6A8D9]">
+                  {deployments.length > 0 ? 'Healthy' : 'No deploys'}
+                </span>
               </div>
             </div>
 

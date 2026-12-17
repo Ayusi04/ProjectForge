@@ -118,6 +118,8 @@ export function DashboardLayout({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [workspaceDropdownOpen, profileMenuOpen]);
 
+  const resolvedActiveProjectId = activeProject?.id ?? '';
+
   const navGroups: NavGroupConfig[] = [
     {
       groupName: 'Workspace',
@@ -140,7 +142,9 @@ export function DashboardLayout({
           id: 'builder',
           label: 'AI Builder',
           icon: Sparkles,
-          target: { name: 'builder', projectId: activeProjectId, focusPanel: 'ai' },
+          target: resolvedActiveProjectId
+            ? { name: 'builder', projectId: resolvedActiveProjectId, focusPanel: 'ai' }
+            : { name: 'projects' },
           active: route.name === 'builder' && (!route.focusPanel || route.focusPanel === 'ai'),
         },
         {
@@ -159,21 +163,27 @@ export function DashboardLayout({
           id: 'code-editor',
           label: 'Code Editor',
           icon: Code2,
-          target: { name: 'builder', projectId: activeProjectId, focusPanel: 'code' },
+          target: resolvedActiveProjectId
+            ? { name: 'builder', projectId: resolvedActiveProjectId, focusPanel: 'code' }
+            : { name: 'projects' },
           active: route.name === 'builder' && route.focusPanel === 'code',
         },
         {
           id: 'live-preview',
           label: 'Live Preview',
           icon: MonitorPlay,
-          target: { name: 'builder', projectId: activeProjectId, focusPanel: 'preview' },
+          target: resolvedActiveProjectId
+            ? { name: 'builder', projectId: resolvedActiveProjectId, focusPanel: 'preview' }
+            : { name: 'projects' },
           active: route.name === 'builder' && route.focusPanel === 'preview',
         },
         {
           id: 'terminal',
           label: 'Terminal',
           icon: Terminal,
-          target: { name: 'builder', projectId: activeProjectId, focusPanel: 'terminal' },
+          target: resolvedActiveProjectId
+            ? { name: 'builder', projectId: resolvedActiveProjectId, focusPanel: 'terminal' }
+            : { name: 'projects' },
           active: route.name === 'builder' && route.focusPanel === 'terminal',
         },
       ],

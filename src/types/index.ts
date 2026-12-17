@@ -242,6 +242,11 @@ export interface Project {
   versions: ProjectVersion[];
   previewVariant: 'ledger' | 'commerce' | 'telemetry' | 'custom';
   settings?: ProjectSettingsConfig;
+  fileCount?: number;
+  versionCount?: number;
+  messageCount?: number;
+  promptCount?: number;
+  hydrated?: boolean;
 }
 
 export type DatabaseProviderId = 'supabase' | 'postgresql' | 'neon';

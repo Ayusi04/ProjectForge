@@ -21,7 +21,7 @@ interface ProjectCardProps {
   onNavigateToDatabase?: () => void;
   onNavigateToDeployments?: () => void;
   onRenameProject?: (project: Project) => void;
-  onDuplicateProject?: (projectId: string) => void;
+  onDuplicateProject?: (projectId: string) => Promise<{ ok: boolean; error?: string } | void> | void;
   onDeleteProject?: (projectId: string) => void;
 }
 
@@ -36,8 +36,11 @@ export function ProjectCard({
   onDeleteProject,
 }: ProjectCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const trackedFileCount =
+    typeof project.fileCount === 'number' ? project.fileCount : project.files.length;
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -110,7 +113,7 @@ export function ProjectCard({
                 </span>
               </div>
               <span className="font-mono text-[10px] text-[#B6A8D9] tabular-nums shrink-0">
-                {project.files.length} files
+                {trackedFileCount} {trackedFileCount === 1 ? 'file' : 'files'}
               </span>
             </div>
 
@@ -254,17 +257,30 @@ export function ProjectCard({
                       )}
                       <button
                         type="button"
+                        disabled={duplicating}
                         onClick={() => {
                           setMenuOpen(false);
-                          if (onDuplicateProject) {
-                            onDuplicateProject(project.id);
-                          }
-                          showFeedback(`Cloned workspace "${project.name}"`);
+                          if (!onDuplicateProject) return;
+                          setDuplicating(true);
+                          void Promise.resolve(onDuplicateProject(project.id))
+                            .then((res) => {
+                              if (res && typeof res === 'object' && !res.ok) {
+                                showFeedback(res.error || 'Failed to duplicate project.');
+                              } else {
+                                showFeedback(`Cloned workspace "${project.name}"`);
+                              }
+                            })
+                            .catch((err) => {
+                              showFeedback(
+                                err instanceof Error ? err.message : 'Failed to duplicate project.'
+                              );
+                            })
+                            .finally(() => setDuplicating(false));
                         }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 text-[#B6A8D9] hover:bg-white/[0.06] hover:text-white transition-colors text-left"
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-[#B6A8D9] hover:bg-white/[0.06] hover:text-white transition-colors text-left disabled:opacity-50"
                       >
                         <Copy className="w-3.5 h-3.5 text-[#B6A8D9]" />
-                        <span>Duplicate Project</span>
+                        <span>{duplicating ? 'Duplicating...' : 'Duplicate Project'}</span>
                       </button>
                       <button
                         type="button"

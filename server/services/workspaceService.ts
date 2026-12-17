@@ -205,6 +205,11 @@ export interface WorkspaceProjectDto {
   versions: WorkspaceProjectVersionDto[];
   previewVariant: WorkspacePreviewVariant;
   settings: WorkspaceProjectSettingsDto;
+  fileCount?: number;
+  versionCount?: number;
+  messageCount?: number;
+  promptCount?: number;
+  hydrated?: boolean;
 }
 
 export interface WorkspaceDbAdapter {
@@ -259,6 +264,9 @@ export interface WorkspaceDbAdapter {
   deleteProject(projectId: string, userId: string): Promise<void>;
 
   listFilesByUser(userId: string): Promise<DbProjectFileRow[]>;
+  listFileSummariesByUser?(userId: string): Promise<Array<{ project_id: string; path: string }>>;
+  listVersionSummariesByUser?(userId: string): Promise<Array<{ project_id: string }>>;
+  listMessageSummariesByUser?(userId: string): Promise<Array<{ project_id: string; role: 'user' | 'assistant' }>>;
   listFilesByProject(projectId: string, userId: string): Promise<DbProjectFileRow[]>;
   upsertFiles(
     rows: Array<{
@@ -758,7 +766,16 @@ function hydrateProjectDto(params: {
   versions: DbProjectVersionRow[];
   settings: DbProjectSettingsRow | null;
   messages: DbAiHistoryRow[];
+  fileCount?: number;
+  versionCount?: number;
+  messageCount?: number;
+  promptCount?: number;
+  hydrated?: boolean;
 }): WorkspaceProjectDto {
+  const hydrated = params.hydrated ?? true;
+  const promptCount =
+    params.promptCount ??
+    params.messages.filter((m) => m.role === 'user').length;
   return {
     id: params.project.id,
     name: params.project.name,
@@ -777,6 +794,11 @@ function hydrateProjectDto(params: {
     versions: params.versions.map(formatVersionDto),
     previewVariant: sanitizePreviewVariant(params.project.preview_variant),
     settings: formatSettingsDto(params.settings, params.project.id),
+    fileCount: params.fileCount ?? params.files.length,
+    versionCount: params.versionCount ?? params.versions.length,
+    messageCount: params.messageCount ?? params.messages.length,
+    promptCount,
+    hydrated,
   };
 }
 
@@ -900,6 +922,36 @@ export function createSupabaseWorkspaceDbAdapter(): WorkspaceDbAdapter {
         .order('path', { ascending: true })
         .returns<DbProjectFileRow[]>();
       throwIfSupabaseError(error, 'Failed to list workspace files');
+      return data ?? [];
+    },
+
+    async listFileSummariesByUser(userId) {
+      const { data, error } = await client()
+        .from('project_files')
+        .select('project_id, path')
+        .eq('user_id', userId)
+        .returns<Array<{ project_id: string; path: string }>>();
+      throwIfSupabaseError(error, 'Failed to summarize workspace files');
+      return data ?? [];
+    },
+
+    async listVersionSummariesByUser(userId) {
+      const { data, error } = await client()
+        .from('project_versions')
+        .select('project_id')
+        .eq('user_id', userId)
+        .returns<Array<{ project_id: string }>>();
+      throwIfSupabaseError(error, 'Failed to summarize project versions');
+      return data ?? [];
+    },
+
+    async listMessageSummariesByUser(userId) {
+      const { data, error } = await client()
+        .from('ai_generation_history')
+        .select('project_id, role')
+        .eq('user_id', userId)
+        .returns<Array<{ project_id: string; role: 'user' | 'assistant' }>>();
+      throwIfSupabaseError(error, 'Failed to summarize AI history');
       return data ?? [];
     },
 
@@ -1384,7 +1436,81 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
       };
     },
 
-    async listUserProjects(userId: string): Promise<WorkspaceProjectDto[]> {
+    async listUserProjects(
+      userId: string,
+      options?: { summary?: boolean }
+    ): Promise<WorkspaceProjectDto[]> {
+      if (options?.summary) {
+        const [projects, fileSummaries, versionSummaries, allSettings, messageSummaries] =
+          await Promise.all([
+            db.listProjectsByUser(userId),
+            db.listFileSummariesByUser
+              ? db.listFileSummariesByUser(userId)
+              : db.listFilesByUser(userId).then((rows) =>
+                  rows.map((r) => ({ project_id: r.project_id, path: r.path }))
+                ),
+            db.listVersionSummariesByUser
+              ? db.listVersionSummariesByUser(userId)
+              : db.listVersionsByUser(userId).then((rows) =>
+                  rows.map((r) => ({ project_id: r.project_id }))
+                ),
+            db.listSettingsByUser(userId),
+            db.listMessageSummariesByUser
+              ? db.listMessageSummariesByUser(userId)
+              : db.listMessagesByUser(userId).then((rows) =>
+                  rows.map((r) => ({ project_id: r.project_id, role: r.role }))
+                ),
+          ]);
+
+        const fileCountByProject = new Map<string, number>();
+        for (const f of fileSummaries) {
+          fileCountByProject.set(f.project_id, (fileCountByProject.get(f.project_id) ?? 0) + 1);
+        }
+
+        const versionCountByProject = new Map<string, number>();
+        for (const v of versionSummaries) {
+          versionCountByProject.set(
+            v.project_id,
+            (versionCountByProject.get(v.project_id) ?? 0) + 1
+          );
+        }
+
+        const settingsByProject = new Map<string, DbProjectSettingsRow>();
+        for (const s of allSettings) {
+          if (s.project_id) settingsByProject.set(s.project_id, s);
+        }
+
+        const messageCountByProject = new Map<string, number>();
+        const promptCountByProject = new Map<string, number>();
+        for (const m of messageSummaries) {
+          messageCountByProject.set(
+            m.project_id,
+            (messageCountByProject.get(m.project_id) ?? 0) + 1
+          );
+          if (m.role === 'user') {
+            promptCountByProject.set(
+              m.project_id,
+              (promptCountByProject.get(m.project_id) ?? 0) + 1
+            );
+          }
+        }
+
+        return projects.map((project) =>
+          hydrateProjectDto({
+            project,
+            files: [],
+            versions: [],
+            settings: settingsByProject.get(project.id) ?? null,
+            messages: [],
+            fileCount: fileCountByProject.get(project.id) ?? 0,
+            versionCount: versionCountByProject.get(project.id) ?? 0,
+            messageCount: messageCountByProject.get(project.id) ?? 0,
+            promptCount: promptCountByProject.get(project.id) ?? 0,
+            hydrated: false,
+          })
+        );
+      }
+
       const [projects, allFiles, allVersions, allSettings, allMessages] = await Promise.all([
         db.listProjectsByUser(userId),
         db.listFilesByUser(userId),
@@ -1426,6 +1552,7 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
           versions: versionsByProject.get(project.id) ?? [],
           settings: settingsByProject.get(project.id) ?? null,
           messages: messagesByProject.get(project.id) ?? [],
+          hydrated: true,
         })
       );
     },
@@ -1541,90 +1668,109 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
         folders: Array.from(folderSet),
       });
 
-      const savedFiles = await db.upsertFiles(
-        preparedFiles.map((f) => ({
+      let savedFiles: DbProjectFileRow[];
+      let baselineVersion: DbProjectVersionRow;
+      let settingsRow: DbProjectSettingsRow;
+      let savedMessages: DbAiHistoryRow[];
+
+      try {
+        savedFiles = await db.upsertFiles(
+          preparedFiles.map((f) => ({
+            project_id: createdProject.id,
+            user_id: authUser.userId,
+            ...f,
+          }))
+        );
+
+        baselineVersion = await db.createVersion({
           project_id: createdProject.id,
           user_id: authUser.userId,
-          ...f,
-        }))
-      );
+          label: 'v1.0 Initial Scaffold',
+          summary: 'Created initial workspace starter files',
+          modified_files: savedFiles.map((f) => f.path),
+          files_snapshot: savedFiles.map((f) => ({
+            id: f.id,
+            name: f.name,
+            path: f.path,
+            folder: f.folder,
+            language: f.language,
+            content: f.content,
+            updatedAt: f.updated_at,
+          })),
+        });
 
-      const baselineVersion = await db.createVersion({
-        project_id: createdProject.id,
-        user_id: authUser.userId,
-        label: 'v1.0 Initial Scaffold',
-        summary: 'Created initial workspace starter files',
-        modified_files: savedFiles.map((f) => f.path),
-        files_snapshot: savedFiles.map((f) => ({
-          id: f.id,
-          name: f.name,
-          path: f.path,
-          folder: f.folder,
-          language: f.language,
-          content: f.content,
-          updatedAt: f.updated_at,
-        })),
-      });
+        const globalSettings = formatSettingsDto(
+          await db.getSettingsForProject(null, authUser.userId),
+          createdProject.id
+        );
+        settingsRow = await db.upsertSettings({
+          project_id: createdProject.id,
+          user_id: authUser.userId,
+          default_model_id:
+            typeof body.settings?.defaultModelId === 'string' && body.settings.defaultModelId.trim()
+              ? body.settings.defaultModelId.trim().slice(0, 80)
+              : globalSettings.defaultModelId,
+          ai_temperature:
+            typeof body.settings?.aiTemperature === 'number' && Number.isFinite(body.settings.aiTemperature)
+              ? Math.min(2, Math.max(0, body.settings.aiTemperature))
+              : globalSettings.aiTemperature,
+          custom_system_prompt:
+            typeof body.settings?.customSystemPrompt === 'string'
+              ? body.settings.customSystemPrompt.slice(0, 4000)
+              : globalSettings.customSystemPrompt,
+          build_command:
+            typeof body.settings?.buildCommand === 'string' && body.settings.buildCommand.trim()
+              ? body.settings.buildCommand.trim().slice(0, 200)
+              : globalSettings.buildCommand,
+          output_directory:
+            typeof body.settings?.outputDirectory === 'string' && body.settings.outputDirectory.trim()
+              ? body.settings.outputDirectory.trim().slice(0, 120)
+              : globalSettings.outputDirectory,
+          editor_preferences:
+            body.settings?.editorPreferences &&
+            typeof body.settings.editorPreferences === 'object' &&
+            !Array.isArray(body.settings.editorPreferences)
+              ? (body.settings.editorPreferences as Record<string, unknown>)
+              : globalSettings.editorPreferences,
+        });
 
-      const globalSettings = formatSettingsDto(
-        await db.getSettingsForProject(null, authUser.userId),
-        createdProject.id
-      );
-      const settingsRow = await db.upsertSettings({
-        project_id: createdProject.id,
-        user_id: authUser.userId,
-        default_model_id:
-          typeof body.settings?.defaultModelId === 'string' && body.settings.defaultModelId.trim()
-            ? body.settings.defaultModelId.trim().slice(0, 80)
-            : globalSettings.defaultModelId,
-        ai_temperature:
-          typeof body.settings?.aiTemperature === 'number' && Number.isFinite(body.settings.aiTemperature)
-            ? Math.min(2, Math.max(0, body.settings.aiTemperature))
-            : globalSettings.aiTemperature,
-        custom_system_prompt:
-          typeof body.settings?.customSystemPrompt === 'string'
-            ? body.settings.customSystemPrompt.slice(0, 4000)
-            : globalSettings.customSystemPrompt,
-        build_command:
-          typeof body.settings?.buildCommand === 'string' && body.settings.buildCommand.trim()
-            ? body.settings.buildCommand.trim().slice(0, 200)
-            : globalSettings.buildCommand,
-        output_directory:
-          typeof body.settings?.outputDirectory === 'string' && body.settings.outputDirectory.trim()
-            ? body.settings.outputDirectory.trim().slice(0, 120)
-            : globalSettings.outputDirectory,
-        editor_preferences:
-          body.settings?.editorPreferences &&
-          typeof body.settings.editorPreferences === 'object' &&
-          !Array.isArray(body.settings.editorPreferences)
-            ? (body.settings.editorPreferences as Record<string, unknown>)
-            : globalSettings.editorPreferences,
-      });
+        const inferProvider = (modelId: string | null): string | null => {
+          if (!modelId) return null;
+          if (modelId.startsWith('gpt-')) return 'openai';
+          if (modelId.startsWith('claude-')) return 'anthropic';
+          return 'gemini';
+        };
 
-      const inferProvider = (modelId: string | null): string | null => {
-        if (!modelId) return null;
-        if (modelId.startsWith('gpt-')) return 'openai';
-        if (modelId.startsWith('claude-')) return 'anthropic';
-        return 'gemini';
-      };
+        const initialMessages: Array<{
+          role: 'user' | 'assistant';
+          content: string;
+          provider_id: string | null;
+          model_id: string | null;
+          changed_files: string[];
+          pending_changes: Record<string, unknown> | null;
+          attachments: unknown[];
+          status: 'completed' | 'failed' | 'applied' | 'rejected';
+          error_message: string | null;
+          error_code: string | null;
+        }> = [];
 
-      const initialMessages: Array<{
-        role: 'user' | 'assistant';
-        content: string;
-        provider_id: string | null;
-        model_id: string | null;
-        changed_files: string[];
-        pending_changes: Record<string, unknown> | null;
-        attachments: unknown[];
-        status: 'completed' | 'failed' | 'applied' | 'rejected';
-        error_message: string | null;
-        error_code: string | null;
-      }> = [];
-
-      if (typeof body.initialPrompt === 'string' && body.initialPrompt.trim()) {
+        if (typeof body.initialPrompt === 'string' && body.initialPrompt.trim()) {
+          initialMessages.push({
+            role: 'user',
+            content: body.initialPrompt.trim().slice(0, 10000),
+            provider_id: inferProvider(settingsRow.default_model_id),
+            model_id: settingsRow.default_model_id,
+            changed_files: [],
+            pending_changes: null,
+            attachments: [],
+            status: 'completed',
+            error_message: null,
+            error_code: null,
+          });
+        }
         initialMessages.push({
-          role: 'user',
-          content: body.initialPrompt.trim().slice(0, 10000),
+          role: 'assistant',
+          content: `Initialized "${name}" (${framework}). Ask me to generate pages, components, or modify existing files.`,
           provider_id: inferProvider(settingsRow.default_model_id),
           model_id: settingsRow.default_model_id,
           changed_files: [],
@@ -1634,25 +1780,21 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
           error_message: null,
           error_code: null,
         });
-      }
-      initialMessages.push({
-        role: 'assistant',
-        content: `Initialized "${name}" (${framework}). Ask me to generate pages, components, or modify existing files.`,
-        provider_id: inferProvider(settingsRow.default_model_id),
-        model_id: settingsRow.default_model_id,
-        changed_files: [],
-        pending_changes: null,
-        attachments: [],
-        status: 'completed',
-        error_message: null,
-        error_code: null,
-      });
 
-      const savedMessages = await db.replaceProjectMessages(
-        createdProject.id,
-        authUser.userId,
-        initialMessages
-      );
+        savedMessages = await db.replaceProjectMessages(
+          createdProject.id,
+          authUser.userId,
+          initialMessages
+        );
+      } catch (setupError) {
+        // Roll back the parent project row (ON DELETE CASCADE cleans up any partial child rows)
+        try {
+          await db.deleteProject(createdProject.id, authUser.userId);
+        } catch {
+          // Best-effort cleanup; preserve original setup error
+        }
+        throw setupError;
+      }
 
       await db.logActivity({
         user_id: authUser.userId,
@@ -1669,6 +1811,7 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
         versions: [baselineVersion],
         settings: settingsRow,
         messages: savedMessages,
+        hydrated: true,
       });
     },
 
@@ -1695,7 +1838,15 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
         if (!trimmed) throw httpError(400, 'INVALID_PROJECT_NAME', 'Project name cannot be empty.');
         patch.name = trimmed;
         if (trimmed !== existing.name) {
-          patch.slug = await ensureUniqueSlug(userId, trimmed, existing.id);
+          const nextSlug = await ensureUniqueSlug(userId, trimmed, existing.id);
+          patch.slug = nextSlug;
+          const isManagedPreview =
+            !existing.preview_url ||
+            existing.preview_url === `https://${existing.slug}.preview.projectforge.dev` ||
+            /^https:\/\/[a-z0-9-]+\.preview\.projectforge\.dev$/i.test(existing.preview_url);
+          if (body.previewUrl === undefined && isManagedPreview) {
+            patch.preview_url = `https://${nextSlug}.preview.projectforge.dev`;
+          }
         }
       }
       if (typeof body.description === 'string') {

@@ -32,6 +32,7 @@ import {
   deleteProjectApi,
   deleteProjectFileApi,
   deleteProjectFolderApi,
+  fetchProjectByIdApi,
   fetchProjectsApi,
   fetchUserProfileApi,
   importLocalProjectsApi,
@@ -44,6 +45,7 @@ import {
   updateProjectSettingsApi,
   updateUserProfileApi,
   upsertProjectFileApi,
+  WorkspaceApiError,
 } from '../services/workspaceApiService';
 import {
   fetchDeploymentsApi,
@@ -332,13 +334,52 @@ function getInitialSampleState(): PersistedWorkspaceState {
   };
 }
 
+function getEmptyAuthenticatedState(): PersistedWorkspaceState {
+  return {
+    isAuthenticated: true,
+    user: {
+      id: '',
+      name: '',
+      email: '',
+      role: 'Developer',
+      organization: '',
+      avatarUrl: DEFAULT_USER.avatarUrl,
+      plan: 'Starter',
+    },
+    projects: [],
+    activeProjectId: '',
+    selectedModel: 'gemini-4-hydrogen',
+    globalSettings: DEFAULT_PROJECT_SETTINGS,
+    githubConnected: false,
+    githubRepos: [],
+    deployments: [],
+    envVars: [],
+    domains: [],
+    apiConfigurations: [],
+    activityLogs: [],
+    vercelStatus: { configured: false, source: 'none', projectId: null, teamId: null },
+    dbTables: [],
+    projectDatabases: [],
+    activeDatabaseId: '',
+    authProviders: INITIAL_AUTH_PROVIDERS,
+    passwordPolicy: DEFAULT_PASSWORD_POLICY,
+    dbUsers: [],
+    storageBuckets: [],
+  };
+}
+
 export function useProjectStore(isAuthenticated = false, authenticatedUserId?: string) {
-  const [state, setState] = useState<PersistedWorkspaceState>(getInitialSampleState);
+  const [state, setState] = useState<PersistedWorkspaceState>(() =>
+    isAuthenticated ? getEmptyAuthenticatedState() : getInitialSampleState()
+  );
   const stateRef = useRef(state);
   stateRef.current = state;
 
-  const [projectsLoading, setProjectsLoading] = useState(false);
+  const [projectsLoading, setProjectsLoading] = useState(isAuthenticated);
   const [projectsError, setProjectsError] = useState<string | null>(null);
+  const [activeProjectLoading, setActiveProjectLoading] = useState(false);
+  const [activeProjectError, setActiveProjectError] = useState<string | null>(null);
+  const [activeProjectErrorCode, setActiveProjectErrorCode] = useState<string | null>(null);
   const [workspaceSaving, setWorkspaceSaving] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [profileSaving, setProfileSaving] = useState(false);
@@ -350,6 +391,7 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
     error?: string;
   } | null>(null);
   const [localImportDismissed, setLocalImportDismissed] = useState(false);
+  const openProjectReqIdRef = useRef(0);
 
   const [aiModels, setAiModels] = useState<AIModelOption[]>(AI_MODELS);
   const [cloudProviders, setCloudProviders] = useState<CloudProviderInfo[]>([
@@ -378,8 +420,8 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
     setProjectsError(null);
     try {
       const [
-        profileRes,
-        projects,
+        profileResult,
+        projectsResult,
         deployments,
         envVars,
         domains,
@@ -387,8 +429,12 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
         apiConfigurations,
         activityLogs,
       ] = await Promise.all([
-        fetchUserProfileApi(),
-        fetchProjectsApi(),
+        fetchUserProfileApi()
+          .then((data) => ({ ok: true as const, data }))
+          .catch((err) => ({ ok: false as const, error: err })),
+        fetchProjectsApi({ summary: true })
+          .then((data) => ({ ok: true as const, data }))
+          .catch((err) => ({ ok: false as const, error: err })),
         fetchDeploymentsApi().catch(() => []),
         fetchEnvVarsApi().catch(() => []),
         fetchDomainsApi().catch(() => []),
@@ -402,21 +448,39 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
         fetchActivityLogsApi().catch(() => []),
       ]);
 
-      const nextUser: UserProfile = {
-        id: profileRes.profile.id,
-        name: profileRes.profile.displayName,
-        email: profileRes.profile.email,
-        role: profileRes.profile.roleTitle,
-        organization: profileRes.profile.organization,
-        avatarUrl: profileRes.profile.avatarUrl || DEFAULT_USER.avatarUrl,
-        plan: mapPlanTierToBadge(profileRes.profile.planTier),
-        uiPreferences: profileRes.profile.uiPreferences,
-        importedLocalProjects: profileRes.profile.importedLocalProjects,
-      };
+      if (!projectsResult.ok) {
+        const message =
+          projectsResult.error instanceof Error
+            ? projectsResult.error.message
+            : 'Unable to load your Supabase projects.';
+        setProjectsError(message);
+      }
 
-      const defaultDbs = buildInitialDatabases(projects);
-      const candidates = computeLocalMigrationCandidates(profileRes.profile.importedLocalProjects);
-      setLocalImportCandidates(candidates);
+      const loadedProjects = projectsResult.ok ? projectsResult.data : [];
+
+      let nextUser: UserProfile | null = null;
+      let nextGlobalSettings: ProjectSettingsConfig | null = null;
+      if (profileResult.ok) {
+        const profileRes = profileResult.data;
+        nextUser = {
+          id: profileRes.profile.id,
+          name: profileRes.profile.displayName,
+          email: profileRes.profile.email,
+          role: profileRes.profile.roleTitle,
+          organization: profileRes.profile.organization,
+          avatarUrl: profileRes.profile.avatarUrl || DEFAULT_USER.avatarUrl,
+          plan: mapPlanTierToBadge(profileRes.profile.planTier),
+          uiPreferences: profileRes.profile.uiPreferences,
+          importedLocalProjects: profileRes.profile.importedLocalProjects,
+        };
+        nextGlobalSettings = profileRes.preferences ?? DEFAULT_PROJECT_SETTINGS;
+        const candidates = computeLocalMigrationCandidates(
+          profileRes.profile.importedLocalProjects
+        );
+        setLocalImportCandidates(candidates);
+      } else {
+        setLocalImportCandidates(computeLocalMigrationCandidates(undefined));
+      }
 
       if (typeof window !== 'undefined' && authenticatedUserId) {
         setLocalImportDismissed(
@@ -425,15 +489,39 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
       }
 
       setState((prev) => {
-        const stillValidActive = projects.some((p) => p.id === prev.activeProjectId);
+        // Preserve already-hydrated full files/versions/messages for the active project if unchanged
+        const prevById = new Map(prev.projects.map((p) => [p.id, p]));
+        const mergedProjects = loadedProjects.map((summaryProj) => {
+          const existing = prevById.get(summaryProj.id);
+          if (
+            existing &&
+            existing.hydrated &&
+            existing.updatedAtIso &&
+            existing.updatedAtIso === summaryProj.updatedAtIso
+          ) {
+            return {
+              ...summaryProj,
+              files: existing.files,
+              versions: existing.versions,
+              messages: existing.messages,
+              hydrated: true,
+            };
+          }
+          return summaryProj;
+        });
+
+        const defaultDbs = buildInitialDatabases(mergedProjects);
+        const stillValidActive = mergedProjects.some((p) => p.id === prev.activeProjectId);
         return {
           ...prev,
           isAuthenticated: true,
-          user: nextUser,
-          projects,
-          activeProjectId: stillValidActive ? prev.activeProjectId : (projects[0]?.id ?? ''),
-          selectedModel: profileRes.preferences?.defaultModelId || prev.selectedModel,
-          globalSettings: profileRes.preferences ?? DEFAULT_PROJECT_SETTINGS,
+          user: nextUser ?? prev.user,
+          projects: projectsResult.ok ? mergedProjects : prev.projects,
+          activeProjectId: stillValidActive
+            ? prev.activeProjectId
+            : (mergedProjects[0]?.id ?? ''),
+          selectedModel: nextGlobalSettings?.defaultModelId || prev.selectedModel,
+          globalSettings: nextGlobalSettings ?? prev.globalSettings,
           deployments,
           envVars,
           domains,
@@ -466,6 +554,9 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
       setState(sample);
       setProjectsLoading(false);
       setProjectsError(null);
+      setActiveProjectLoading(false);
+      setActiveProjectError(null);
+      setActiveProjectErrorCode(null);
       setWorkspaceError(null);
       setLocalImportCandidates([]);
       setImportLocalResult(null);
@@ -474,11 +565,11 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
 
     // Clear sample projects before loading authenticated Supabase records
     setState((prev) => ({
-      ...prev,
-      isAuthenticated: true,
-      projects: [],
-      activeProjectId: '',
+      ...getEmptyAuthenticatedState(),
+      user: prev.isAuthenticated ? prev.user : getEmptyAuthenticatedState().user,
     }));
+    setActiveProjectError(null);
+    setActiveProjectErrorCode(null);
     void loadAuthenticatedWorkspace();
   }, [isAuthenticated, authenticatedUserId, loadAuthenticatedWorkspace]);
 
@@ -673,6 +764,79 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
     setState((prev) => ({ ...prev, activeProjectId: projectId }));
   }, []);
 
+  const clearWorkspaceError = useCallback(() => {
+    setWorkspaceError(null);
+  }, []);
+
+  const openProject = useCallback(
+    async (
+      projectId: string
+    ): Promise<{ ok: boolean; project?: Project; error?: string; code?: string }> => {
+      const cleanId = projectId.trim();
+      if (!cleanId) {
+        const message = 'No project ID specified.';
+        setActiveProjectError(message);
+        setActiveProjectErrorCode('PROJECT_NOT_FOUND');
+        setActiveProjectLoading(false);
+        return { ok: false, error: message, code: 'PROJECT_NOT_FOUND' };
+      }
+
+      if (!isAuthenticated) {
+        const found = stateRef.current.projects.find((p) => p.id === cleanId);
+        if (!found) {
+          const message = 'Project not found in local workspace.';
+          setActiveProjectError(message);
+          setActiveProjectErrorCode('PROJECT_NOT_FOUND');
+          return { ok: false, error: message, code: 'PROJECT_NOT_FOUND' };
+        }
+        setActiveProjectError(null);
+        setActiveProjectErrorCode(null);
+        setState((prev) => ({ ...prev, activeProjectId: found.id }));
+        return { ok: true, project: found };
+      }
+
+      const reqId = ++openProjectReqIdRef.current;
+      setActiveProjectLoading(true);
+      setActiveProjectError(null);
+      setActiveProjectErrorCode(null);
+      setState((prev) => ({ ...prev, activeProjectId: cleanId }));
+
+      try {
+        const freshProject = await fetchProjectByIdApi(cleanId);
+        if (openProjectReqIdRef.current !== reqId) {
+          return { ok: true, project: freshProject };
+        }
+        setState((prev) => {
+          const exists = prev.projects.some((p) => p.id === freshProject.id);
+          const nextProjects = exists
+            ? prev.projects.map((p) => (p.id === freshProject.id ? freshProject : p))
+            : [freshProject, ...prev.projects];
+          return {
+            ...prev,
+            projects: nextProjects,
+            activeProjectId: freshProject.id,
+            selectedModel: freshProject.settings?.defaultModelId || prev.selectedModel,
+          };
+        });
+        return { ok: true, project: freshProject };
+      } catch (err) {
+        const code = err instanceof WorkspaceApiError ? err.code : 'PROJECT_LOAD_ERROR';
+        const message =
+          err instanceof Error ? err.message : 'Unable to load this project from Supabase.';
+        if (openProjectReqIdRef.current === reqId) {
+          setActiveProjectError(message);
+          setActiveProjectErrorCode(code);
+        }
+        return { ok: false, error: message, code };
+      } finally {
+        if (openProjectReqIdRef.current === reqId) {
+          setActiveProjectLoading(false);
+        }
+      }
+    },
+    [isAuthenticated]
+  );
+
   const setSelectedModel = useCallback(
     (modelId: AIModelId) => {
       setState((prev) => ({ ...prev, selectedModel: modelId }));
@@ -695,7 +859,7 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
       initialPrompt?: string;
       folders?: string[];
       files?: Array<{ path: string; content: string; language?: FileLanguage }>;
-    }): Promise<{ project?: Project; error?: string }> => {
+    }): Promise<{ project?: Project; error?: string; code?: string }> => {
       if (!isAuthenticated) {
         const newProject = buildNewProject(input);
         if (input.files && input.files.length > 0) {
@@ -716,6 +880,11 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
             },
           ];
         }
+        newProject.hydrated = true;
+        newProject.fileCount = newProject.files.length;
+        newProject.versionCount = newProject.versions.length;
+        newProject.messageCount = newProject.messages.length;
+        newProject.promptCount = newProject.messages.filter((m) => m.role === 'user').length;
         setState((prev) => ({
           ...prev,
           projects: [newProject, ...prev.projects],
@@ -730,14 +899,15 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
         const created = await createProjectApi(input);
         setState((prev) => ({
           ...prev,
-          projects: [created, ...prev.projects],
+          projects: [created, ...prev.projects.filter((p) => p.id !== created.id)],
           activeProjectId: created.id,
         }));
         return { project: created };
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to create project.';
+        const code = err instanceof WorkspaceApiError ? err.code : 'PROJECT_CREATE_ERROR';
         setWorkspaceError(message);
-        return { error: message };
+        return { error: message, code };
       } finally {
         setWorkspaceSaving(false);
       }
@@ -829,6 +999,13 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
     (projectId: string, rawPath: string, content = '') => {
       const clean = normalizeFilePath(rawPath);
       if (!clean) return null;
+      const targetProj = stateRef.current.projects.find((p) => p.id === projectId);
+      if (!targetProj || targetProj.files.some((f) => f.path === clean)) {
+        return clean;
+      }
+      const prevFiles = targetProj.files;
+      const prevFolders = targetProj.folders;
+      const prevFileCount = targetProj.fileCount;
       const newFile = createFileObject(clean, content, !isAuthenticated);
 
       setState((prev) => ({
@@ -840,17 +1017,20 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
             newFile.folder !== 'root' && !p.folders.includes(newFile.folder)
               ? [...p.folders, newFile.folder]
               : p.folders;
+          const nextFiles = [...p.files, newFile];
           return {
             ...p,
             updatedAt: 'Just now',
             folders: nextFolders,
-            files: [...p.files, newFile],
+            files: nextFiles,
+            fileCount: nextFiles.length,
           };
         }),
       }));
 
       if (isAuthenticated) {
         setWorkspaceSaving(true);
+        setWorkspaceError(null);
         void upsertProjectFileApi(projectId, {
           path: clean,
           content,
@@ -865,6 +1045,7 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
                       ...p,
                       folders,
                       files: p.files.map((f) => (f.path === clean ? file : f)),
+                      fileCount: p.files.length,
                     }
                   : p
               ),
@@ -872,6 +1053,19 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
           })
           .catch((err) => {
             setWorkspaceError(err instanceof Error ? err.message : 'Failed to create file.');
+            setState((prev) => ({
+              ...prev,
+              projects: prev.projects.map((p) =>
+                p.id === projectId
+                  ? {
+                      ...p,
+                      files: prevFiles,
+                      folders: prevFolders,
+                      fileCount: prevFileCount ?? prevFiles.length,
+                    }
+                  : p
+              ),
+            }));
           })
           .finally(() => setWorkspaceSaving(false));
       }
@@ -885,6 +1079,10 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
     (projectId: string, rawFolderPath: string) => {
       const clean = normalizeFilePath(rawFolderPath);
       if (!clean) return;
+      const targetProj = stateRef.current.projects.find((p) => p.id === projectId);
+      if (!targetProj || targetProj.folders.includes(clean)) return;
+      const prevFolders = targetProj.folders;
+
       setState((prev) => ({
         ...prev,
         projects: prev.projects.map((p) => {
@@ -900,6 +1098,7 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
 
       if (isAuthenticated) {
         setWorkspaceSaving(true);
+        setWorkspaceError(null);
         void createProjectFolderApi(projectId, clean)
           .then(({ folders }) => {
             setState((prev) => ({
@@ -909,6 +1108,12 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
           })
           .catch((err) => {
             setWorkspaceError(err instanceof Error ? err.message : 'Failed to create folder.');
+            setState((prev) => ({
+              ...prev,
+              projects: prev.projects.map((p) =>
+                p.id === projectId ? { ...p, folders: prevFolders } : p
+              ),
+            }));
           })
           .finally(() => setWorkspaceSaving(false));
       }
@@ -1026,24 +1231,32 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
 
   const renameFile = useCallback(
     (projectId: string, oldPath: string, newRawPath: string) => {
-      let resultingPath = oldPath;
+      const targetProj = stateRef.current.projects.find((p) => p.id === projectId);
+      if (!targetProj) return oldPath;
+      const prevFiles = targetProj.files;
+      const prevFolders = targetProj.folders;
+      const { files: optimisticFiles, newPath: resultingPath } = renameFileInList(
+        prevFiles,
+        oldPath,
+        newRawPath
+      );
+
       setState((prev) => ({
         ...prev,
         projects: prev.projects.map((p) => {
           if (p.id !== projectId) return p;
-          const { files, newPath } = renameFileInList(p.files, oldPath, newRawPath);
-          resultingPath = newPath;
-          const renamed = files.find((f) => f.path === newPath);
+          const renamed = optimisticFiles.find((f) => f.path === resultingPath);
           const nextFolders =
             renamed && renamed.folder !== 'root' && !p.folders.includes(renamed.folder)
               ? [...p.folders, renamed.folder]
               : p.folders;
-          return { ...p, updatedAt: 'Just now', folders: nextFolders, files };
+          return { ...p, updatedAt: 'Just now', folders: nextFolders, files: optimisticFiles };
         }),
       }));
 
       if (isAuthenticated && resultingPath !== oldPath) {
         setWorkspaceSaving(true);
+        setWorkspaceError(null);
         void renameProjectFileApi(projectId, oldPath, resultingPath)
           .then(({ file, folders }) => {
             setState((prev) => ({
@@ -1061,6 +1274,14 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
           })
           .catch((err) => {
             setWorkspaceError(err instanceof Error ? err.message : 'Failed to rename file.');
+            setState((prev) => ({
+              ...prev,
+              projects: prev.projects.map((p) =>
+                p.id === projectId
+                  ? { ...p, files: prevFiles, folders: prevFolders }
+                  : p
+              ),
+            }));
           })
           .finally(() => setWorkspaceSaving(false));
       }
@@ -1072,24 +1293,43 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
 
   const deleteFile = useCallback(
     (projectId: string, targetPath: string) => {
+      const targetProj = stateRef.current.projects.find((p) => p.id === projectId);
+      if (!targetProj) return;
+      const prevFiles = targetProj.files;
+      const prevFileCount = targetProj.fileCount;
+
       setState((prev) => ({
         ...prev,
-        projects: prev.projects.map((p) =>
-          p.id === projectId
-            ? {
-                ...p,
-                updatedAt: 'Just now',
-                files: p.files.filter((f) => f.path !== targetPath),
-              }
-            : p
-        ),
+        projects: prev.projects.map((p) => {
+          if (p.id !== projectId) return p;
+          const nextFiles = p.files.filter((f) => f.path !== targetPath);
+          return {
+            ...p,
+            updatedAt: 'Just now',
+            files: nextFiles,
+            fileCount: nextFiles.length,
+          };
+        }),
       }));
 
       if (isAuthenticated) {
         setWorkspaceSaving(true);
+        setWorkspaceError(null);
         void deleteProjectFileApi(projectId, targetPath)
           .catch((err) => {
             setWorkspaceError(err instanceof Error ? err.message : 'Failed to delete file.');
+            setState((prev) => ({
+              ...prev,
+              projects: prev.projects.map((p) =>
+                p.id === projectId
+                  ? {
+                      ...p,
+                      files: prevFiles,
+                      fileCount: prevFileCount ?? prevFiles.length,
+                    }
+                  : p
+              ),
+            }));
           })
           .finally(() => setWorkspaceSaving(false));
       }
@@ -1128,6 +1368,10 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
     (projectId: string, filePath: string) => {
       const targetProj = stateRef.current.projects.find((p) => p.id === projectId);
       const targetFile = targetProj?.files.find((f) => f.path === filePath);
+      if (!targetProj || !targetFile) return;
+      const prevSavedContent = targetFile.savedContent;
+      const prevModified = targetFile.modified;
+      const prevUpdatedAt = targetFile.updatedAt;
 
       setState((prev) => ({
         ...prev,
@@ -1151,7 +1395,7 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
         ),
       }));
 
-      if (isAuthenticated && targetFile) {
+      if (isAuthenticated) {
         setWorkspaceSaving(true);
         setWorkspaceError(null);
         void upsertProjectFileApi(projectId, {
@@ -1175,6 +1419,26 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
           })
           .catch((err) => {
             setWorkspaceError(err instanceof Error ? err.message : 'Failed to save file.');
+            setState((prev) => ({
+              ...prev,
+              projects: prev.projects.map((p) =>
+                p.id === projectId
+                  ? {
+                      ...p,
+                      files: p.files.map((f) =>
+                        f.path === filePath
+                          ? {
+                              ...f,
+                              modified: prevModified || f.content !== (prevSavedContent ?? ''),
+                              savedContent: prevSavedContent,
+                              updatedAt: prevUpdatedAt,
+                            }
+                          : f
+                      ),
+                    }
+                  : p
+              ),
+            }));
           })
           .finally(() => setWorkspaceSaving(false));
       }
@@ -2211,14 +2475,19 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
     cloudProviders,
     projectsLoading,
     projectsError,
+    activeProjectLoading,
+    activeProjectError,
+    activeProjectErrorCode,
     workspaceSaving,
     workspaceError,
+    clearWorkspaceError,
     profileSaving,
     localImportCandidates,
     isImportingLocal,
     importLocalResult,
     localImportDismissed,
     refreshWorkspace: loadAuthenticatedWorkspace,
+    openProject,
     signIn,
     signOut,
     updateUser,

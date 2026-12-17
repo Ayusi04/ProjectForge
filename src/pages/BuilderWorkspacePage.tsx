@@ -45,6 +45,8 @@ import { RightCodePanel } from '../components/workspace/RightCodePanel';
 import { TerminalPanel, type TerminalLogEntry } from '../components/workspace/TerminalPanel';
 import { VersionHistoryModal } from '../components/workspace/VersionHistoryModal';
 import { WorkspaceTopBar } from '../components/workspace/WorkspaceTopBar';
+import { AlertTriangle, Trash2, X } from 'lucide-react';
+import { DeleteProjectModal } from '../components/ui/ProjectActionsModals';
 import { Modal } from '../components/ui/Modal';
 
 interface BuilderWorkspacePageProps {
@@ -56,6 +58,7 @@ interface BuilderWorkspacePageProps {
   focusPanel?: 'ai' | 'code' | 'preview' | 'terminal';
   isSaving?: boolean;
   saveError?: string | null;
+  onDismissSaveError?: () => void;
   onSelectModel: (modelId: AIModelId) => void;
   onSelectProject: (projectId: string) => void;
   onNavigate: (route: AppRoute) => void;
@@ -72,6 +75,7 @@ interface BuilderWorkspacePageProps {
     projectId: string,
     patch: Partial<{ name: string; description: string; framework: ProjectFramework }>
   ) => Promise<{ ok: boolean; error?: string }>;
+  onDeleteProject?: (projectId: string) => Promise<{ ok: boolean; error?: string }>;
   onSaveProjectSettings?: (
     projectId: string,
     settings: Partial<ProjectSettingsConfig>
@@ -115,6 +119,7 @@ export function BuilderWorkspacePage({
   focusPanel,
   isSaving = false,
   saveError = null,
+  onDismissSaveError,
   onSelectModel,
   onSelectProject,
   onNavigate,
@@ -128,6 +133,7 @@ export function BuilderWorkspacePage({
   onSaveFile,
   onSaveProject,
   onUpdateProject,
+  onDeleteProject,
   onSaveProjectSettings,
   onAppendMessage,
   onUpdateMessage,
@@ -152,6 +158,7 @@ export function BuilderWorkspacePage({
   const [deployModalOpen, setDeployModalOpen] = useState(false);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
   const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
+  const [deleteProjectOpen, setDeleteProjectOpen] = useState(false);
   const [settingsName, setSettingsName] = useState(project.name);
   const [settingsDesc, setSettingsDesc] = useState(project.description);
   const [settingsFramework, setSettingsFramework] = useState<ProjectFramework>(project.framework);
@@ -758,6 +765,28 @@ export function BuilderWorkspacePage({
         onDeployClick={() => setDeployModalOpen(true)}
       />
 
+      {saveError && (
+        <div
+          role="alert"
+          className="px-4 py-2 bg-[#211638] border-b border-[#C4B5FD]/35 text-xs text-[#EDE9FE] flex items-center justify-between gap-3 shrink-0"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-3.5 h-3.5 text-[#C4B5FD] shrink-0" aria-hidden="true" />
+            <span className="truncate">{saveError}</span>
+          </div>
+          {onDismissSaveError && (
+            <button
+              type="button"
+              onClick={onDismissSaveError}
+              aria-label="Dismiss save error"
+              className="p-1 rounded-md text-[#B6A8D9] hover:text-white hover:bg-white/[0.06] shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+
       <CloudRuntimeBar
         providers={cloudProviders}
         selectedProvider={cloudProvider}
@@ -1168,24 +1197,49 @@ export function BuilderWorkspacePage({
             </div>
           )}
 
-          <div className="flex justify-end gap-2.5 pt-2 border-t border-white/[0.08]">
-            <button
-              type="button"
-              onClick={() => setProjectSettingsOpen(false)}
-              className="px-3.5 py-2 text-xs font-medium text-[#DDD6FE] rounded-xl border border-white/[0.08] hover:bg-white/[0.05]"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={savingProjectSettings}
-              className="btn-purple-gradient px-4 py-2 text-xs font-semibold text-white rounded-xl disabled:opacity-50"
-            >
-              {savingProjectSettings ? 'Saving Settings...' : 'Save Settings'}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-white/[0.08]">
+            {onDeleteProject ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setProjectSettingsOpen(false);
+                  setDeleteProjectOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#FCA5A5] rounded-xl border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Delete Project</span>
+              </button>
+            ) : (
+              <span />
+            )}
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setProjectSettingsOpen(false)}
+                className="px-3.5 py-2 text-xs font-medium text-[#DDD6FE] rounded-xl border border-white/[0.08] hover:bg-white/[0.05]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingProjectSettings}
+                className="btn-purple-gradient px-4 py-2 text-xs font-semibold text-white rounded-xl disabled:opacity-50"
+              >
+                {savingProjectSettings ? 'Saving Settings...' : 'Save Settings'}
+              </button>
+            </div>
           </div>
         </form>
       </Modal>
+
+      {onDeleteProject && (
+        <DeleteProjectModal
+          project={deleteProjectOpen ? project : null}
+          onClose={() => setDeleteProjectOpen(false)}
+          onConfirmDelete={onDeleteProject}
+        />
+      )}
 
       {/* Deploy Preview Modal */}
       <Modal

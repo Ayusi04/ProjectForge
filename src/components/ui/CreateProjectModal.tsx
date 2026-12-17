@@ -1,6 +1,11 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type { ProjectFramework } from '../../types';
 import { Modal } from './Modal';
+
+export interface CreateProjectModalResult {
+  error?: string;
+  code?: string;
+}
 
 interface CreateProjectModalProps {
   open: boolean;
@@ -9,7 +14,7 @@ interface CreateProjectModalProps {
     name: string;
     description: string;
     framework: ProjectFramework;
-  }) => Promise<string | void> | string | void;
+  }) => Promise<CreateProjectModalResult | string | void> | CreateProjectModalResult | string | void;
   onUpgradePlan?: () => void;
 }
 
@@ -32,27 +37,48 @@ export function CreateProjectModal({
   const [description, setDescription] = useState('');
   const [framework, setFramework] = useState<ProjectFramework>('React + Vite');
   const [error, setError] = useState('');
+  const [errorCode, setErrorCode] = useState<string | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setError('');
+      setErrorCode(undefined);
+      setSubmitting(false);
+    }
+  }, [open]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
       setError('Enter a project name to initialize the workspace.');
+      setErrorCode('INVALID_PROJECT_NAME');
       return;
     }
     setSubmitting(true);
-    const errMsg = await onCreate({ name, description, framework });
+    setError('');
+    setErrorCode(undefined);
+    const result = await onCreate({ name: name.trim(), description: description.trim(), framework });
     setSubmitting(false);
-    if (typeof errMsg === 'string' && errMsg) {
-      setError(errMsg);
+    if (typeof result === 'string' && result) {
+      setError(result);
+      setErrorCode(undefined);
+      return;
+    }
+    if (result && typeof result === 'object' && result.error) {
+      setError(result.error);
+      setErrorCode(result.code);
       return;
     }
     setName('');
     setDescription('');
     setFramework('React + Vite');
     setError('');
+    setErrorCode(undefined);
     onClose();
   };
+
+  const isQuotaError = errorCode === 'PROJECT_LIMIT_EXCEEDED';
 
   return (
     <Modal
@@ -72,7 +98,10 @@ export function CreateProjectModal({
             value={name}
             onChange={(e) => {
               setName(e.target.value);
-              if (error) setError('');
+              if (error) {
+                setError('');
+                setErrorCode(undefined);
+              }
             }}
             placeholder="e.g. Atlas Billing Portal"
             className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#080817] border border-[#8257FF]/25 text-white placeholder:text-[#B6A8D9]/60 focus:outline-none focus:border-[#42B9FF] focus:ring-1 focus:ring-[#42B9FF]"
@@ -80,7 +109,7 @@ export function CreateProjectModal({
           {error && (
             <div className="mt-2 p-2.5 rounded-xl bg-[#8257FF]/15 border border-[#8257FF]/40 text-xs text-[#DDD6FE] flex items-center justify-between gap-2">
               <span>{error}</span>
-              {onUpgradePlan && (
+              {onUpgradePlan && isQuotaError && (
                 <button
                   type="button"
                   onClick={() => {
@@ -141,7 +170,7 @@ export function CreateProjectModal({
             disabled={submitting}
             className="px-4 py-2 text-sm font-semibold text-white rounded-xl btn-purple-gradient disabled:opacity-50 whitespace-nowrap shrink-0"
           >
-            {submitting ? 'Checking Quota...' : 'Open in AI Builder'}
+            {submitting ? 'Creating Project...' : 'Open in AI Builder'}
           </button>
         </div>
       </form>

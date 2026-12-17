@@ -3,12 +3,15 @@ import { motion } from 'motion/react';
 import {
   AlertTriangle,
   ArrowUpRight,
+  Copy,
   FolderPlus,
   Grid,
   List,
+  Pencil,
   RefreshCw,
   Search,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import type { LocalMigrationCandidate, Project, ProjectFramework, ProjectStatus } from '../types';
 import { ProjectCard } from '../components/ui/ProjectCard';
@@ -29,7 +32,7 @@ interface ProjectsPageProps {
   onNavigateToGitHub?: () => void;
   onNavigateToDatabase?: () => void;
   onNavigateToDeployments?: () => void;
-  onDuplicateProject?: (projectId: string) => void;
+  onDuplicateProject?: (projectId: string) => Promise<{ ok: boolean; error?: string } | void> | void;
   onUpdateProject?: (
     projectId: string,
     patch: { name: string; description: string; framework: ProjectFramework }
@@ -70,6 +73,7 @@ export function ProjectsPage({
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [deletingProject, setDeletingProject] = useState<Project | null>(null);
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -85,7 +89,10 @@ export function ProjectsPage({
     });
   }, [projects, search, statusFilter]);
 
-  const totalFiles = projects.reduce((acc, p) => acc + p.files.length, 0);
+  const totalFiles = projects.reduce(
+    (acc, p) => acc + (typeof p.fileCount === 'number' ? p.fileCount : p.files.length),
+    0
+  );
   const deployedCount = projects.filter((p) => p.status === 'Deployed' || p.status === 'Ready').length;
 
   return (
@@ -368,20 +375,61 @@ export function ProjectsPage({
                       <StatusBadge status={project.status} />
                     </td>
                     <td className="px-5 py-4 text-right font-mono text-slate-200 tabular-nums">
-                      {project.files.length}
+                      {typeof project.fileCount === 'number' ? project.fileCount : project.files.length}
                     </td>
                     <td className="px-5 py-4 text-right text-[#B6A8D9] whitespace-nowrap">
                       {project.updatedAt}
                     </td>
                     <td className="px-5 py-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => onOpenProject(project.id)}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#C4B5FD] hover:text-[#42B9FF] transition-colors whitespace-nowrap"
-                      >
-                        <span>Open</span>
-                        <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onOpenProject(project.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-[#C4B5FD] hover:text-[#42B9FF] hover:bg-white/[0.05] transition-colors whitespace-nowrap"
+                        >
+                          <span>Open</span>
+                          <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                        {onUpdateProject && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingProject(project)}
+                            title={`Rename ${project.name}`}
+                            aria-label={`Rename ${project.name}`}
+                            className="p-1.5 rounded-lg text-[#B6A8D9] hover:text-white hover:bg-white/[0.06] transition-colors"
+                          >
+                            <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        )}
+                        {onDuplicateProject && (
+                          <button
+                            type="button"
+                            disabled={duplicatingId === project.id}
+                            onClick={() => {
+                              setDuplicatingId(project.id);
+                              void Promise.resolve(onDuplicateProject(project.id)).finally(() =>
+                                setDuplicatingId(null)
+                              );
+                            }}
+                            title={`Duplicate ${project.name}`}
+                            aria-label={`Duplicate ${project.name}`}
+                            className="p-1.5 rounded-lg text-[#B6A8D9] hover:text-white hover:bg-white/[0.06] transition-colors disabled:opacity-40"
+                          >
+                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        )}
+                        {onDeleteProject && (
+                          <button
+                            type="button"
+                            onClick={() => setDeletingProject(project)}
+                            title={`Delete ${project.name}`}
+                            aria-label={`Delete ${project.name}`}
+                            className="p-1.5 rounded-lg text-[#B6A8D9] hover:text-white hover:bg-[#8257FF]/20 transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

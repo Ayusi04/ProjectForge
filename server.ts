@@ -1715,7 +1715,10 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
   app.get('/api/projects', requireAuth, async (req, res) => {
     try {
-      const projects = await workspaceService.listUserProjects(req.authUser!.userId);
+      const summaryFlag = req.query.summary === '1' || req.query.summary === 'true';
+      const projects = await workspaceService.listUserProjects(req.authUser!.userId, {
+        summary: summaryFlag,
+      });
       res.json({ projects });
     } catch (err) {
       handleWorkspaceError(res, err, 'Failed to load projects.');
