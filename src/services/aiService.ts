@@ -1,5 +1,6 @@
 import { AI_MODELS } from '../data/mockData';
 import type {
+  AiHistoryEntryDto,
   AIMode,
   AIModelId,
   AIModelOption,
@@ -13,6 +14,7 @@ import type {
 } from '../types';
 import { authorizedFetch } from './authClientService';
 import { detectLanguage, validateFileOperations } from './fileService';
+import { fetchAiHistoryApi } from './platformApiService';
 
 export const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -352,6 +354,300 @@ export function reconcileAiTurnMessages(
   }
   deduped.reverse();
   return deduped;
+}
+
+const STREAMING_SYNTHESIS_SUFFIX = 'Synthesizing structured file changes...';
+
+function cleanPartialLocalContent(content?: string): string {
+  if (!content) return '';
+  const trimmed = content.trim();
+  if (!trimmed || trimmed === 'Generation stopped.') return '';
+  if (trimmed.endsWith(STREAMING_SYNTHESIS_SUFFIX)) {
+    return trimmed.slice(0, trimmed.length - STREAMING_SYNTHESIS_SUFFIX.length).trim();
+  }
+  return trimmed;
+}
+
+export function mapAiHistoryEntryToChatMessage(entry: AiHistoryEntryDto): ChatMessage {
+  const isAborted = Boolean(
+    entry.aborted || entry.status === 'aborted' || entry.errorCode === 'STREAM_ABORTED'
+  );
+  const inputTokens = typeof entry.tokensInput === 'number' ? entry.tokensInput : undefined;
+  const outputTokens = typeof entry.tokensOutput === 'number' ? entry.tokensOutput : undefined;
+  const creditsUsed = typeof entry.creditsUsed === 'number' ? entry.creditsUsed : undefined;
+  const hasUsage =
+    (typeof inputTokens === 'number' && inputTokens > 0) ||
+    (typeof outputTokens === 'number' && outputTokens > 0) ||
+    (typeof creditsUsed === 'number' && creditsUsed > 0);
+
+  return {
+    id: entry.id,
+    role: entry.role,
+    content: entry.content,
+    timestamp: entry.timestamp,
+    providerId: entry.providerId || undefined,
+    modelId: (entry.modelId || undefined) as AIModelId | undefined,
+    changedFiles:
+      Array.isArray(entry.changedFiles) && entry.changedFiles.length > 0
+        ? entry.changedFiles
+        : undefined,
+    attachments:
+      Array.isArray(entry.attachments) && entry.attachments.length > 0
+        ? stripAttachmentContent(entry.attachments)
+        : undefined,
+    isStreaming: false,
+    aborted: isAborted ? true : undefined,
+    status: entry.status,
+    error: isAborted ? undefined : entry.errorMessage || undefined,
+    errorCode: entry.errorCode || undefined,
+    tokensInput: inputTokens,
+    tokensOutput: outputTokens,
+    creditsUsed,
+    usage: hasUsage
+      ? {
+          inputTokens: inputTokens ?? 0,
+          outputTokens: outputTokens ?? 0,
+          totalTokens: (inputTokens ?? 0) + (outputTokens ?? 0),
+          creditsUsed: creditsUsed ?? 0,
+          source: 'provider',
+        }
+      : undefined,
+    pendingChanges: entry.pendingChanges ?? undefined,
+  };
+}
+
+export interface ReconcileAbortedTurnResult {
+  matched: boolean;
+  serverUserId?: string;
+  serverAssistantId?: string;
+  messages: ChatMessage[];
+}
+
+export function reconcileAbortedTurnWithServerHistory(
+  localMessages: ChatMessage[],
+  serverHistory: AiHistoryEntryDto[],
+  params: {
+    projectId: string;
+    tempUserId: string;
+    tempAssistantId: string;
+    promptContent: string;
+    knownServerIds: Iterable<string>;
+  }
+): ReconcileAbortedTurnResult {
+  if (!Array.isArray(serverHistory) || serverHistory.length === 0) {
+    return { matched: false, messages: localMessages };
+  }
+
+  // Strict project isolation: never reconcile entries belonging to a different project
+  const hasForeignEntry = serverHistory.some(
+    (entry) => Boolean(entry.projectId) && entry.projectId !== params.projectId
+  );
+  if (hasForeignEntry) {
+    return { matched: false, messages: localMessages };
+  }
+
+  const hasTempTurn = localMessages.some(
+    (m) => m.id === params.tempUserId || m.id === params.tempAssistantId
+  );
+  if (!hasTempTurn) {
+    return { matched: false, messages: localMessages };
+  }
+
+  const knownSet = new Set(params.knownServerIds);
+  const newServerEntries = serverHistory.filter(
+    (entry) => isServerUuid(entry.id) && !knownSet.has(entry.id)
+  );
+  if (newServerEntries.length === 0) {
+    return { matched: false, messages: localMessages };
+  }
+
+  const normalizedPrompt = params.promptContent.trim();
+  let matchedUser: AiHistoryEntryDto | undefined;
+  let matchedAssistant: AiHistoryEntryDto | undefined;
+
+  // Primary match: latest unseen user entry matching the aborted prompt + its following assistant entry
+  for (let i = newServerEntries.length - 1; i >= 0; i--) {
+    const entry = newServerEntries[i]!;
+    if (entry.role === 'user' && entry.content.trim() === normalizedPrompt) {
+      matchedUser = entry;
+      const nextEntry = newServerEntries[i + 1];
+      if (nextEntry && nextEntry.role === 'assistant') {
+        matchedAssistant = nextEntry;
+      }
+      break;
+    }
+  }
+
+  // Fallback match: trailing unseen [user, aborted-assistant] pair in case whitespace differed
+  if (!matchedUser && newServerEntries.length >= 2) {
+    const last = newServerEntries[newServerEntries.length - 1]!;
+    const prev = newServerEntries[newServerEntries.length - 2]!;
+    const lastIsAborted = Boolean(
+      last.aborted || last.status === 'aborted' || last.errorCode === 'STREAM_ABORTED'
+    );
+    if (prev.role === 'user' && last.role === 'assistant' && lastIsAborted) {
+      matchedUser = prev;
+      matchedAssistant = last;
+    }
+  }
+
+  if (!matchedUser && !matchedAssistant) {
+    return { matched: false, messages: localMessages };
+  }
+
+  const localAssistant = localMessages.find((m) => m.id === params.tempAssistantId);
+  const localPartial = cleanPartialLocalContent(localAssistant?.content);
+  const serverPartial = matchedAssistant?.content?.trim() ?? '';
+  const preservedContent =
+    serverPartial.length >= localPartial.length && serverPartial.length > 0
+      ? serverPartial
+      : localPartial || serverPartial || 'Generation stopped.';
+
+  const mappedAssistant = matchedAssistant
+    ? mapAiHistoryEntryToChatMessage(matchedAssistant)
+    : undefined;
+
+  const reconciled = reconcileAiTurnMessages(localMessages, {
+    tempUserId: params.tempUserId,
+    tempAssistantId: params.tempAssistantId,
+    serverUserId: matchedUser?.id,
+    serverAssistantId: matchedAssistant?.id,
+    assistantPatch: {
+      isStreaming: false,
+      aborted: true,
+      status: mappedAssistant?.status ?? 'completed',
+      error: undefined,
+      errorCode: mappedAssistant?.errorCode || 'STREAM_ABORTED',
+      content: preservedContent,
+      pendingChanges: undefined,
+      ...(mappedAssistant?.providerId ? { providerId: mappedAssistant.providerId } : {}),
+      ...(mappedAssistant?.modelId ? { modelId: mappedAssistant.modelId } : {}),
+      ...(mappedAssistant?.tokensInput !== undefined
+        ? { tokensInput: mappedAssistant.tokensInput }
+        : {}),
+      ...(mappedAssistant?.tokensOutput !== undefined
+        ? { tokensOutput: mappedAssistant.tokensOutput }
+        : {}),
+      ...(mappedAssistant?.creditsUsed !== undefined
+        ? { creditsUsed: mappedAssistant.creditsUsed }
+        : {}),
+      ...(mappedAssistant?.usage ? { usage: mappedAssistant.usage } : {}),
+    },
+  });
+
+  return {
+    matched: true,
+    serverUserId: matchedUser?.id,
+    serverAssistantId: matchedAssistant?.id,
+    messages: reconciled,
+  };
+}
+
+function waitAbortable(ms: number, signal: AbortSignal): Promise<boolean> {
+  if (ms <= 0) return Promise.resolve(!signal.aborted);
+  if (signal.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve(!signal.aborted);
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+export interface ExecuteAbortedTurnReconciliationParams {
+  projectId: string;
+  tempUserId: string;
+  tempAssistantId: string;
+  promptContent: string;
+  hadPartialOutput: boolean;
+  knownServerIds: string[];
+  signal: AbortSignal;
+  isStillValid: () => boolean;
+  getCurrentMessages: () => ChatMessage[] | null;
+  applyMessages: (messages: ChatMessage[]) => void;
+  fetchHistory?: (
+    projectId: string,
+    options?: { signal?: AbortSignal }
+  ) => Promise<AiHistoryEntryDto[]>;
+  retryDelayMs?: number;
+  maxAttempts?: number;
+}
+
+export interface ExecuteAbortedTurnReconciliationResult {
+  reconciled: boolean;
+  serverUserId?: string;
+  serverAssistantId?: string;
+}
+
+export async function executeAbortedTurnReconciliation(
+  params: ExecuteAbortedTurnReconciliationParams
+): Promise<ExecuteAbortedTurnReconciliationResult> {
+  if (!isServerUuid(params.projectId) || params.signal.aborted || !params.isStillValid()) {
+    return { reconciled: false };
+  }
+
+  const fetchHistory =
+    params.fetchHistory ??
+    ((pid: string, opts?: { signal?: AbortSignal }) => fetchAiHistoryApi(pid, opts));
+  const maxAttempts = Math.max(1, Math.min(2, params.maxAttempts ?? (params.hadPartialOutput ? 2 : 1)));
+  const retryDelayMs = params.retryDelayMs ?? 250;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    if (attempt > 0) {
+      const canContinue = await waitAbortable(retryDelayMs, params.signal);
+      if (!canContinue || !params.isStillValid()) {
+        return { reconciled: false };
+      }
+    }
+
+    if (params.signal.aborted || !params.isStillValid()) {
+      return { reconciled: false };
+    }
+
+    let serverHistory: AiHistoryEntryDto[];
+    try {
+      serverHistory = await fetchHistory(params.projectId, { signal: params.signal });
+    } catch {
+      // Gracefully preserve local messages on network/API/abort failure
+      return { reconciled: false };
+    }
+
+    if (params.signal.aborted || !params.isStillValid()) {
+      return { reconciled: false };
+    }
+
+    const currentMessages = params.getCurrentMessages();
+    if (!currentMessages) {
+      return { reconciled: false };
+    }
+
+    const result = reconcileAbortedTurnWithServerHistory(currentMessages, serverHistory, {
+      projectId: params.projectId,
+      tempUserId: params.tempUserId,
+      tempAssistantId: params.tempAssistantId,
+      promptContent: params.promptContent,
+      knownServerIds: params.knownServerIds,
+    });
+
+    if (result.matched) {
+      if (params.signal.aborted || !params.isStillValid()) {
+        return { reconciled: false };
+      }
+      params.applyMessages(result.messages);
+      return {
+        reconciled: true,
+        serverUserId: result.serverUserId,
+        serverAssistantId: result.serverAssistantId,
+      };
+    }
+  }
+
+  return { reconciled: false };
 }
 
 export async function fetchAIProviders(): Promise<AIModelOption[]> {

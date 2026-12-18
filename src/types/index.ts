@@ -188,6 +188,7 @@ export interface AiHistoryEntryDto {
   tokensOutput?: number;
   creditsUsed?: number;
   status?: string;
+  aborted?: boolean;
   errorMessage?: string;
   errorCode?: string;
   timestamp: string;

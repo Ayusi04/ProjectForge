@@ -558,6 +558,8 @@ export default function App() {
         onAppendMessage={store.appendProjectMessage}
         onUpdateMessage={store.updateProjectMessage}
         onReconcileAiTurn={store.reconcileProjectAiTurn}
+        onReconcileAbortedTurn={store.reconcileAbortedAiTurn}
+        onCancelAbortedReconciliation={store.cancelAbortedTurnReconciliation}
         onRemoveMessagesFrom={store.removeMessagesFrom}
         onClearMessages={store.clearProjectMessages}
         onApplyChanges={store.applyPendingChanges}

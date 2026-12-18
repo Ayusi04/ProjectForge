@@ -38,14 +38,22 @@ async function parseJsonOrThrow<T>(res: Response, fallbackMessage: string): Prom
 }
 
 // AI Generation History
-export async function fetchAiHistoryApi(projectId: string): Promise<AiHistoryEntryDto[]> {
-  const res = await authorizedFetch(`/api/projects/${encodeURIComponent(projectId)}/ai-history`);
+export async function fetchAiHistoryApi(
+  projectId: string,
+  options?: { signal?: AbortSignal; fetcher?: typeof authorizedFetch }
+): Promise<AiHistoryEntryDto[]> {
+  const fetchFn = options?.fetcher ?? authorizedFetch;
+  const res = await fetchFn(
+    `/api/projects/${encodeURIComponent(projectId)}/ai-history`,
+    options?.signal ? { signal: options.signal } : undefined
+  );
   const data = await parseJsonOrThrow<{ history: AiHistoryEntryDto[] }>(
     res,
     'Failed to load AI history'
   );
   return (data.history ?? []).map((h) => ({
     ...h,
+    aborted: h.aborted ?? (h.status === 'aborted' || h.errorCode === 'STREAM_ABORTED'),
     timestamp: formatIsoDisplayTime(h.timestamp),
   }));
 }

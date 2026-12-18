@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { streamWorkspacePrompt, stripAttachmentContent } from '../services/aiService';
+import {
+  isServerUuid,
+  streamWorkspacePrompt,
+  stripAttachmentContent,
+} from '../services/aiService';
 import {
   fetchCloudWorkspace,
   startCloudDevServerRequest,
@@ -103,6 +107,17 @@ interface BuilderWorkspacePageProps {
       assistantPatch: Partial<ChatMessage>;
     }
   ) => void;
+  onReconcileAbortedTurn?: (
+    projectId: string,
+    params: {
+      tempUserId: string;
+      tempAssistantId: string;
+      promptContent: string;
+      hadPartialOutput: boolean;
+      knownServerIds: string[];
+    }
+  ) => Promise<{ reconciled: boolean; serverUserId?: string; serverAssistantId?: string }>;
+  onCancelAbortedReconciliation?: (projectId?: string) => void;
   onRemoveMessagesFrom: (
     projectId: string,
     messageId: string
@@ -167,6 +182,8 @@ export function BuilderWorkspacePage({
   onAppendMessage,
   onUpdateMessage,
   onReconcileAiTurn,
+  onReconcileAbortedTurn,
+  onCancelAbortedReconciliation,
   onRemoveMessagesFrom,
   onClearMessages,
   onApplyChanges,
@@ -266,6 +283,10 @@ export function BuilderWorkspacePage({
   const [gitNotice, setGitNotice] = useState<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const streamSeqRef = useRef(0);
+  const abortReasonRef = useRef<'user' | 'project-switch' | null>(null);
+  const activeProjectIdRef = useRef(project.id);
+  activeProjectIdRef.current = project.id;
 
   useEffect(() => {
     if (!focusPanel) return;
@@ -355,8 +376,16 @@ export function BuilderWorkspacePage({
   }, [project.id, project.name, project.description, project.framework, project.settings, selectedModel]);
 
   useEffect(() => {
+    const currentProjectId = project.id;
     setChatError(null);
-  }, [project.id]);
+    return () => {
+      if (abortControllerRef.current) {
+        abortReasonRef.current = 'project-switch';
+        abortControllerRef.current.abort();
+      }
+      onCancelAbortedReconciliation?.(currentProjectId);
+    };
+  }, [project.id, onCancelAbortedReconciliation]);
 
   const appendTerminalLog = (stream: TerminalLogEntry['stream'], text: string) => {
     setTerminalLogs((prev) => [
@@ -479,6 +508,10 @@ export function BuilderWorkspacePage({
     historyOverride?: ChatMessage[],
     displayAttachmentsOverride?: ChatAttachment[]
   ) => {
+    const targetProjectId = project.id;
+    const streamSeq = ++streamSeqRef.current;
+    abortReasonRef.current = null;
+    onCancelAbortedReconciliation?.(targetProjectId);
     setChatError(null);
 
     const sanitizedDisplayAttachments =
@@ -508,12 +541,17 @@ export function BuilderWorkspacePage({
     };
 
     const baseHistory = historyOverride ?? project.messages;
-    onAppendMessage(project.id, userMessage);
-    onAppendMessage(project.id, assistantPlaceholder);
+    const knownServerIds = baseHistory
+      .filter((m) => isServerUuid(m.id))
+      .map((m) => m.id);
+    onAppendMessage(targetProjectId, userMessage);
+    onAppendMessage(targetProjectId, assistantPlaceholder);
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
     setIsStreaming(true);
+
+    let receivedPartialOutput = false;
 
     try {
       const result = await streamWorkspacePrompt({
@@ -526,7 +564,13 @@ export function BuilderWorkspacePage({
         history: baseHistory,
         signal: controller.signal,
         onChunk: (visibleText, isWritingFiles) => {
-          onUpdateMessage(project.id, assistantId, (prev) => ({
+          if (controller.signal.aborted || streamSeqRef.current !== streamSeq) {
+            return;
+          }
+          if (visibleText.trim().length > 0) {
+            receivedPartialOutput = true;
+          }
+          onUpdateMessage(targetProjectId, assistantId, (prev) => ({
             ...prev,
             content:
               isWritingFiles && aiMode !== 'ask'
@@ -540,7 +584,7 @@ export function BuilderWorkspacePage({
 
       if (result.error) {
         const retryAfterSeconds = result.error.retryAfterSeconds;
-        onReconcileAiTurn(project.id, {
+        onReconcileAiTurn(targetProjectId, {
           tempUserId: userMessage.id,
           tempAssistantId: assistantId,
           serverUserId: result.userMessageId,
@@ -565,7 +609,7 @@ export function BuilderWorkspacePage({
         const nextPendingChanges =
           aiMode === 'ask' || result.aborted ? undefined : result.pendingChanges;
 
-        onReconcileAiTurn(project.id, {
+        onReconcileAiTurn(targetProjectId, {
           tempUserId: userMessage.id,
           tempAssistantId: assistantId,
           serverUserId: result.userMessageId,
@@ -575,6 +619,7 @@ export function BuilderWorkspacePage({
             providerId: activeModelInfo?.provider,
             mode: aiMode,
             aborted: Boolean(result.aborted),
+            errorCode: result.aborted ? 'STREAM_ABORTED' : undefined,
             usage: result.usage,
             content:
               result.displayContent ||
@@ -582,6 +627,23 @@ export function BuilderWorkspacePage({
             pendingChanges: nextPendingChanges,
           },
         });
+
+        // If the stream ended as aborted without server UUIDs, reconcile against authoritative history
+        if (
+          result.aborted &&
+          (!result.userMessageId || !result.assistantMessageId) &&
+          abortReasonRef.current !== 'project-switch' &&
+          activeProjectIdRef.current === targetProjectId &&
+          streamSeqRef.current === streamSeq
+        ) {
+          void onReconcileAbortedTurn?.(targetProjectId, {
+            tempUserId: userMessage.id,
+            tempAssistantId: assistantId,
+            promptContent: promptText,
+            hadPartialOutput: receivedPartialOutput || Boolean(result.displayContent?.trim()),
+            knownServerIds,
+          });
+        }
 
         if (result.rejectedOperationPaths && result.rejectedOperationPaths.length > 0) {
           setChatError(
@@ -591,7 +653,7 @@ export function BuilderWorkspacePage({
 
         if (nextPendingChanges && aiMode === 'scaffold' && !result.aborted) {
           const applyRes = await onApplyChanges(
-            project.id,
+            targetProjectId,
             finalAssistantId,
             nextPendingChanges
           );
@@ -606,11 +668,15 @@ export function BuilderWorkspacePage({
         }
       }
     } catch (err) {
-      const isAbort = err instanceof DOMException && err.name === 'AbortError';
-      onUpdateMessage(project.id, assistantId, (prev) => ({
+      const isAbort =
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === 'AbortError') ||
+        controller.signal.aborted;
+      onUpdateMessage(targetProjectId, assistantId, (prev) => ({
         ...prev,
         isStreaming: false,
         aborted: isAbort ? true : prev.aborted,
+        errorCode: isAbort ? 'STREAM_ABORTED' : prev.errorCode,
         content: isAbort ? prev.content || 'Generation stopped.' : prev.content,
         error: isAbort
           ? undefined
@@ -619,9 +685,28 @@ export function BuilderWorkspacePage({
             : 'Failed to stream AI response.',
         retryable: !isAbort,
       }));
+
+      // Reconcile user-initiated client aborts with server history so persisted UUIDs replace
+      // temporary IDs without blocking UI interactivity or crossing project boundaries.
+      if (
+        isAbort &&
+        abortReasonRef.current !== 'project-switch' &&
+        activeProjectIdRef.current === targetProjectId &&
+        streamSeqRef.current === streamSeq
+      ) {
+        void onReconcileAbortedTurn?.(targetProjectId, {
+          tempUserId: userMessage.id,
+          tempAssistantId: assistantId,
+          promptContent: promptText,
+          hadPartialOutput: receivedPartialOutput,
+          knownServerIds,
+        });
+      }
     } finally {
-      abortControllerRef.current = null;
-      setIsStreaming(false);
+      if (streamSeqRef.current === streamSeq) {
+        abortControllerRef.current = null;
+        setIsStreaming(false);
+      }
     }
   };
 
@@ -999,7 +1084,10 @@ export function BuilderWorkspacePage({
                 onSelectModel={onSelectModel}
                 onChangeAiMode={setAiMode}
                 onSendPrompt={(prompt, atts) => void runPromptStream(prompt, atts)}
-                onStopGeneration={() => abortControllerRef.current?.abort()}
+                onStopGeneration={() => {
+                  abortReasonRef.current = 'user';
+                  abortControllerRef.current?.abort();
+                }}
                 onRegenerateMessage={(msgId) => void handleRegenerateMessage(msgId)}
                 onRetryMessage={(msgId) => void handleRegenerateMessage(msgId)}
                 onClearConversation={handleClearConversation}

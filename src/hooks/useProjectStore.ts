@@ -13,10 +13,12 @@ import {
   INITIAL_STORAGE_BUCKETS,
 } from '../data/mockData';
 import {
+  executeAbortedTurnReconciliation,
   fetchAIProviders,
   isServerUuid,
   reconcileAiTurnMessages,
   resolveWorkspaceModel,
+  type ExecuteAbortedTurnReconciliationResult,
 } from '../services/aiService';
 import { fetchCloudProviders } from '../services/cloudExecutionService';
 import {
@@ -70,6 +72,7 @@ import {
   updateApiConfigurationApi,
   deleteApiConfigurationApi,
   fetchActivityLogsApi,
+  fetchAiHistoryApi,
   fetchVercelStatusApi,
   updateAiMessageStatusApi,
   deleteAiHistoryApi,
@@ -95,10 +98,12 @@ import type {
   PendingChangeSet,
   Project,
   ProjectDatabaseInstance,
+  ProjectFile,
   ProjectFramework,
   ProjectGitHubLink,
   ProjectSettingsConfig,
   ProjectStatus,
+  ProjectVersion,
   StorageBucket,
   UserProfile,
   VercelIntegrationStatus,
@@ -376,6 +381,301 @@ function getEmptyAuthenticatedState(): PersistedWorkspaceState {
   };
 }
 
+export interface PendingApplyRollbackSnapshot {
+  projectId: string;
+  messageId: string;
+  optimisticSnapshotId: string;
+  previousStatus: ProjectStatus;
+  previousUpdatedAt: string;
+  previousFiles: ProjectFile[];
+  previousFolders: string[];
+  previousFileCount: number | undefined;
+  previousVersions: ProjectVersion[];
+  previousVersionCount: number | undefined;
+  previousMessageChangedFiles: string[] | undefined;
+  previousMessagePendingChanges: PendingChangeSet | undefined;
+  previousMessageStatus: string | undefined;
+}
+
+export function capturePendingApplyRollbackSnapshot(
+  project: Project,
+  messageId: string,
+  optimisticSnapshotId: string
+): PendingApplyRollbackSnapshot {
+  const targetMsg = project.messages.find((m) => m.id === messageId);
+  return {
+    projectId: project.id,
+    messageId,
+    optimisticSnapshotId,
+    previousStatus: project.status,
+    previousUpdatedAt: project.updatedAt,
+    previousFiles: project.files.map((f) => ({ ...f })),
+    previousFolders: [...project.folders],
+    previousFileCount: project.fileCount,
+    previousVersions: project.versions.map((v) => ({
+      ...v,
+      modifiedFiles: [...v.modifiedFiles],
+      filesSnapshot: v.filesSnapshot.map((sf) => ({ ...sf })),
+    })),
+    previousVersionCount: project.versionCount,
+    previousMessageChangedFiles: targetMsg?.changedFiles ? [...targetMsg.changedFiles] : undefined,
+    previousMessagePendingChanges: targetMsg?.pendingChanges
+      ? {
+          ...targetMsg.pendingChanges,
+          operations: targetMsg.pendingChanges.operations.map((op) => ({ ...op })),
+        }
+      : undefined,
+    previousMessageStatus: targetMsg?.status,
+  };
+}
+
+export function rollbackOptimisticPendingApply(
+  project: Project,
+  snapshot: PendingApplyRollbackSnapshot,
+  options?: { keepPersistedFilesAndVersions?: boolean }
+): Project {
+  const restoredMessages = project.messages.map((m) => {
+    if (m.id !== snapshot.messageId) return m;
+    return {
+      ...m,
+      changedFiles: snapshot.previousMessageChangedFiles,
+      pendingChanges: snapshot.previousMessagePendingChanges
+        ? {
+            ...snapshot.previousMessagePendingChanges,
+            operations: snapshot.previousMessagePendingChanges.operations.map((op) => ({ ...op })),
+          }
+        : undefined,
+      status: snapshot.previousMessageStatus,
+    };
+  });
+
+  if (options?.keepPersistedFilesAndVersions) {
+    return {
+      ...project,
+      messages: restoredMessages,
+    };
+  }
+
+  return {
+    ...project,
+    status: snapshot.previousStatus,
+    updatedAt: snapshot.previousUpdatedAt,
+    files: snapshot.previousFiles.map((f) => ({ ...f })),
+    folders: [...snapshot.previousFolders],
+    fileCount: snapshot.previousFileCount ?? snapshot.previousFiles.length,
+    versions: snapshot.previousVersions.map((v) => ({
+      ...v,
+      modifiedFiles: [...v.modifiedFiles],
+      filesSnapshot: v.filesSnapshot.map((sf) => ({ ...sf })),
+    })),
+    versionCount: snapshot.previousVersionCount ?? snapshot.previousVersions.length,
+    messages: restoredMessages,
+  };
+}
+
+export interface ExecuteApplyPendingChangesParams {
+  projectId: string;
+  messageId: string;
+  pendingChangesOverride?: PendingChangeSet;
+  isAuthenticated: boolean;
+  inFlightKeys: Set<string>;
+  getProject: (projectId: string) => Project | undefined;
+  updateProject: (projectId: string, updater: (project: Project) => Project) => void;
+  setSaving: (saving: boolean) => void;
+  setError: (error: string | null) => void;
+  persistBatch?: typeof saveProjectFilesBatchApi;
+  persistMessageStatus?: typeof updateAiMessageStatusApi;
+  persistSyncMessages?: typeof syncProjectMessagesApi;
+}
+
+export async function executeApplyPendingChangesFlow(
+  params: ExecuteApplyPendingChangesParams
+): Promise<{ ok: boolean; changedPaths?: string[]; error?: string }> {
+  const {
+    projectId,
+    messageId,
+    pendingChangesOverride,
+    isAuthenticated,
+    inFlightKeys,
+    getProject,
+    updateProject,
+    setSaving,
+    setError,
+  } = params;
+  const persistBatch = params.persistBatch ?? saveProjectFilesBatchApi;
+  const persistMessageStatus = params.persistMessageStatus ?? updateAiMessageStatusApi;
+  const persistSyncMessages = params.persistSyncMessages ?? syncProjectMessagesApi;
+
+  const targetProj = getProject(projectId);
+  const targetMsg = targetProj?.messages.find((m) => m.id === messageId);
+  const effectiveChanges = pendingChangesOverride ?? targetMsg?.pendingChanges;
+
+  if (!targetProj || !effectiveChanges || effectiveChanges.status === 'applied') {
+    return { ok: false, error: 'No pending changes available to apply.' };
+  }
+
+  const applyKey = `${projectId}:${messageId}`;
+  if (inFlightKeys.has(applyKey)) {
+    return { ok: false, error: 'Changes for this message are already being applied.' };
+  }
+
+  const { validOperations, rejectedPaths } = validateFileOperations(effectiveChanges.operations);
+  if (validOperations.length === 0) {
+    const errorMsg =
+      rejectedPaths.length > 0
+        ? `Blocked unsafe file paths: ${rejectedPaths.join(', ')}`
+        : 'No valid file operations found to apply.';
+    setError(errorMsg);
+    return { ok: false, error: errorMsg };
+  }
+
+  const validatedChangeSet: PendingChangeSet = {
+    ...effectiveChanges,
+    operations: validOperations,
+  };
+
+  const { files, folders, changedPaths } = applyFileOperations(
+    targetProj.files,
+    targetProj.folders,
+    validOperations
+  );
+  const deletedPaths = validOperations
+    .filter((op) => op.action === 'delete')
+    .map((op) => normalizeFilePath(op.path))
+    .filter(Boolean);
+  const upsertedPaths = new Set(
+    validOperations
+      .filter((op) => op.action === 'upsert')
+      .map((op) => normalizeFilePath(op.path))
+  );
+
+  const snapshotLabel = `v1.${targetProj.versions.length} AI ${validatedChangeSet.mode === 'create' ? 'Scaffold' : 'Edit'}`;
+  const snapshotSummary = validatedChangeSet.summary;
+  const updatedMessages = targetProj.messages.map((m) =>
+    m.id === messageId
+      ? {
+          ...m,
+          changedFiles: changedPaths,
+          pendingChanges: { ...validatedChangeSet, status: 'applied' as const },
+        }
+      : m
+  );
+
+  const snapshot = createVersionSnapshot({
+    label: snapshotLabel,
+    summary: snapshotSummary,
+    files,
+    modifiedFiles: changedPaths,
+  });
+
+  // Capture complete pre-mutation rollback snapshot before any optimistic state change
+  const rollbackSnapshot = capturePendingApplyRollbackSnapshot(
+    targetProj,
+    messageId,
+    snapshot.id
+  );
+
+  inFlightKeys.add(applyKey);
+  let rolledBack = false;
+  let savedProjectAfterBatch: Project | null = null;
+
+  updateProject(projectId, (p) => ({
+    ...p,
+    status: 'Ready',
+    updatedAt: 'Just now',
+    files,
+    folders,
+    fileCount: files.length,
+    versions: [snapshot, ...p.versions],
+    versionCount: p.versions.length + 1,
+    messages: p.messages.map((m) =>
+      m.id === messageId
+        ? {
+            ...m,
+            changedFiles: changedPaths,
+            pendingChanges: { ...validatedChangeSet, status: 'applied' as const },
+          }
+        : m
+    ),
+  }));
+
+  if (!isAuthenticated) {
+    inFlightKeys.delete(applyKey);
+    return { ok: true, changedPaths };
+  }
+
+  setSaving(true);
+  setError(null);
+  try {
+    // Persist workspace files, folders, and version snapshot first so a batch-save failure
+    // never leaves the database AI message falsely marked 'applied'.
+    const { project: savedProject } = await persistBatch(projectId, {
+      files: files
+        .filter((f) => upsertedPaths.has(f.path))
+        .map((f) => ({ path: f.path, content: f.content, language: f.language })),
+      deletedPaths,
+      folders,
+      createVersionSnapshot: true,
+      snapshotLabel,
+      snapshotSummary,
+      status: 'Ready',
+    });
+    savedProjectAfterBatch = savedProject;
+
+    if (isServerUuid(messageId)) {
+      await persistMessageStatus(projectId, messageId, 'applied', changedPaths);
+    } else {
+      await persistSyncMessages(projectId, updatedMessages);
+    }
+
+    updateProject(projectId, () => {
+      const mergedMessages = savedProject.messages.map((m) =>
+        m.id === messageId
+          ? {
+              ...m,
+              changedFiles: changedPaths,
+              pendingChanges: {
+                ...(m.pendingChanges ?? validatedChangeSet),
+                status: 'applied' as const,
+              },
+            }
+          : m
+      );
+      return {
+        ...savedProject,
+        messages: mergedMessages,
+      };
+    });
+
+    return { ok: true, changedPaths };
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : 'Failed to persist applied AI changes.';
+
+    if (!rolledBack) {
+      rolledBack = true;
+      if (savedProjectAfterBatch) {
+        // Files and version snapshot were already committed on the server; reflect server files
+        // while reverting the AI message status so the UI never falsely displays 'Applied'.
+        const committedProject = savedProjectAfterBatch;
+        updateProject(projectId, () =>
+          rollbackOptimisticPendingApply(committedProject, rollbackSnapshot, {
+            keepPersistedFilesAndVersions: true,
+          })
+        );
+      } else {
+        updateProject(projectId, (p) => rollbackOptimisticPendingApply(p, rollbackSnapshot));
+      }
+    }
+
+    setError(message);
+    return { ok: false, error: message };
+  } finally {
+    inFlightKeys.delete(applyKey);
+    setSaving(false);
+  }
+}
+
 export function useProjectStore(isAuthenticated = false, authenticatedUserId?: string) {
   const [state, setState] = useState<PersistedWorkspaceState>(() =>
     isAuthenticated ? getEmptyAuthenticatedState() : getInitialSampleState()
@@ -425,6 +725,39 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
   ]);
 
   const messageSyncTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const aiTurnEpochRef = useRef<Record<string, number>>({});
+  const abortReconcileControllersRef = useRef<Record<string, AbortController>>({});
+  const pendingAbortReconcileRef = useRef<
+    Record<
+      string,
+      {
+        tempUserId: string;
+        tempAssistantId: string;
+        promise: Promise<ExecuteAbortedTurnReconciliationResult>;
+      }
+    >
+  >({});
+  const inFlightApplyKeysRef = useRef<Set<string>>(new Set());
+
+  const cancelAbortedTurnReconciliation = useCallback((projectId?: string) => {
+    if (projectId) {
+      aiTurnEpochRef.current[projectId] = (aiTurnEpochRef.current[projectId] ?? 0) + 1;
+      const existing = abortReconcileControllersRef.current[projectId];
+      if (existing) {
+        existing.abort();
+        delete abortReconcileControllersRef.current[projectId];
+      }
+      delete pendingAbortReconcileRef.current[projectId];
+      return;
+    }
+
+    Object.keys(abortReconcileControllersRef.current).forEach((pid) => {
+      aiTurnEpochRef.current[pid] = (aiTurnEpochRef.current[pid] ?? 0) + 1;
+      abortReconcileControllersRef.current[pid]?.abort();
+    });
+    abortReconcileControllersRef.current = {};
+    pendingAbortReconcileRef.current = {};
+  }, []);
 
   const loadAuthenticatedWorkspace = useCallback(async () => {
     setProjectsLoading(true);
@@ -674,10 +1007,11 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
   const signOut = useCallback(() => {
     Object.values(messageSyncTimersRef.current).forEach(clearTimeout);
     messageSyncTimersRef.current = {};
+    cancelAbortedTurnReconciliation();
     explicitModelByProjectRef.current.clear();
     const sample = getInitialSampleState();
     setState({ ...sample, isAuthenticated: false });
-  }, []);
+  }, [cancelAbortedTurnReconciliation]);
 
   const updateUser = useCallback(
     async (patch: Partial<UserProfile>): Promise<{ ok: boolean; error?: string }> => {
@@ -792,26 +1126,33 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
     [isAuthenticated]
   );
 
-  const setActiveProject = useCallback((projectId: string) => {
-    setState((prev) => {
-      const targetProj = prev.projects.find((p) => p.id === projectId);
-      const explicitChoice = explicitModelByProjectRef.current.get(projectId);
-      const resolvedModel = explicitChoice
-        ? resolveWorkspaceModel(explicitChoice, aiModelsRef.current, {
-            preserveExplicitUnconfigured: true,
-          }).modelId
-        : resolveWorkspaceModel(
-            targetProj?.settings?.defaultModelId ?? prev.globalSettings.defaultModelId,
-            aiModelsRef.current,
-            { preserveExplicitUnconfigured: false }
-          ).modelId;
-      return {
-        ...prev,
-        activeProjectId: projectId,
-        selectedModel: resolvedModel,
-      };
-    });
-  }, []);
+  const setActiveProject = useCallback(
+    (projectId: string) => {
+      const previousActiveId = stateRef.current.activeProjectId;
+      if (previousActiveId && previousActiveId !== projectId) {
+        cancelAbortedTurnReconciliation(previousActiveId);
+      }
+      setState((prev) => {
+        const targetProj = prev.projects.find((p) => p.id === projectId);
+        const explicitChoice = explicitModelByProjectRef.current.get(projectId);
+        const resolvedModel = explicitChoice
+          ? resolveWorkspaceModel(explicitChoice, aiModelsRef.current, {
+              preserveExplicitUnconfigured: true,
+            }).modelId
+          : resolveWorkspaceModel(
+              targetProj?.settings?.defaultModelId ?? prev.globalSettings.defaultModelId,
+              aiModelsRef.current,
+              { preserveExplicitUnconfigured: false }
+            ).modelId;
+        return {
+          ...prev,
+          activeProjectId: projectId,
+          selectedModel: resolvedModel,
+        };
+      });
+    },
+    [cancelAbortedTurnReconciliation]
+  );
 
   const clearWorkspaceError = useCallback(() => {
     setWorkspaceError(null);
@@ -854,6 +1195,11 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
           return { ...prev, activeProjectId: found.id, selectedModel: resolvedModel };
         });
         return { ok: true, project: found };
+      }
+
+      const previousActiveId = stateRef.current.activeProjectId;
+      if (previousActiveId && previousActiveId !== cleanId) {
+        cancelAbortedTurnReconciliation(previousActiveId);
       }
 
       const reqId = ++openProjectReqIdRef.current;
@@ -905,7 +1251,7 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
         }
       }
     },
-    [isAuthenticated]
+    [isAuthenticated, cancelAbortedTurnReconciliation]
   );
 
   const setSelectedModel = useCallback(
@@ -1682,6 +2028,90 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
     []
   );
 
+  const reconcileAbortedAiTurn = useCallback(
+    async (
+      projectId: string,
+      params: {
+        tempUserId: string;
+        tempAssistantId: string;
+        promptContent: string;
+        hadPartialOutput: boolean;
+        knownServerIds: string[];
+      }
+    ): Promise<ExecuteAbortedTurnReconciliationResult> => {
+      if (!isAuthenticated || !isServerUuid(projectId)) {
+        return { reconciled: false };
+      }
+
+      // Cancel any older reconciliation for this project and advance the epoch
+      cancelAbortedTurnReconciliation(projectId);
+      const epoch = (aiTurnEpochRef.current[projectId] ?? 0) + 1;
+      aiTurnEpochRef.current[projectId] = epoch;
+
+      const controller = new AbortController();
+      abortReconcileControllersRef.current[projectId] = controller;
+
+      const isStillValid = () =>
+        !controller.signal.aborted &&
+        aiTurnEpochRef.current[projectId] === epoch &&
+        stateRef.current.activeProjectId === projectId;
+
+      const promise = executeAbortedTurnReconciliation({
+        projectId,
+        tempUserId: params.tempUserId,
+        tempAssistantId: params.tempAssistantId,
+        promptContent: params.promptContent,
+        hadPartialOutput: params.hadPartialOutput,
+        knownServerIds: params.knownServerIds,
+        signal: controller.signal,
+        isStillValid,
+        getCurrentMessages: () => {
+          const proj = stateRef.current.projects.find((p) => p.id === projectId);
+          return proj ? proj.messages : null;
+        },
+        applyMessages: (reconciledMessages) => {
+          if (!isStillValid()) return;
+          setState((prev) => {
+            if (prev.activeProjectId !== projectId || aiTurnEpochRef.current[projectId] !== epoch) {
+              return prev;
+            }
+            return {
+              ...prev,
+              projects: prev.projects.map((p) =>
+                p.id === projectId
+                  ? {
+                      ...p,
+                      updatedAt: 'Just now',
+                      messages: reconciledMessages,
+                      messageCount: reconciledMessages.length,
+                      promptCount: reconciledMessages.filter((m) => m.role === 'user').length,
+                    }
+                  : p
+              ),
+            };
+          });
+        },
+        fetchHistory: (pid, opts) => fetchAiHistoryApi(pid, opts),
+      }).finally(() => {
+        if (abortReconcileControllersRef.current[projectId] === controller) {
+          delete abortReconcileControllersRef.current[projectId];
+        }
+        if (pendingAbortReconcileRef.current[projectId]?.promise === promise) {
+          delete pendingAbortReconcileRef.current[projectId];
+        }
+      });
+
+      pendingAbortReconcileRef.current[projectId] = {
+        tempUserId: params.tempUserId,
+        tempAssistantId: params.tempAssistantId,
+        promise,
+      };
+
+      return promise;
+    },
+    [isAuthenticated, cancelAbortedTurnReconciliation]
+  );
+
   const removeMessagesFrom = useCallback(
     async (
       projectId: string,
@@ -1692,21 +2122,56 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
         delete messageSyncTimersRef.current[projectId];
       }
 
+      let effectiveMessageId = messageId;
+      let resolvedServerFromId: string | undefined;
+
+      // If Regenerate is clicked while an aborted-turn reconciliation for this message is still
+      // in flight, await the bounded reconciliation so we obtain the persisted server UUID.
+      const pendingReconcile = pendingAbortReconcileRef.current[projectId];
+      if (
+        isAuthenticated &&
+        !isServerUuid(effectiveMessageId) &&
+        pendingReconcile &&
+        (pendingReconcile.tempUserId === effectiveMessageId ||
+          pendingReconcile.tempAssistantId === effectiveMessageId)
+      ) {
+        const reconciled = await pendingReconcile.promise;
+        if (reconciled.reconciled) {
+          if (pendingReconcile.tempUserId === effectiveMessageId && reconciled.serverUserId) {
+            effectiveMessageId = reconciled.serverUserId;
+            resolvedServerFromId = reconciled.serverUserId;
+          } else if (
+            pendingReconcile.tempAssistantId === effectiveMessageId &&
+            reconciled.serverAssistantId
+          ) {
+            effectiveMessageId = reconciled.serverAssistantId;
+            resolvedServerFromId = reconciled.serverAssistantId;
+          }
+        }
+      }
+
+      // Cancel any other in-flight abort reconciliation before truncating history
+      cancelAbortedTurnReconciliation(projectId);
+
       const targetProj = stateRef.current.projects.find((p) => p.id === projectId);
       if (!targetProj) {
         return { ok: false, error: 'Project not found.' };
       }
 
-      const idx = targetProj.messages.findIndex((m) => m.id === messageId);
+      const idx = targetProj.messages.findIndex(
+        (m) => m.id === effectiveMessageId || m.id === messageId
+      );
       if (idx === -1) {
         return { ok: true, deletedCount: 0 };
       }
 
       let deletedCount = targetProj.messages.length - idx;
       if (isAuthenticated) {
-        const serverFromId = isServerUuid(messageId)
-          ? messageId
-          : targetProj.messages.slice(idx).find((m) => isServerUuid(m.id))?.id;
+        const serverFromId =
+          resolvedServerFromId ??
+          (isServerUuid(effectiveMessageId)
+            ? effectiveMessageId
+            : targetProj.messages.slice(idx).find((m) => isServerUuid(m.id))?.id);
 
         if (serverFromId) {
           setWorkspaceSaving(true);
@@ -1731,7 +2196,9 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
         ...prev,
         projects: prev.projects.map((p) => {
           if (p.id !== projectId) return p;
-          const nextIdx = p.messages.findIndex((m) => m.id === messageId);
+          const nextIdx = p.messages.findIndex(
+            (m) => m.id === effectiveMessageId || m.id === messageId
+          );
           if (nextIdx === -1) return p;
           const trimmed = p.messages.slice(0, nextIdx);
           return {
@@ -1745,7 +2212,7 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
 
       return { ok: true, deletedCount };
     },
-    [isAuthenticated]
+    [isAuthenticated, cancelAbortedTurnReconciliation]
   );
 
   const clearProjectMessages = useCallback(
@@ -1754,6 +2221,7 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
         clearTimeout(messageSyncTimersRef.current[projectId]);
         delete messageSyncTimersRef.current[projectId];
       }
+      cancelAbortedTurnReconciliation(projectId);
 
       let deletedCount = 0;
       if (isAuthenticated) {
@@ -1787,7 +2255,7 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
       }));
       return { ok: true, deletedCount };
     },
-    [isAuthenticated]
+    [isAuthenticated, cancelAbortedTurnReconciliation]
   );
 
   const applyPendingChanges = useCallback(
@@ -1796,150 +2264,22 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
       messageId: string,
       pendingChangesOverride?: PendingChangeSet
     ): Promise<{ ok: boolean; changedPaths?: string[]; error?: string }> => {
-      const targetProj = stateRef.current.projects.find((p) => p.id === projectId);
-      const targetMsg = targetProj?.messages.find((m) => m.id === messageId);
-      const effectiveChanges = pendingChangesOverride ?? targetMsg?.pendingChanges;
-
-      if (!targetProj || !effectiveChanges || effectiveChanges.status === 'applied') {
-        return { ok: false, error: 'No pending changes available to apply.' };
-      }
-
-      const { validOperations, rejectedPaths } = validateFileOperations(
-        effectiveChanges.operations
-      );
-      if (validOperations.length === 0) {
-        const errorMsg =
-          rejectedPaths.length > 0
-            ? `Blocked unsafe file paths: ${rejectedPaths.join(', ')}`
-            : 'No valid file operations found to apply.';
-        setWorkspaceError(errorMsg);
-        return { ok: false, error: errorMsg };
-      }
-
-      const validatedChangeSet: PendingChangeSet = {
-        ...effectiveChanges,
-        operations: validOperations,
-      };
-
-      const { files, folders, changedPaths } = applyFileOperations(
-        targetProj.files,
-        targetProj.folders,
-        validOperations
-      );
-      const deletedPaths = validOperations
-        .filter((op) => op.action === 'delete')
-        .map((op) => normalizeFilePath(op.path))
-        .filter(Boolean);
-      const upsertedPaths = new Set(
-        validOperations
-          .filter((op) => op.action === 'upsert')
-          .map((op) => normalizeFilePath(op.path))
-      );
-
-      const snapshotLabel = `v1.${targetProj.versions.length} AI ${validatedChangeSet.mode === 'create' ? 'Scaffold' : 'Edit'}`;
-      const snapshotSummary = validatedChangeSet.summary;
-      const updatedMessages = targetProj.messages.map((m) =>
-        m.id === messageId
-          ? {
-              ...m,
-              changedFiles: changedPaths,
-              pendingChanges: { ...validatedChangeSet, status: 'applied' as const },
-            }
-          : m
-      );
-
-      const snapshot = createVersionSnapshot({
-        label: snapshotLabel,
-        summary: snapshotSummary,
-        files,
-        modifiedFiles: changedPaths,
+      return executeApplyPendingChangesFlow({
+        projectId,
+        messageId,
+        pendingChangesOverride,
+        isAuthenticated,
+        inFlightKeys: inFlightApplyKeysRef.current,
+        getProject: (pid) => stateRef.current.projects.find((p) => p.id === pid),
+        updateProject: (pid, updater) => {
+          setState((prev) => ({
+            ...prev,
+            projects: prev.projects.map((p) => (p.id === pid ? updater(p) : p)),
+          }));
+        },
+        setSaving: setWorkspaceSaving,
+        setError: setWorkspaceError,
       });
-
-      setState((prev) => ({
-        ...prev,
-        projects: prev.projects.map((p) =>
-          p.id === projectId
-            ? {
-                ...p,
-                status: 'Ready',
-                updatedAt: 'Just now',
-                files,
-                folders,
-                fileCount: files.length,
-                versions: [snapshot, ...p.versions],
-                versionCount: p.versions.length + 1,
-                messages: p.messages.map((m) =>
-                  m.id === messageId
-                    ? {
-                        ...m,
-                        changedFiles: changedPaths,
-                        pendingChanges: { ...validatedChangeSet, status: 'applied' as const },
-                      }
-                    : m
-                ),
-              }
-            : p
-        ),
-      }));
-
-      if (!isAuthenticated) {
-        return { ok: true, changedPaths };
-      }
-
-      setWorkspaceSaving(true);
-      setWorkspaceError(null);
-      try {
-        // Persist AI message status first so subsequent project hydration reflects 'applied'
-        if (isServerUuid(messageId)) {
-          await updateAiMessageStatusApi(projectId, messageId, 'applied', changedPaths);
-        } else {
-          await syncProjectMessagesApi(projectId, updatedMessages);
-        }
-
-        const { project: savedProject } = await saveProjectFilesBatchApi(projectId, {
-          files: files
-            .filter((f) => upsertedPaths.has(f.path))
-            .map((f) => ({ path: f.path, content: f.content, language: f.language })),
-          deletedPaths,
-          folders,
-          createVersionSnapshot: true,
-          snapshotLabel,
-          snapshotSummary,
-          status: 'Ready',
-        });
-
-        setState((prev) => ({
-          ...prev,
-          projects: prev.projects.map((p) => {
-            if (p.id !== projectId) return p;
-            const mergedMessages = savedProject.messages.map((m) =>
-              m.id === messageId
-                ? {
-                    ...m,
-                    changedFiles: changedPaths,
-                    pendingChanges: {
-                      ...(m.pendingChanges ?? validatedChangeSet),
-                      status: 'applied' as const,
-                    },
-                  }
-                : m
-            );
-            return {
-              ...savedProject,
-              messages: mergedMessages,
-            };
-          }),
-        }));
-
-        return { ok: true, changedPaths };
-      } catch (err) {
-        const message =
-          err instanceof Error ? err.message : 'Failed to persist applied AI changes.';
-        setWorkspaceError(message);
-        return { ok: false, error: message };
-      } finally {
-        setWorkspaceSaving(false);
-      }
     },
     [isAuthenticated]
   );
@@ -2798,6 +3138,8 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
     appendProjectMessage,
     updateProjectMessage,
     reconcileProjectAiTurn,
+    reconcileAbortedAiTurn,
+    cancelAbortedTurnReconciliation,
     removeMessagesFrom,
     clearProjectMessages,
     applyPendingChanges,
