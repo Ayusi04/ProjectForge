@@ -16,6 +16,59 @@ export function normalizeFilePath(rawPath: string): string {
     .replace(/\/+/g, '/');
 }
 
+export function isSafeWorkspaceFilePath(rawPath: string): boolean {
+  if (typeof rawPath !== 'string') return false;
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.length > 260) return false;
+  if (trimmed.includes('\u0000')) return false;
+  // Reject Windows drive paths (e.g. C:\foo or C:/foo)
+  if (/^[a-zA-Z]:[\\/]/.test(trimmed)) return false;
+  const slashNormalized = trimmed.replace(/\\/g, '/');
+  if (slashNormalized.startsWith('/') || slashNormalized.includes('//')) return false;
+  const segments = slashNormalized.split('/');
+  for (const seg of segments) {
+    if (!seg || seg === '.' || seg === '..') return false;
+  }
+  return true;
+}
+
+export function validateFileOperations(operations: FileOperationProposal[]): {
+  validOperations: FileOperationProposal[];
+  rejectedPaths: string[];
+} {
+  if (!Array.isArray(operations)) {
+    return { validOperations: [], rejectedPaths: [] };
+  }
+  const validOperations: FileOperationProposal[] = [];
+  const rejectedPaths: string[] = [];
+
+  for (const op of operations) {
+    if (!op || typeof op !== 'object') continue;
+    const rawPath = typeof op.path === 'string' ? op.path.trim() : '';
+    const action = op.action === 'delete' ? 'delete' : op.action === 'upsert' ? 'upsert' : null;
+    if (!action || !rawPath) {
+      if (rawPath) rejectedPaths.push(rawPath);
+      continue;
+    }
+
+    if (!isSafeWorkspaceFilePath(rawPath)) {
+      rejectedPaths.push(rawPath);
+      continue;
+    }
+
+    const candidate = rawPath.replace(/\\/g, '/');
+
+    validOperations.push({
+      action,
+      path: candidate,
+      language: op.language ?? detectLanguage(candidate),
+      content: action === 'upsert' ? (typeof op.content === 'string' ? op.content : '') : '',
+    });
+  }
+
+  return { validOperations, rejectedPaths };
+}
+
 export function detectLanguage(filePath: string): FileLanguage {
   const lower = filePath.toLowerCase();
   if (lower.endsWith('.tsx')) return 'tsx';
@@ -94,7 +147,9 @@ export function applyFileOperations(
   const folderSet = new Set<string>(existingFolders);
   const changedPaths: string[] = [];
 
-  for (const op of operations) {
+  const { validOperations } = validateFileOperations(operations);
+
+  for (const op of validOperations) {
     const cleanPath = normalizeFilePath(op.path);
     if (!cleanPath) continue;
 

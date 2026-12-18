@@ -74,6 +74,32 @@ export async function updateAiMessageStatusApi(
   };
 }
 
+export async function deleteAiHistoryApi(
+  projectId: string,
+  options?: { fromMessageId?: string; fetcher?: typeof authorizedFetch }
+): Promise<{ ok: true; deletedCount: number; truncatedFromMessageId: string | null }> {
+  const fetchFn = options?.fetcher ?? authorizedFetch;
+  const query = options?.fromMessageId
+    ? `?fromMessageId=${encodeURIComponent(options.fromMessageId)}`
+    : '';
+  const res = await fetchFn(
+    `/api/projects/${encodeURIComponent(projectId)}/ai-history${query}`,
+    {
+      method: 'DELETE',
+    }
+  );
+  return parseJsonOrThrow<{
+    ok: true;
+    deletedCount: number;
+    truncatedFromMessageId: string | null;
+  }>(
+    res,
+    options?.fromMessageId
+      ? 'Failed to truncate AI conversation history'
+      : 'Failed to clear AI conversation history'
+  );
+}
+
 // Deployments & Vercel
 export async function fetchVercelStatusApi(projectId?: string): Promise<VercelIntegrationStatus> {
   const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';

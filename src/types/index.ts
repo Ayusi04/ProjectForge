@@ -17,6 +17,8 @@ export type AppRoute =
 
 export type AIProviderId = 'gemini' | 'openai' | 'anthropic';
 
+export type AIMode = 'ask' | 'edit' | 'scaffold';
+
 export type AIModelId =
   | 'gemini-4-hydrogen'
   | 'gemini-3.5-flash-lite'
@@ -128,7 +130,22 @@ export interface ChatAttachment {
   id: string;
   name: string;
   sizeLabel: string;
-  kind: 'schema' | 'image' | 'spec';
+  kind: 'schema' | 'image' | 'spec' | 'code' | 'text';
+  mimeType?: string;
+  truncated?: boolean;
+  omittedReason?: string;
+}
+
+export interface ComposerAttachment extends ChatAttachment {
+  content: string;
+}
+
+export interface ChatMessageUsage {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  creditsUsed: number;
+  source: 'provider' | 'estimated';
 }
 
 export interface ChatMessage {
@@ -137,12 +154,17 @@ export interface ChatMessage {
   content: string;
   timestamp: string;
   modelId?: AIModelId;
+  mode?: AIMode;
   changedFiles?: string[];
   attachments?: ChatAttachment[];
   isStreaming?: boolean;
+  aborted?: boolean;
   error?: string;
   errorCode?: string;
   envVarHint?: string;
+  retryable?: boolean;
+  retryAfterSeconds?: number;
+  usage?: ChatMessageUsage;
   pendingChanges?: PendingChangeSet;
 }
 

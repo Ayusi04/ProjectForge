@@ -12,7 +12,12 @@ import {
   INITIAL_PROJECTS,
   INITIAL_STORAGE_BUCKETS,
 } from '../data/mockData';
-import { fetchAIProviders } from '../services/aiService';
+import {
+  fetchAIProviders,
+  isServerUuid,
+  reconcileAiTurnMessages,
+  resolveWorkspaceModel,
+} from '../services/aiService';
 import { fetchCloudProviders } from '../services/cloudExecutionService';
 import {
   applyFileOperations,
@@ -22,6 +27,7 @@ import {
   normalizeFilePath,
   parseFolderAndName,
   renameFileInList,
+  validateFileOperations,
 } from '../services/fileService';
 import { buildNewProject } from '../services/projectService';
 import { createVersionSnapshot, restoreVersionSnapshot } from '../services/versionService';
@@ -66,6 +72,7 @@ import {
   fetchActivityLogsApi,
   fetchVercelStatusApi,
   updateAiMessageStatusApi,
+  deleteAiHistoryApi,
 } from '../services/platformApiService';
 import type {
   ActivityLogItem,
@@ -85,6 +92,7 @@ import type {
   GitHubRepo,
   LocalMigrationCandidate,
   PasswordPolicyConfig,
+  PendingChangeSet,
   Project,
   ProjectDatabaseInstance,
   ProjectFramework,
@@ -392,8 +400,11 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
   } | null>(null);
   const [localImportDismissed, setLocalImportDismissed] = useState(false);
   const openProjectReqIdRef = useRef(0);
+  const explicitModelByProjectRef = useRef<Map<string, AIModelId>>(new Map());
 
   const [aiModels, setAiModels] = useState<AIModelOption[]>(AI_MODELS);
+  const aiModelsRef = useRef<AIModelOption[]>(AI_MODELS);
+  aiModelsRef.current = aiModels;
   const [cloudProviders, setCloudProviders] = useState<CloudProviderInfo[]>([
     {
       id: 'e2b',
@@ -512,15 +523,31 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
 
         const defaultDbs = buildInitialDatabases(mergedProjects);
         const stillValidActive = mergedProjects.some((p) => p.id === prev.activeProjectId);
+        const nextActiveProjectId = stillValidActive
+          ? prev.activeProjectId
+          : (mergedProjects[0]?.id ?? '');
+        const activeProj = mergedProjects.find((p) => p.id === nextActiveProjectId);
+        const explicitChoice = nextActiveProjectId
+          ? explicitModelByProjectRef.current.get(nextActiveProjectId)
+          : undefined;
+        const nextSelectedModel = explicitChoice
+          ? resolveWorkspaceModel(explicitChoice, aiModelsRef.current, {
+              preserveExplicitUnconfigured: true,
+            }).modelId
+          : resolveWorkspaceModel(
+              activeProj?.settings?.defaultModelId ??
+                nextGlobalSettings?.defaultModelId ??
+                prev.selectedModel,
+              aiModelsRef.current,
+              { preserveExplicitUnconfigured: false }
+            ).modelId;
         return {
           ...prev,
           isAuthenticated: true,
           user: nextUser ?? prev.user,
           projects: projectsResult.ok ? mergedProjects : prev.projects,
-          activeProjectId: stillValidActive
-            ? prev.activeProjectId
-            : (mergedProjects[0]?.id ?? ''),
-          selectedModel: nextGlobalSettings?.defaultModelId || prev.selectedModel,
+          activeProjectId: nextActiveProjectId,
+          selectedModel: nextSelectedModel,
           globalSettings: nextGlobalSettings ?? prev.globalSettings,
           deployments,
           envVars,
@@ -578,17 +605,21 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
     let active = true;
     fetchAIProviders().then((models) => {
       if (!active) return;
+      aiModelsRef.current = models;
       setAiModels(models);
       setState((prev) => {
-        const current = models.find((m) => m.id === prev.selectedModel);
-        if (current && current.optional && !current.configured) {
-          const fallback =
-            models.find((m) => m.isDefault && m.configured) ??
-            models.find((m) => m.provider === 'gemini') ??
-            models[0];
-          if (fallback) {
-            return { ...prev, selectedModel: fallback.id };
-          }
+        const hasExplicitChoice = Boolean(
+          prev.activeProjectId && explicitModelByProjectRef.current.has(prev.activeProjectId)
+        );
+        const activeProj = prev.projects.find((p) => p.id === prev.activeProjectId);
+        const preferred = hasExplicitChoice
+          ? explicitModelByProjectRef.current.get(prev.activeProjectId)
+          : (activeProj?.settings?.defaultModelId ?? prev.selectedModel);
+        const resolved = resolveWorkspaceModel(preferred, models, {
+          preserveExplicitUnconfigured: hasExplicitChoice,
+        });
+        if (resolved.modelId !== prev.selectedModel) {
+          return { ...prev, selectedModel: resolved.modelId };
         }
         return prev;
       });
@@ -643,6 +674,7 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
   const signOut = useCallback(() => {
     Object.values(messageSyncTimersRef.current).forEach(clearTimeout);
     messageSyncTimersRef.current = {};
+    explicitModelByProjectRef.current.clear();
     const sample = getInitialSampleState();
     setState({ ...sample, isAuthenticated: false });
   }, []);
@@ -761,7 +793,24 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
   );
 
   const setActiveProject = useCallback((projectId: string) => {
-    setState((prev) => ({ ...prev, activeProjectId: projectId }));
+    setState((prev) => {
+      const targetProj = prev.projects.find((p) => p.id === projectId);
+      const explicitChoice = explicitModelByProjectRef.current.get(projectId);
+      const resolvedModel = explicitChoice
+        ? resolveWorkspaceModel(explicitChoice, aiModelsRef.current, {
+            preserveExplicitUnconfigured: true,
+          }).modelId
+        : resolveWorkspaceModel(
+            targetProj?.settings?.defaultModelId ?? prev.globalSettings.defaultModelId,
+            aiModelsRef.current,
+            { preserveExplicitUnconfigured: false }
+          ).modelId;
+      return {
+        ...prev,
+        activeProjectId: projectId,
+        selectedModel: resolvedModel,
+      };
+    });
   }, []);
 
   const clearWorkspaceError = useCallback(() => {
@@ -791,7 +840,19 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
         }
         setActiveProjectError(null);
         setActiveProjectErrorCode(null);
-        setState((prev) => ({ ...prev, activeProjectId: found.id }));
+        setState((prev) => {
+          const explicitChoice = explicitModelByProjectRef.current.get(found.id);
+          const resolvedModel = explicitChoice
+            ? resolveWorkspaceModel(explicitChoice, aiModelsRef.current, {
+                preserveExplicitUnconfigured: true,
+              }).modelId
+            : resolveWorkspaceModel(
+                found.settings?.defaultModelId ?? prev.globalSettings.defaultModelId,
+                aiModelsRef.current,
+                { preserveExplicitUnconfigured: false }
+              ).modelId;
+          return { ...prev, activeProjectId: found.id, selectedModel: resolvedModel };
+        });
         return { ok: true, project: found };
       }
 
@@ -811,11 +872,21 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
           const nextProjects = exists
             ? prev.projects.map((p) => (p.id === freshProject.id ? freshProject : p))
             : [freshProject, ...prev.projects];
+          const explicitChoice = explicitModelByProjectRef.current.get(freshProject.id);
+          const resolvedModel = explicitChoice
+            ? resolveWorkspaceModel(explicitChoice, aiModelsRef.current, {
+                preserveExplicitUnconfigured: true,
+              }).modelId
+            : resolveWorkspaceModel(
+                freshProject.settings?.defaultModelId ?? prev.globalSettings.defaultModelId,
+                aiModelsRef.current,
+                { preserveExplicitUnconfigured: false }
+              ).modelId;
           return {
             ...prev,
             projects: nextProjects,
             activeProjectId: freshProject.id,
-            selectedModel: freshProject.settings?.defaultModelId || prev.selectedModel,
+            selectedModel: resolvedModel,
           };
         });
         return { ok: true, project: freshProject };
@@ -839,12 +910,35 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
 
   const setSelectedModel = useCallback(
     (modelId: AIModelId) => {
-      setState((prev) => ({ ...prev, selectedModel: modelId }));
-      if (isAuthenticated) {
-        const activeId = stateRef.current.activeProjectId;
-        if (activeId) {
-          void updateProjectSettingsApi(activeId, { defaultModelId: modelId }).catch(() => {});
-        }
+      const activeId = stateRef.current.activeProjectId;
+      if (activeId) {
+        explicitModelByProjectRef.current.set(activeId, modelId);
+      }
+      setState((prev) => ({
+        ...prev,
+        selectedModel: modelId,
+        projects: activeId
+          ? prev.projects.map((p) =>
+              p.id === activeId
+                ? {
+                    ...p,
+                    settings: {
+                      ...(p.settings ?? { ...DEFAULT_PROJECT_SETTINGS, projectId: activeId }),
+                      defaultModelId: modelId,
+                    },
+                  }
+                : p
+            )
+          : prev.projects,
+      }));
+      if (isAuthenticated && activeId) {
+        void updateProjectSettingsApi(activeId, { defaultModelId: modelId }).catch((err) => {
+          setWorkspaceError(
+            err instanceof Error
+              ? `Model switched locally, but failed to save default model: ${err.message}`
+              : 'Model switched locally, but failed to save project default model.'
+          );
+        });
       }
     },
     [isAuthenticated]
@@ -1520,16 +1614,24 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
   );
 
   const appendProjectMessage = useCallback(
-    (projectId: string, message: ChatMessage) => {
+    (projectId: string, message: ChatMessage, options?: { syncToServer?: boolean }) => {
       setState((prev) => {
-        const nextProjects = prev.projects.map((p) =>
-          p.id === projectId
-            ? { ...p, updatedAt: 'Just now', messages: [...p.messages, message] }
-            : p
-        );
-        const updatedProj = nextProjects.find((p) => p.id === projectId);
-        if (updatedProj && !message.isStreaming) {
-          scheduleMessageSync(projectId, updatedProj.messages);
+        const nextProjects = prev.projects.map((p) => {
+          if (p.id !== projectId) return p;
+          const nextMessages = [...p.messages, message];
+          return {
+            ...p,
+            updatedAt: 'Just now',
+            messages: nextMessages,
+            messageCount: nextMessages.length,
+            promptCount: nextMessages.filter((m) => m.role === 'user').length,
+          };
+        });
+        if (options?.syncToServer === true) {
+          const updatedProj = nextProjects.find((p) => p.id === projectId);
+          if (updatedProj) {
+            scheduleMessageSync(projectId, updatedProj.messages);
+          }
         }
         return { ...prev, projects: nextProjects };
       });
@@ -1539,98 +1641,209 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
 
   const updateProjectMessage = useCallback(
     (projectId: string, messageId: string, updater: (msg: ChatMessage) => ChatMessage) => {
-      setState((prev) => {
-        let shouldSync = false;
-        let nextMsgs: ChatMessage[] | null = null;
-        const nextProjects = prev.projects.map((p) => {
+      setState((prev) => ({
+        ...prev,
+        projects: prev.projects.map((p) => {
           if (p.id !== projectId) return p;
-          const updatedMessages = p.messages.map((m) => {
-            if (m.id !== messageId) return m;
-            const next = updater(m);
-            if (m.isStreaming && !next.isStreaming) {
-              shouldSync = true;
-            }
-            return next;
-          });
-          nextMsgs = updatedMessages;
+          const updatedMessages = p.messages.map((m) => (m.id === messageId ? updater(m) : m));
           return { ...p, messages: updatedMessages };
-        });
-        if (shouldSync && nextMsgs) {
-          scheduleMessageSync(projectId, nextMsgs);
-        }
-        return { ...prev, projects: nextProjects };
-      });
+        }),
+      }));
     },
-    [scheduleMessageSync]
+    []
+  );
+
+  const reconcileProjectAiTurn = useCallback(
+    (
+      projectId: string,
+      params: {
+        tempUserId?: string;
+        tempAssistantId: string;
+        serverUserId?: string;
+        serverAssistantId?: string;
+        assistantPatch: Partial<ChatMessage>;
+      }
+    ) => {
+      setState((prev) => ({
+        ...prev,
+        projects: prev.projects.map((p) => {
+          if (p.id !== projectId) return p;
+          const reconciled = reconcileAiTurnMessages(p.messages, params);
+          return {
+            ...p,
+            updatedAt: 'Just now',
+            messages: reconciled,
+            messageCount: reconciled.length,
+            promptCount: reconciled.filter((m) => m.role === 'user').length,
+          };
+        }),
+      }));
+    },
+    []
   );
 
   const removeMessagesFrom = useCallback(
-    (projectId: string, messageId: string) => {
-      setState((prev) => {
-        let trimmed: ChatMessage[] | null = null;
-        const nextProjects = prev.projects.map((p) => {
+    async (
+      projectId: string,
+      messageId: string
+    ): Promise<{ ok: boolean; deletedCount?: number; error?: string }> => {
+      if (messageSyncTimersRef.current[projectId]) {
+        clearTimeout(messageSyncTimersRef.current[projectId]);
+        delete messageSyncTimersRef.current[projectId];
+      }
+
+      const targetProj = stateRef.current.projects.find((p) => p.id === projectId);
+      if (!targetProj) {
+        return { ok: false, error: 'Project not found.' };
+      }
+
+      const idx = targetProj.messages.findIndex((m) => m.id === messageId);
+      if (idx === -1) {
+        return { ok: true, deletedCount: 0 };
+      }
+
+      let deletedCount = targetProj.messages.length - idx;
+      if (isAuthenticated) {
+        const serverFromId = isServerUuid(messageId)
+          ? messageId
+          : targetProj.messages.slice(idx).find((m) => isServerUuid(m.id))?.id;
+
+        if (serverFromId) {
+          setWorkspaceSaving(true);
+          setWorkspaceError(null);
+          try {
+            const res = await deleteAiHistoryApi(projectId, { fromMessageId: serverFromId });
+            deletedCount = res.deletedCount;
+          } catch (err) {
+            const message =
+              err instanceof Error
+                ? err.message
+                : 'Failed to truncate AI conversation history on the server.';
+            setWorkspaceError(message);
+            return { ok: false, error: message };
+          } finally {
+            setWorkspaceSaving(false);
+          }
+        }
+      }
+
+      setState((prev) => ({
+        ...prev,
+        projects: prev.projects.map((p) => {
           if (p.id !== projectId) return p;
-          const idx = p.messages.findIndex((m) => m.id === messageId);
-          if (idx === -1) return p;
-          trimmed = p.messages.slice(0, idx);
+          const nextIdx = p.messages.findIndex((m) => m.id === messageId);
+          if (nextIdx === -1) return p;
+          const trimmed = p.messages.slice(0, nextIdx);
           return {
             ...p,
             messages: trimmed,
+            messageCount: trimmed.length,
+            promptCount: trimmed.filter((m) => m.role === 'user').length,
           };
-        });
-        if (trimmed) {
-          scheduleMessageSync(projectId, trimmed);
-        }
-        return { ...prev, projects: nextProjects };
-      });
+        }),
+      }));
+
+      return { ok: true, deletedCount };
     },
-    [scheduleMessageSync]
+    [isAuthenticated]
   );
 
   const clearProjectMessages = useCallback(
-    (projectId: string) => {
+    async (projectId: string): Promise<{ ok: boolean; deletedCount?: number; error?: string }> => {
+      if (messageSyncTimersRef.current[projectId]) {
+        clearTimeout(messageSyncTimersRef.current[projectId]);
+        delete messageSyncTimersRef.current[projectId];
+      }
+
+      let deletedCount = 0;
+      if (isAuthenticated) {
+        setWorkspaceSaving(true);
+        setWorkspaceError(null);
+        try {
+          const res = await deleteAiHistoryApi(projectId);
+          deletedCount = res.deletedCount;
+        } catch (err) {
+          const message =
+            err instanceof Error
+              ? err.message
+              : 'Failed to clear AI conversation history on the server.';
+          setWorkspaceError(message);
+          return { ok: false, error: message };
+        } finally {
+          setWorkspaceSaving(false);
+        }
+      } else {
+        const targetProj = stateRef.current.projects.find((p) => p.id === projectId);
+        deletedCount = targetProj?.messages.length ?? 0;
+      }
+
       setState((prev) => ({
         ...prev,
-        projects: prev.projects.map((p) => (p.id === projectId ? { ...p, messages: [] } : p)),
+        projects: prev.projects.map((p) =>
+          p.id === projectId
+            ? { ...p, messages: [], messageCount: 0, promptCount: 0 }
+            : p
+        ),
       }));
-      if (isAuthenticated) {
-        scheduleMessageSync(projectId, []);
-      }
+      return { ok: true, deletedCount };
     },
-    [isAuthenticated, scheduleMessageSync]
+    [isAuthenticated]
   );
 
   const applyPendingChanges = useCallback(
-    (projectId: string, messageId: string) => {
+    async (
+      projectId: string,
+      messageId: string,
+      pendingChangesOverride?: PendingChangeSet
+    ): Promise<{ ok: boolean; changedPaths?: string[]; error?: string }> => {
       const targetProj = stateRef.current.projects.find((p) => p.id === projectId);
       const targetMsg = targetProj?.messages.find((m) => m.id === messageId);
-      if (!targetProj || !targetMsg?.pendingChanges || targetMsg.pendingChanges.status === 'applied') {
-        return;
+      const effectiveChanges = pendingChangesOverride ?? targetMsg?.pendingChanges;
+
+      if (!targetProj || !effectiveChanges || effectiveChanges.status === 'applied') {
+        return { ok: false, error: 'No pending changes available to apply.' };
       }
+
+      const { validOperations, rejectedPaths } = validateFileOperations(
+        effectiveChanges.operations
+      );
+      if (validOperations.length === 0) {
+        const errorMsg =
+          rejectedPaths.length > 0
+            ? `Blocked unsafe file paths: ${rejectedPaths.join(', ')}`
+            : 'No valid file operations found to apply.';
+        setWorkspaceError(errorMsg);
+        return { ok: false, error: errorMsg };
+      }
+
+      const validatedChangeSet: PendingChangeSet = {
+        ...effectiveChanges,
+        operations: validOperations,
+      };
 
       const { files, folders, changedPaths } = applyFileOperations(
         targetProj.files,
         targetProj.folders,
-        targetMsg.pendingChanges.operations
+        validOperations
       );
-      const deletedPaths = targetMsg.pendingChanges.operations
+      const deletedPaths = validOperations
         .filter((op) => op.action === 'delete')
         .map((op) => normalizeFilePath(op.path))
         .filter(Boolean);
       const upsertedPaths = new Set(
-        targetMsg.pendingChanges.operations
+        validOperations
           .filter((op) => op.action === 'upsert')
           .map((op) => normalizeFilePath(op.path))
       );
 
-      const snapshotLabel = `v1.${targetProj.versions.length} AI ${targetMsg.pendingChanges.mode === 'create' ? 'Scaffold' : 'Edit'}`;
-      const snapshotSummary = targetMsg.pendingChanges.summary;
+      const snapshotLabel = `v1.${targetProj.versions.length} AI ${validatedChangeSet.mode === 'create' ? 'Scaffold' : 'Edit'}`;
+      const snapshotSummary = validatedChangeSet.summary;
       const updatedMessages = targetProj.messages.map((m) =>
-        m.id === messageId && m.pendingChanges
+        m.id === messageId
           ? {
               ...m,
               changedFiles: changedPaths,
-              pendingChanges: { ...m.pendingChanges, status: 'applied' as const },
+              pendingChanges: { ...validatedChangeSet, status: 'applied' as const },
             }
           : m
       );
@@ -1652,76 +1865,145 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
                 updatedAt: 'Just now',
                 files,
                 folders,
+                fileCount: files.length,
                 versions: [snapshot, ...p.versions],
-                messages: updatedMessages,
+                versionCount: p.versions.length + 1,
+                messages: p.messages.map((m) =>
+                  m.id === messageId
+                    ? {
+                        ...m,
+                        changedFiles: changedPaths,
+                        pendingChanges: { ...validatedChangeSet, status: 'applied' as const },
+                      }
+                    : m
+                ),
               }
             : p
         ),
       }));
 
-      if (isAuthenticated) {
-        setWorkspaceSaving(true);
-        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(messageId);
-        const apiPromise = isUuid
-          ? updateAiMessageStatusApi(projectId, messageId, 'applied', changedPaths)
-          : syncProjectMessagesApi(projectId, updatedMessages);
+      if (!isAuthenticated) {
+        return { ok: true, changedPaths };
+      }
 
-        void Promise.all([
-          saveProjectFilesBatchApi(projectId, {
-            files: files
-              .filter((f) => upsertedPaths.has(f.path))
-              .map((f) => ({ path: f.path, content: f.content, language: f.language })),
-            deletedPaths,
-            folders,
-            createVersionSnapshot: true,
-            snapshotLabel,
-            snapshotSummary,
-            status: 'Ready',
+      setWorkspaceSaving(true);
+      setWorkspaceError(null);
+      try {
+        // Persist AI message status first so subsequent project hydration reflects 'applied'
+        if (isServerUuid(messageId)) {
+          await updateAiMessageStatusApi(projectId, messageId, 'applied', changedPaths);
+        } else {
+          await syncProjectMessagesApi(projectId, updatedMessages);
+        }
+
+        const { project: savedProject } = await saveProjectFilesBatchApi(projectId, {
+          files: files
+            .filter((f) => upsertedPaths.has(f.path))
+            .map((f) => ({ path: f.path, content: f.content, language: f.language })),
+          deletedPaths,
+          folders,
+          createVersionSnapshot: true,
+          snapshotLabel,
+          snapshotSummary,
+          status: 'Ready',
+        });
+
+        setState((prev) => ({
+          ...prev,
+          projects: prev.projects.map((p) => {
+            if (p.id !== projectId) return p;
+            const mergedMessages = savedProject.messages.map((m) =>
+              m.id === messageId
+                ? {
+                    ...m,
+                    changedFiles: changedPaths,
+                    pendingChanges: {
+                      ...(m.pendingChanges ?? validatedChangeSet),
+                      status: 'applied' as const,
+                    },
+                  }
+                : m
+            );
+            return {
+              ...savedProject,
+              messages: mergedMessages,
+            };
           }),
-          apiPromise,
-        ])
-          .then(([{ project: savedProject }]) => {
-            setState((prev) => ({
-              ...prev,
-              projects: prev.projects.map((p) =>
-                p.id === projectId ? { ...savedProject } : p
-              ),
-            }));
-          })
-          .catch((err) => {
-            setWorkspaceError(err instanceof Error ? err.message : 'Failed to persist AI changes.');
-          })
-          .finally(() => setWorkspaceSaving(false));
+        }));
+
+        return { ok: true, changedPaths };
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Failed to persist applied AI changes.';
+        setWorkspaceError(message);
+        return { ok: false, error: message };
+      } finally {
+        setWorkspaceSaving(false);
       }
     },
     [isAuthenticated]
   );
 
   const rejectPendingChanges = useCallback(
-    (projectId: string, messageId: string) => {
-      setState((prev) => {
-        let updatedMessages: ChatMessage[] | null = null;
-        const nextProjects = prev.projects.map((p) => {
-          if (p.id !== projectId) return p;
-          updatedMessages = p.messages.map((m) =>
-            m.id === messageId && m.pendingChanges
-              ? { ...m, pendingChanges: { ...m.pendingChanges, status: 'rejected' as const } }
-              : m
-          );
-          return { ...p, messages: updatedMessages };
-        });
-        return { ...prev, projects: nextProjects };
-      });
-      if (isAuthenticated && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(messageId)) {
-        void updateAiMessageStatusApi(projectId, messageId, 'rejected').catch(() => {});
-      } else if (isAuthenticated) {
-        const targetProj = stateRef.current.projects.find((p) => p.id === projectId);
-        if (targetProj) {
-          scheduleMessageSync(projectId, targetProj.messages);
+    async (projectId: string, messageId: string): Promise<{ ok: boolean; error?: string }> => {
+      const targetProj = stateRef.current.projects.find((p) => p.id === projectId);
+      const targetMsg = targetProj?.messages.find((m) => m.id === messageId);
+      if (!targetProj || !targetMsg?.pendingChanges) {
+        return { ok: false, error: 'No pending changes found to reject.' };
+      }
+
+      const previousStatus = targetMsg.pendingChanges.status;
+      const updatedMessages = targetProj.messages.map((m) =>
+        m.id === messageId && m.pendingChanges
+          ? { ...m, pendingChanges: { ...m.pendingChanges, status: 'rejected' as const } }
+          : m
+      );
+
+      setState((prev) => ({
+        ...prev,
+        projects: prev.projects.map((p) =>
+          p.id === projectId ? { ...p, messages: updatedMessages } : p
+        ),
+      }));
+
+      if (!isAuthenticated) {
+        return { ok: true };
+      }
+
+      setWorkspaceSaving(true);
+      setWorkspaceError(null);
+      try {
+        if (isServerUuid(messageId)) {
+          await updateAiMessageStatusApi(projectId, messageId, 'rejected');
+        } else {
+          await syncProjectMessagesApi(projectId, updatedMessages);
         }
+        return { ok: true };
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Failed to persist rejected change status.';
+        setWorkspaceError(message);
+        setState((prev) => ({
+          ...prev,
+          projects: prev.projects.map((p) =>
+            p.id === projectId
+              ? {
+                  ...p,
+                  messages: p.messages.map((m) =>
+                    m.id === messageId && m.pendingChanges
+                      ? { ...m, pendingChanges: { ...m.pendingChanges, status: previousStatus } }
+                      : m
+                  ),
+                }
+              : p
+          ),
+        }));
+        return { ok: false, error: message };
+      } finally {
+        setWorkspaceSaving(false);
       }
     },
-    [isAuthenticated, scheduleMessageSync]
+    [isAuthenticated]
   );
 
   const saveVersionSnapshot = useCallback(
@@ -1829,6 +2111,10 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
       projectId: string,
       settingsPatch: Partial<ProjectSettingsConfig>
     ): Promise<{ ok: boolean; settings?: ProjectSettingsConfig; error?: string }> => {
+      if (settingsPatch.defaultModelId) {
+        explicitModelByProjectRef.current.set(projectId, settingsPatch.defaultModelId);
+      }
+
       if (!isAuthenticated) {
         let nextSettings: ProjectSettingsConfig | undefined;
         setState((prev) => ({
@@ -1854,6 +2140,9 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
       setWorkspaceError(null);
       try {
         const saved = await updateProjectSettingsApi(projectId, settingsPatch);
+        if (saved.defaultModelId) {
+          explicitModelByProjectRef.current.set(projectId, saved.defaultModelId);
+        }
         setState((prev) => ({
           ...prev,
           ...(saved.defaultModelId && prev.activeProjectId === projectId
@@ -2508,6 +2797,7 @@ export function useProjectStore(isAuthenticated = false, authenticatedUserId?: s
     markProjectSaved,
     appendProjectMessage,
     updateProjectMessage,
+    reconcileProjectAiTurn,
     removeMessagesFrom,
     clearProjectMessages,
     applyPendingChanges,

@@ -557,6 +557,7 @@ export default function App() {
         onSaveProjectSettings={store.updateProjectSettings}
         onAppendMessage={store.appendProjectMessage}
         onUpdateMessage={store.updateProjectMessage}
+        onReconcileAiTurn={store.reconcileProjectAiTurn}
         onRemoveMessagesFrom={store.removeMessagesFrom}
         onClearMessages={store.clearProjectMessages}
         onApplyChanges={store.applyPendingChanges}

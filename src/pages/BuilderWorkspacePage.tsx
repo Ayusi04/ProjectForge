@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { streamWorkspacePrompt } from '../services/aiService';
+import { streamWorkspacePrompt, stripAttachmentContent } from '../services/aiService';
 import {
   fetchCloudWorkspace,
   startCloudDevServerRequest,
@@ -17,6 +17,7 @@ import {
   pushProjectToGitHub,
 } from '../services/githubService';
 import type {
+  AIMode,
   AIModelId,
   AIModelOption,
   AppRoute,
@@ -26,10 +27,12 @@ import type {
   CloudProviderInfo,
   CloudWorkspaceSession,
   CloudWorkspaceStatus,
+  ComposerAttachment,
   DeploymentRecord,
   GitDiffItem,
   GitHubAuthStatus,
   GitHubRepo,
+  PendingChangeSet,
   Project,
   ProjectFramework,
   ProjectGitHubLink,
@@ -80,16 +83,42 @@ interface BuilderWorkspacePageProps {
     projectId: string,
     settings: Partial<ProjectSettingsConfig>
   ) => Promise<{ ok: boolean; error?: string }>;
-  onAppendMessage: (projectId: string, message: ChatMessage) => void;
+  onAppendMessage: (
+    projectId: string,
+    message: ChatMessage,
+    options?: { syncToServer?: boolean }
+  ) => void;
   onUpdateMessage: (
     projectId: string,
     messageId: string,
     updater: (msg: ChatMessage) => ChatMessage
   ) => void;
-  onRemoveMessagesFrom: (projectId: string, messageId: string) => void;
-  onClearMessages: (projectId: string) => void;
-  onApplyChanges: (projectId: string, messageId: string) => void;
-  onRejectChanges: (projectId: string, messageId: string) => void;
+  onReconcileAiTurn: (
+    projectId: string,
+    params: {
+      tempUserId?: string;
+      tempAssistantId: string;
+      serverUserId?: string;
+      serverAssistantId?: string;
+      assistantPatch: Partial<ChatMessage>;
+    }
+  ) => void;
+  onRemoveMessagesFrom: (
+    projectId: string,
+    messageId: string
+  ) => Promise<{ ok: boolean; deletedCount?: number; error?: string }>;
+  onClearMessages: (
+    projectId: string
+  ) => Promise<{ ok: boolean; deletedCount?: number; error?: string }>;
+  onApplyChanges: (
+    projectId: string,
+    messageId: string,
+    pendingChangesOverride?: PendingChangeSet
+  ) => Promise<{ ok: boolean; changedPaths?: string[]; error?: string }>;
+  onRejectChanges: (
+    projectId: string,
+    messageId: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   onSaveSnapshot: (projectId: string, label?: string) => Promise<{ ok: boolean; error?: string } | void> | void;
   onRestoreVersion: (projectId: string, versionId: string) => Promise<{ ok: boolean; error?: string } | void> | void;
   onAddDeployment: (
@@ -137,6 +166,7 @@ export function BuilderWorkspacePage({
   onSaveProjectSettings,
   onAppendMessage,
   onUpdateMessage,
+  onReconcileAiTurn,
   onRemoveMessagesFrom,
   onClearMessages,
   onApplyChanges,
@@ -150,8 +180,10 @@ export function BuilderWorkspacePage({
   const [selectedFilePath, setSelectedFilePath] = useState<string>(
     project.files[0]?.path ?? ''
   );
-  const [aiMode, setAiMode] = useState<'edit' | 'scaffold'>('edit');
+  const [aiMode, setAiMode] = useState<AIMode>('edit');
   const [isStreaming, setIsStreaming] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
+  const [isClearingHistory, setIsClearingHistory] = useState(false);
   const [showPreview, setShowPreview] = useState(true);
   const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
   const [mobileTab, setMobileTab] = useState<'ai' | 'preview' | 'code'>('preview');
@@ -322,6 +354,10 @@ export function BuilderWorkspacePage({
     setProjectSettingsError(null);
   }, [project.id, project.name, project.description, project.framework, project.settings, selectedModel]);
 
+  useEffect(() => {
+    setChatError(null);
+  }, [project.id]);
+
   const appendTerminalLog = (stream: TerminalLogEntry['stream'], text: string) => {
     setTerminalLogs((prev) => [
       ...prev,
@@ -439,31 +475,38 @@ export function BuilderWorkspacePage({
 
   const runPromptStream = async (
     promptText: string,
-    attachments: ChatAttachment[],
-    historyOverride?: ChatMessage[]
+    attachments: ComposerAttachment[],
+    historyOverride?: ChatMessage[],
+    displayAttachmentsOverride?: ChatAttachment[]
   ) => {
+    setChatError(null);
+
+    const sanitizedDisplayAttachments =
+      displayAttachmentsOverride ??
+      (attachments.length > 0 ? stripAttachmentContent(attachments) : undefined);
+
     const userMessage: ChatMessage = {
-      id: `msg_u_${Date.now()}`,
+      id: `msg_u_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       role: 'user',
       content: promptText,
       timestamp: formatTimestampNow(),
-      attachments: attachments.length > 0 ? attachments : undefined,
+      mode: aiMode,
+      attachments: sanitizedDisplayAttachments,
     };
 
-    const assistantId = `msg_a_${Date.now() + 1}`;
+    const assistantId = `msg_a_${Date.now() + 1}_${Math.random().toString(36).slice(2, 6)}`;
     const assistantPlaceholder: ChatMessage = {
       id: assistantId,
       role: 'assistant',
       modelId: selectedModel,
+      mode: aiMode,
       content: '',
       timestamp: formatTimestampNow(),
       isStreaming: true,
     };
 
     const baseHistory = historyOverride ?? project.messages;
-    if (!historyOverride) {
-      onAppendMessage(project.id, userMessage);
-    }
+    onAppendMessage(project.id, userMessage);
     onAppendMessage(project.id, assistantPlaceholder);
 
     const controller = new AbortController();
@@ -476,39 +519,81 @@ export function BuilderWorkspacePage({
         prompt: promptText,
         modelId: selectedModel,
         mode: aiMode,
+        activeFilePath: resolvedFilePath || null,
+        attachments,
         history: baseHistory,
         signal: controller.signal,
         onChunk: (visibleText, isWritingFiles) => {
           onUpdateMessage(project.id, assistantId, (prev) => ({
             ...prev,
-            content: isWritingFiles
-              ? `${visibleText}\n\nSynthesizing structured file changes...`.trim()
-              : visibleText,
+            content:
+              isWritingFiles && aiMode !== 'ask'
+                ? `${visibleText}\n\nSynthesizing structured file changes...`.trim()
+                : visibleText,
           }));
         },
       });
 
-      if (result.error) {
-        onUpdateMessage(project.id, assistantId, (prev) => ({
-          ...prev,
-          isStreaming: false,
-          error: result.error!.message,
-          errorCode: result.error!.code,
-          envVarHint: result.error!.envVar,
-        }));
-      } else {
-        onUpdateMessage(project.id, assistantId, (prev) => ({
-          ...prev,
-          isStreaming: false,
-          content: result.displayContent || prev.content || 'Response stopped.',
-          pendingChanges: result.pendingChanges,
-        }));
+      const finalAssistantId = result.assistantMessageId ?? assistantId;
 
-        if (result.pendingChanges && aiMode === 'scaffold') {
-          onApplyChanges(project.id, assistantId);
-          const firstUpsert = result.pendingChanges.operations.find((op) => op.action === 'upsert');
-          if (firstUpsert) setSelectedFilePath(firstUpsert.path);
-          setPreviewRevision((r) => r + 1);
+      if (result.error) {
+        onReconcileAiTurn(project.id, {
+          tempUserId: userMessage.id,
+          tempAssistantId: assistantId,
+          serverUserId: result.userMessageId,
+          serverAssistantId: result.assistantMessageId,
+          assistantPatch: {
+            isStreaming: false,
+            mode: aiMode,
+            content: result.displayContent || '',
+            error: result.error.message,
+            errorCode: result.error.code,
+            envVarHint: result.error.envVar,
+            retryable: result.error.retryable ?? false,
+            retryAfterSeconds: result.error.retryAfterSeconds,
+          },
+        });
+      } else {
+        const nextPendingChanges =
+          aiMode === 'ask' || result.aborted ? undefined : result.pendingChanges;
+
+        onReconcileAiTurn(project.id, {
+          tempUserId: userMessage.id,
+          tempAssistantId: assistantId,
+          serverUserId: result.userMessageId,
+          serverAssistantId: result.assistantMessageId,
+          assistantPatch: {
+            isStreaming: false,
+            mode: aiMode,
+            aborted: Boolean(result.aborted),
+            usage: result.usage,
+            content:
+              result.displayContent ||
+              (result.aborted ? 'Generation stopped.' : 'Response completed.'),
+            pendingChanges: nextPendingChanges,
+          },
+        });
+
+        if (result.rejectedOperationPaths && result.rejectedOperationPaths.length > 0) {
+          setChatError(
+            `Blocked unsafe file path(s) proposed by AI: ${result.rejectedOperationPaths.join(', ')}`
+          );
+        }
+
+        if (nextPendingChanges && aiMode === 'scaffold' && !result.aborted) {
+          const applyRes = await onApplyChanges(
+            project.id,
+            finalAssistantId,
+            nextPendingChanges
+          );
+          if (!applyRes.ok) {
+            setChatError(applyRes.error || 'Failed to auto-apply scaffold changes.');
+          } else {
+            const firstUpsert = nextPendingChanges.operations.find((op) => op.action === 'upsert');
+            if (firstUpsert) setSelectedFilePath(firstUpsert.path);
+            setPreviewRevision((r) => r + 1);
+            void syncIfCloudRunning();
+          }
         }
       }
     } catch (err) {
@@ -516,12 +601,14 @@ export function BuilderWorkspacePage({
       onUpdateMessage(project.id, assistantId, (prev) => ({
         ...prev,
         isStreaming: false,
+        aborted: isAbort ? true : prev.aborted,
         content: isAbort ? prev.content || 'Generation stopped.' : prev.content,
         error: isAbort
           ? undefined
           : err instanceof Error
             ? err.message
             : 'Failed to stream AI response.',
+        retryable: !isAbort,
       }));
     } finally {
       abortControllerRef.current = null;
@@ -529,8 +616,8 @@ export function BuilderWorkspacePage({
     }
   };
 
-  const handleRegenerateMessage = (assistantMessageId: string) => {
-    if (isStreaming) return;
+  const handleRegenerateMessage = async (assistantMessageId: string) => {
+    if (isStreaming || isClearingHistory) return;
     const idx = project.messages.findIndex((m) => m.id === assistantMessageId);
     if (idx <= 0) return;
 
@@ -542,17 +629,54 @@ export function BuilderWorkspacePage({
 
     const userMsg = project.messages[userMsgIndex];
     const priorHistory = project.messages.slice(0, userMsgIndex);
-    onRemoveMessagesFrom(project.id, assistantMessageId);
-    runPromptStream(userMsg.content, userMsg.attachments ?? [], priorHistory);
+
+    setChatError(null);
+    const removeRes = await onRemoveMessagesFrom(project.id, userMsg.id);
+    if (!removeRes.ok) {
+      setChatError(
+        removeRes.error || 'Failed to truncate previous turn on the server before regenerating.'
+      );
+      return;
+    }
+
+    await runPromptStream(userMsg.content, [], priorHistory, userMsg.attachments);
   };
 
-  const handleApplyChanges = (messageId: string) => {
+  const handleClearConversation = async () => {
+    if (isStreaming || isClearingHistory) return { ok: false, error: 'Cannot clear while streaming.' };
+    setIsClearingHistory(true);
+    setChatError(null);
+    try {
+      const res = await onClearMessages(project.id);
+      if (!res.ok) {
+        setChatError(res.error || 'Failed to clear conversation history.');
+      }
+      return res;
+    } finally {
+      setIsClearingHistory(false);
+    }
+  };
+
+  const handleApplyChanges = async (messageId: string) => {
+    setChatError(null);
     const targetMsg = project.messages.find((m) => m.id === messageId);
-    onApplyChanges(project.id, messageId);
+    const res = await onApplyChanges(project.id, messageId, targetMsg?.pendingChanges);
+    if (!res.ok) {
+      setChatError(res.error || 'Failed to apply proposed changes.');
+      return;
+    }
     const firstUpsert = targetMsg?.pendingChanges?.operations.find((op) => op.action === 'upsert');
     if (firstUpsert) setSelectedFilePath(firstUpsert.path);
     setPreviewRevision((r) => r + 1);
-    syncIfCloudRunning();
+    void syncIfCloudRunning();
+  };
+
+  const handleRejectChanges = async (messageId: string) => {
+    setChatError(null);
+    const res = await onRejectChanges(project.id, messageId);
+    if (!res.ok) {
+      setChatError(res.error || 'Failed to reject proposed changes.');
+    }
   };
 
   const handleTriggerDeploy = async () => {
@@ -857,15 +981,20 @@ export function BuilderWorkspacePage({
                 models={models}
                 selectedModel={selectedModel}
                 aiMode={aiMode}
+                activeFilePath={resolvedFilePath || null}
                 isStreaming={isStreaming}
+                isClearingHistory={isClearingHistory}
+                chatError={chatError}
+                onDismissChatError={() => setChatError(null)}
                 onSelectModel={onSelectModel}
                 onChangeAiMode={setAiMode}
-                onSendPrompt={(prompt, atts) => runPromptStream(prompt, atts)}
+                onSendPrompt={(prompt, atts) => void runPromptStream(prompt, atts)}
                 onStopGeneration={() => abortControllerRef.current?.abort()}
-                onRegenerateMessage={handleRegenerateMessage}
-                onClearConversation={() => onClearMessages(project.id)}
-                onApplyChanges={handleApplyChanges}
-                onRejectChanges={(msgId) => onRejectChanges(project.id, msgId)}
+                onRegenerateMessage={(msgId) => void handleRegenerateMessage(msgId)}
+                onRetryMessage={(msgId) => void handleRegenerateMessage(msgId)}
+                onClearConversation={handleClearConversation}
+                onApplyChanges={(msgId) => void handleApplyChanges(msgId)}
+                onRejectChanges={(msgId) => void handleRejectChanges(msgId)}
                 linkedRepoLabel={
                   project.githubLink
                     ? `${project.githubLink.fullName} · ${project.githubLink.branch}`
