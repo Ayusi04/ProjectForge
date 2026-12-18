@@ -2559,10 +2559,8 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
             typeof m.tokensOutput === 'number' && Number.isFinite(m.tokensOutput)
               ? Math.max(0, Math.min(100_000, Math.floor(m.tokensOutput)))
               : 0;
-          const creditsUsed =
-            typeof m.creditsUsed === 'number' && Number.isFinite(m.creditsUsed)
-              ? Math.max(0, Math.min(10, Math.floor(m.creditsUsed)))
-              : 0;
+          // Client-supplied creditsUsed must never be trusted as authoritative billing/usage
+          const creditsUsed = 0;
 
           return {
             id,

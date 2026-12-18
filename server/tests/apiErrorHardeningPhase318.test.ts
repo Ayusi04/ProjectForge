@@ -112,6 +112,7 @@ test('FIX 2 & FIX 3 API Integration: PUT /api/projects/:projectId/messages valid
     async createProject() { throw new Error('unused'); },
     async updateProject() { throw new Error('unused'); },
     async deleteProject() {},
+    async logActivity() {},
     async listFilesByUser() { return []; },
     async listFilesByProject() { return []; },
     async upsertFiles() { return []; },
@@ -134,17 +135,17 @@ test('FIX 2 & FIX 3 API Integration: PUT /api/projects/:projectId/messages valid
         user_id: USER_ID,
         role: m.role,
         content: m.content,
-        provider_id: m.provider_id,
+        provider_id: m.provider_id ?? null,
         model_id: m.model_id,
         changed_files: m.changed_files,
         pending_changes: m.pending_changes,
-        attachments: m.attachments,
-        tokens_input: m.tokens_input,
-        tokens_output: m.tokens_output,
-        credits_used: m.credits_used,
-        status: m.status,
-        error_message: m.error_message,
-        error_code: m.error_code,
+        attachments: m.attachments ?? [],
+        tokens_input: m.tokens_input ?? 0,
+        tokens_output: m.tokens_output ?? 0,
+        credits_used: m.credits_used ?? 0,
+        status: m.status ?? 'completed',
+        error_message: m.error_message ?? null,
+        error_code: m.error_code ?? null,
         created_at: new Date().toISOString(),
       }));
     },
@@ -240,7 +241,7 @@ test('FIX 2 & FIX 3 API Integration: PUT /api/projects/:projectId/messages valid
     assert.equal(resValidSync.status, 200);
     const jsonSync = (await resValidSync.json()) as { messages: Array<{ creditsUsed?: number }> };
     assert.ok(Array.isArray(jsonSync.messages));
-    assert.equal(jsonSync.messages[0]?.creditsUsed, 10, 'Credits used must be securely clamped to maximum 10 on server');
+    assert.equal(jsonSync.messages[0]?.creditsUsed ?? 0, 0, 'Client-supplied creditsUsed must not be trusted and must be forced to 0 on server');
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
