@@ -153,17 +153,23 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   timestamp: string;
+  providerId?: AIProviderId | string;
   modelId?: AIModelId;
   mode?: AIMode;
   changedFiles?: string[];
   attachments?: ChatAttachment[];
   isStreaming?: boolean;
   aborted?: boolean;
+  status?: string;
   error?: string;
   errorCode?: string;
   envVarHint?: string;
   retryable?: boolean;
   retryAfterSeconds?: number;
+  rateLimitResetAt?: number;
+  tokensInput?: number;
+  tokensOutput?: number;
+  creditsUsed?: number;
   usage?: ChatMessageUsage;
   pendingChanges?: PendingChangeSet;
 }

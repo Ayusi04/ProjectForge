@@ -79,6 +79,7 @@ export function normalizeServerProject(raw: Project): Project {
   const messages: ChatMessage[] = Array.isArray(raw.messages)
     ? raw.messages.map((m) => ({
         ...m,
+        aborted: m.aborted ?? (m.status === 'aborted' ? true : undefined),
         timestamp: formatIsoDisplayTime(m.timestamp),
       }))
     : [];

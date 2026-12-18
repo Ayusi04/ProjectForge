@@ -494,10 +494,12 @@ export function BuilderWorkspacePage({
       attachments: sanitizedDisplayAttachments,
     };
 
+    const activeModelInfo = models.find((m) => m.id === selectedModel);
     const assistantId = `msg_a_${Date.now() + 1}_${Math.random().toString(36).slice(2, 6)}`;
     const assistantPlaceholder: ChatMessage = {
       id: assistantId,
       role: 'assistant',
+      providerId: activeModelInfo?.provider,
       modelId: selectedModel,
       mode: aiMode,
       content: '',
@@ -537,6 +539,7 @@ export function BuilderWorkspacePage({
       const finalAssistantId = result.assistantMessageId ?? assistantId;
 
       if (result.error) {
+        const retryAfterSeconds = result.error.retryAfterSeconds;
         onReconcileAiTurn(project.id, {
           tempUserId: userMessage.id,
           tempAssistantId: assistantId,
@@ -544,13 +547,18 @@ export function BuilderWorkspacePage({
           serverAssistantId: result.assistantMessageId,
           assistantPatch: {
             isStreaming: false,
+            providerId: activeModelInfo?.provider,
             mode: aiMode,
             content: result.displayContent || '',
             error: result.error.message,
             errorCode: result.error.code,
             envVarHint: result.error.envVar,
             retryable: result.error.retryable ?? false,
-            retryAfterSeconds: result.error.retryAfterSeconds,
+            retryAfterSeconds,
+            rateLimitResetAt:
+              typeof retryAfterSeconds === 'number' && retryAfterSeconds > 0
+                ? Date.now() + retryAfterSeconds * 1000
+                : undefined,
           },
         });
       } else {
@@ -564,6 +572,7 @@ export function BuilderWorkspacePage({
           serverAssistantId: result.assistantMessageId,
           assistantPatch: {
             isStreaming: false,
+            providerId: activeModelInfo?.provider,
             mode: aiMode,
             aborted: Boolean(result.aborted),
             usage: result.usage,
@@ -977,6 +986,7 @@ export function BuilderWorkspacePage({
               } lg:flex lg:flex-none lg:w-[var(--ai-w)] flex-col min-h-0 min-w-0`}
             >
               <LeftAIPanel
+                projectName={project.name}
                 messages={project.messages}
                 models={models}
                 selectedModel={selectedModel}
