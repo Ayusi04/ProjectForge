@@ -14,6 +14,7 @@ import {
   DEFAULT_AI_MODEL_ID,
   findModelDefinition,
   getProviderCatalogWithStatus,
+  isBlockedSecretFilename,
   normalizeProviderError,
   sanitizePromptAttachments,
   streamAICodingResponse,
@@ -201,12 +202,11 @@ function parseAiChangesBlockServer(rawText: string): {
     const operations = (parsed.operations ?? [])
       .filter((op) => {
         if (!op || typeof op.path !== 'string') return false;
-        const normalized = op.path.trim().replace(/^\/+/, '');
-        return normalized.length > 0 && !normalized.includes('\u0000') && assertSafeFilePath(normalized);
+        return assertSafeFilePath(op.path);
       })
       .map((op) => ({
         action: op.action === 'delete' ? 'delete' : 'upsert',
-        path: op.path!.trim().replace(/^\/+/, ''),
+        path: op.path!.trim().replace(/\\/g, '/'),
         ...(typeof op.language === 'string' ? { language: op.language } : {}),
         content: typeof op.content === 'string' ? op.content : '',
       }));
@@ -417,24 +417,21 @@ export function createApp(options?: CreateAppOptions): express.Express {
         res.status(400).json({ error: 'activeFilePath must be a string.', code: 'INVALID_FILE_PATH' });
         return;
       }
-      const trimmedActivePath = body.activeFilePath.trim();
-      if (trimmedActivePath.length > 0) {
-        if (
-          trimmedActivePath.length > 500 ||
-          trimmedActivePath.includes('\u0000') ||
-          !assertSafeFilePath(trimmedActivePath)
-        ) {
+      const rawActivePath = body.activeFilePath;
+      if (rawActivePath.length > 0) {
+        if (!assertSafeFilePath(rawActivePath)) {
+          const safeLogPath = rawActivePath.replace(/[\x00-\x1f\x7f]/g, '?').slice(0, 120);
           logSecurityEvent({
             eventType: 'path_traversal_blocked',
             userEmail: req.authUser?.email ?? null,
             ip: req.ip || req.socket.remoteAddress || '127.0.0.1',
             severity: 'medium',
-            details: `Rejected unsafe activeFilePath in /api/ai/chat: ${trimmedActivePath.slice(0, 120)}`,
+            details: `Rejected unsafe activeFilePath in /api/ai/chat: ${safeLogPath}`,
           });
           res.status(400).json({ error: 'Invalid activeFilePath.', code: 'INVALID_FILE_PATH' });
           return;
         }
-        activeFilePath = trimmedActivePath;
+        activeFilePath = rawActivePath.trim().replace(/\\/g, '/');
       }
     }
 
@@ -462,6 +459,21 @@ export function createApp(options?: CreateAppOptions): express.Express {
           res.status(400).json({ error: 'Each file entry must include string path and content.', code: 'INVALID_PAYLOAD' });
           return;
         }
+        if (!assertSafeFilePath(f.path)) {
+          const safeLogPath = f.path.replace(/[\x00-\x1f\x7f]/g, '?').slice(0, 120);
+          logSecurityEvent({
+            eventType: 'path_traversal_blocked',
+            userEmail: req.authUser?.email ?? null,
+            ip: req.ip || req.socket.remoteAddress || '127.0.0.1',
+            severity: 'medium',
+            details: `Rejected unsafe files[].path in /api/ai/chat: ${safeLogPath}`,
+          });
+          res.status(400).json({
+            error: 'Invalid file path in workspace files payload.',
+            code: 'INVALID_FILE_PATH',
+          });
+          return;
+        }
         if (f.content.length > MAX_AI_FILE_CHARS) {
           res.status(400).json({
             error: `File "${f.path.slice(0, 80)}" exceeds maximum size limit.`,
@@ -470,7 +482,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
           return;
         }
         validatedFiles.push({
-          path: f.path,
+          path: f.path.trim().replace(/\\/g, '/'),
           content: f.content,
           language: typeof f.language === 'string' && f.language.trim() ? f.language.trim() : 'text',
         });
@@ -530,6 +542,13 @@ export function createApp(options?: CreateAppOptions): express.Express {
           res.status(400).json({
             error: 'Each attachment must include a valid name (1-200 characters).',
             code: 'INVALID_ATTACHMENTS',
+          });
+          return;
+        }
+        if (isBlockedSecretFilename(att.name)) {
+          res.status(400).json({
+            error: 'Attachment rejected because environment, private key, and secret files cannot be attached.',
+            code: 'BLOCKED_SECRET_ATTACHMENT',
           });
           return;
         }

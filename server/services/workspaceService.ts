@@ -182,6 +182,7 @@ export interface WorkspaceMessageDto {
   tokensOutput?: number;
   creditsUsed?: number;
   status?: 'completed' | 'failed' | 'applied' | 'rejected';
+  aborted?: boolean;
   error?: string;
   errorCode?: string;
   pendingChanges?: Record<string, unknown>;
@@ -753,6 +754,7 @@ function formatMessageDto(row: DbAiHistoryRow): WorkspaceMessageDto {
     tokensOutput: Number(row.tokens_output ?? 0) || undefined,
     creditsUsed: Number(row.credits_used ?? 0) || undefined,
     status: row.status,
+    aborted: row.error_code === 'STREAM_ABORTED' ? true : undefined,
     error: row.error_message ?? undefined,
     errorCode: row.error_code ?? undefined,
     pendingChanges:

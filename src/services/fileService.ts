@@ -18,13 +18,15 @@ export function normalizeFilePath(rawPath: string): string {
 
 export function isSafeWorkspaceFilePath(rawPath: string): boolean {
   if (typeof rawPath !== 'string') return false;
+  if (/[\x00-\x1f\x7f]/.test(rawPath)) return false;
+  if (rawPath.length > 260) return false;
   const trimmed = rawPath.trim();
   if (!trimmed || trimmed.length > 260) return false;
-  if (trimmed.includes('\u0000')) return false;
-  // Reject Windows drive paths (e.g. C:\foo or C:/foo)
-  if (/^[a-zA-Z]:[\\/]/.test(trimmed)) return false;
+  // Reject Windows drive paths (e.g. C:\foo, C:/foo, D:bar) and protocol-like paths (e.g. file://, http://)
+  if (/^[a-zA-Z]:/.test(trimmed) || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) return false;
+  if (trimmed.startsWith('/') || trimmed.startsWith('\\')) return false;
   const slashNormalized = trimmed.replace(/\\/g, '/');
-  if (slashNormalized.startsWith('/') || slashNormalized.includes('//')) return false;
+  if (slashNormalized.includes('//') || slashNormalized.endsWith('/')) return false;
   const segments = slashNormalized.split('/');
   for (const seg of segments) {
     if (!seg || seg === '.' || seg === '..') return false;

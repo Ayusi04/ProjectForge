@@ -180,6 +180,7 @@ export interface AiHistoryEntryDto {
   tokensOutput: number;
   creditsUsed: number;
   status: 'completed' | 'failed' | 'applied' | 'rejected';
+  aborted: boolean;
   errorMessage: string | null;
   errorCode: string | null;
   timestamp: string;
@@ -536,6 +537,7 @@ function formatAiHistoryDto(row: DbAiHistoryRow): AiHistoryEntryDto {
     tokensOutput: Number(row.tokens_output ?? 0),
     creditsUsed: Number(row.credits_used ?? 0),
     status: row.status,
+    aborted: row.error_code === 'STREAM_ABORTED',
     errorMessage: row.error_message,
     errorCode: row.error_code,
     timestamp: row.created_at,

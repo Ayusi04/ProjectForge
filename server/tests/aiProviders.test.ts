@@ -207,7 +207,7 @@ test('4. Deterministic project-context budgeting prioritizes active editor file,
   ];
   const filesOrder2 = [...filesOrder1].reverse();
 
-  const b1 = buildProjectContextBudget(filesOrder1, '/src/components/Target.tsx');
+  const b1 = buildProjectContextBudget(filesOrder1, 'src/components/Target.tsx');
   const b2 = buildProjectContextBudget(filesOrder2, 'src/components/Target.tsx');
 
   assert.equal(b1.manifest, b2.manifest, 'Context manifest must be deterministic regardless of input file order');

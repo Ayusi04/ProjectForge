@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { GoogleGenAI } from '@google/genai';
+import { assertSafeFilePath } from './services/securityMiddleware.ts';
 
 export type AIProviderId = 'gemini' | 'openai' | 'anthropic';
 export type AIMode = 'ask' | 'edit' | 'scaffold';
@@ -63,6 +64,30 @@ const ALLOWED_TEXT_ATTACHMENT_EXTENSIONS = new Set([
   '.prisma',
   '.env.example',
 ]);
+
+const BLOCKED_SECRET_FILE_PATTERNS = [
+  /^\.env$/i,
+  /^\.env\.(?!example$)/i,
+  /\.(pem|key|p12|pfx|jks|keystore)$/i,
+  /^id_(rsa|dsa|ecdsa|ed25519)(?:[._-].*)?$/i,
+  /^(secrets?|credentials?)\..+$/i,
+];
+
+/**
+ * Returns true if the filename refers to an environment, private-key, or secret/credential file
+ * that must never be attached or forwarded to an external LLM provider.
+ * Explicitly safe example templates such as `.env.example` return false.
+ */
+export function isBlockedSecretFilename(rawName: string): boolean {
+  if (typeof rawName !== 'string') return true;
+  if (/[\x00-\x1f\x7f]/.test(rawName)) return true;
+  const normalized = rawName.replace(/\\/g, '/').trim();
+  if (!normalized) return true;
+  const segments = normalized.split('/').filter(Boolean);
+  const baseName = segments[segments.length - 1] ?? '';
+  if (!baseName) return true;
+  return BLOCKED_SECRET_FILE_PATTERNS.some((pattern) => pattern.test(baseName));
+}
 
 export interface ProviderModelDefinition {
   id: string;
@@ -528,15 +553,20 @@ export function buildProjectContextBudget(
   summary: ContextBudgetSummary;
 } {
   const activeNormalized =
-    typeof activeFilePath === 'string' && activeFilePath.trim()
+    typeof activeFilePath === 'string' &&
+    activeFilePath.trim().length > 0 &&
+    assertSafeFilePath(activeFilePath) &&
+    !isBlockedSecretFilename(activeFilePath)
       ? normalizeRelativePath(activeFilePath)
       : null;
 
   const dedupedMap = new Map<string, ProjectFileContext>();
   for (const file of files) {
     if (!file || typeof file.path !== 'string') continue;
+    // Validate raw path before any normalization and never forward secret files to LLM context
+    if (!assertSafeFilePath(file.path)) continue;
     const normPath = normalizeRelativePath(file.path);
-    if (!normPath) continue;
+    if (!normPath || isBlockedSecretFilename(normPath)) continue;
     if (normPath !== activeNormalized && shouldExcludePath(normPath)) continue;
     dedupedMap.set(normPath, {
       path: normPath,
@@ -626,8 +656,8 @@ function sanitizeAttachmentName(raw: string): string {
 }
 
 function isSafeTextAttachment(name: string, mimeType?: string): boolean {
+  if (isBlockedSecretFilename(name)) return false;
   const lowerName = name.toLowerCase();
-  if (lowerName === '.env' || lowerName.endsWith('/.env')) return false;
   if (mimeType) {
     const lowerMime = mimeType.toLowerCase();
     if (
@@ -671,6 +701,17 @@ export function sanitizePromptAttachments(
         : name.toLowerCase().endsWith('.sql')
           ? 'schema'
           : 'spec';
+
+    if (isBlockedSecretFilename(raw.name) || isBlockedSecretFilename(name)) {
+      sanitized.push({
+        name,
+        kind,
+        content: null,
+        truncated: false,
+        omittedReason: 'blocked secret or sensitive file',
+      });
+      continue;
+    }
 
     if (typeof raw.content !== 'string' || raw.content.length === 0) {
       sanitized.push({

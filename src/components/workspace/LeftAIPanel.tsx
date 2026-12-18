@@ -674,7 +674,9 @@ export function LeftAIPanel({
         ) : (
           messages.map((msg) => {
             const isUser = msg.role === 'user';
-            const isAborted = Boolean(msg.aborted || msg.status === 'aborted');
+            const isAborted = Boolean(
+              msg.aborted || msg.status === 'aborted' || msg.errorCode === 'STREAM_ABORTED'
+            );
             const meta = extractMessageMetadata(msg, models);
             const authorLabel = isUser ? 'You' : meta.modelName ?? 'ProjectForge AI';
 

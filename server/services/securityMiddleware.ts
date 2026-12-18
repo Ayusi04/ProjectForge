@@ -123,12 +123,36 @@ export function sanitizePromptInput(input: string): string {
   return input.slice(0, 50000);
 }
 
+export const MAX_SAFE_FILE_PATH_LENGTH = 260;
+
 export function assertSafeFilePath(filePath: string): boolean {
   if (typeof filePath !== 'string') return false;
-  const normalized = filePath.replace(/\\/g, '/').trim();
-  if (normalized.includes('..') || normalized.startsWith('/') || normalized.includes('//')) {
-    return false;
+  // Reject null bytes and ASCII control characters before any trimming/normalization
+  if (/[\x00-\x1f\x7f]/.test(filePath)) return false;
+  if (filePath.length > MAX_SAFE_FILE_PATH_LENGTH) return false;
+
+  const trimmed = filePath.trim();
+  if (!trimmed || trimmed.length > MAX_SAFE_FILE_PATH_LENGTH) return false;
+
+  // Reject Windows drive-letter paths (e.g. C:\foo, C:/foo, D:bar)
+  if (/^[a-zA-Z]:/.test(trimmed)) return false;
+
+  // Reject protocol-like paths (e.g. file://..., http://..., data:..., javascript:...)
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) return false;
+
+  // Reject absolute POSIX paths (/etc/passwd) and backslash-rooted or UNC paths (\foo, \\host\share)
+  if (trimmed.startsWith('/') || trimmed.startsWith('\\')) return false;
+
+  const slashNormalized = trimmed.replace(/\\/g, '/');
+
+  // Reject double-slash paths and trailing slashes
+  if (slashNormalized.includes('//') || slashNormalized.endsWith('/')) return false;
+
+  const segments = slashNormalized.split('/');
+  for (const seg of segments) {
+    if (!seg || seg === '.' || seg === '..') return false;
   }
+
   return true;
 }
 

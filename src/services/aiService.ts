@@ -55,8 +55,8 @@ const BLOCKED_SECRET_PATTERNS = [
   /^\.env$/i,
   /^\.env\.(?!example$)/i,
   /\.(pem|key|p12|pfx|jks|keystore)$/i,
-  /^id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$/i,
-  /^(secrets?|credentials?)\.(json|ya?ml|toml|txt|env)$/i,
+  /^id_(rsa|dsa|ecdsa|ed25519)(?:[._-].*)?$/i,
+  /^(secrets?|credentials?)\..+$/i,
 ];
 
 const BLOCKED_BINARY_EXTENSIONS = new Set([
