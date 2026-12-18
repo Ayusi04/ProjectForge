@@ -120,7 +120,11 @@ export function getErrorPresentation(msg: ChatMessage): ErrorPresentation {
         : 'Switch to a configured provider or add the server API key.',
     };
   }
-  if (code === 'AI_RATE_LIMIT_EXCEEDED' || code === 'RATE_LIMIT_EXCEEDED') {
+  if (
+    code === 'AI_RATE_LIMIT_EXCEEDED' ||
+    code === 'RATE_LIMIT_EXCEEDED' ||
+    code === 'PROVIDER_RATE_LIMITED'
+  ) {
     return {
       title: 'Rate Limit Reached',
       category: 'rate_limit',

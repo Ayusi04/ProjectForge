@@ -2105,10 +2105,28 @@ export function createApp(options?: CreateAppOptions): express.Express {
   // --- Workspace Persistence Routes (Profile, Projects, Files, Folders, Versions, Settings) ---
 
   const handleWorkspaceError = (res: express.Response, err: unknown, fallbackMessage: string) => {
-    const e = err as Error & { status?: number; code?: string };
+    const e = err as Error & { status?: number; code?: string; message?: string };
     const status = typeof e.status === 'number' && e.status >= 400 && e.status < 600 ? e.status : 500;
+    const rawMsg = typeof e.message === 'string' ? e.message : '';
+    const upperMsg = rawMsg.toUpperCase();
+
+    const isPostgRestError =
+      upperMsg.includes('PGRST') ||
+      upperMsg.includes('23505') ||
+      upperMsg.includes('23503') ||
+      upperMsg.includes('42P01') ||
+      upperMsg.includes('RELATION') ||
+      upperMsg.includes('COLUMN') ||
+      upperMsg.includes('SQL') ||
+      upperMsg.includes('DATABASE') ||
+      upperMsg.includes('CONSTRAINT');
+
     const code = e.code || (status >= 500 ? 'WORKSPACE_INTERNAL_ERROR' : 'WORKSPACE_REQUEST_ERROR');
-    const message = status >= 500 && code === 'WORKSPACE_INTERNAL_ERROR' ? fallbackMessage : e.message || fallbackMessage;
+    const message =
+      status >= 500 || isPostgRestError
+        ? fallbackMessage
+        : rawMsg || fallbackMessage;
+
     res.status(status).json({ error: message, code });
   };
 

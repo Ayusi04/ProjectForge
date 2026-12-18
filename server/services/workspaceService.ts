@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { AdminRoleType, PlanTier } from './billingStore.ts';
 import { getSupabaseAdminClient } from './supabaseService.ts';
 import { assertCanCreateProject } from './usageService.ts';
+import { assertSafeFilePath } from './securityMiddleware.ts';
 
 export type WorkspaceFramework =
   | 'React + Vite'
@@ -2479,20 +2480,67 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
       const formatted = trimmed
         .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object'))
         .map((m, index) => {
-          const role = m.role === 'user' ? ('user' as const) : ('assistant' as const);
-          const pending =
-            m.pendingChanges && typeof m.pendingChanges === 'object' && !Array.isArray(m.pendingChanges)
-              ? (m.pendingChanges as Record<string, unknown>)
-              : null;
+          const role = m.role === 'user' ? ('user' as const) : m.role === 'assistant' ? ('assistant' as const) : null;
+          if (!role) {
+            throw httpError(400, 'INVALID_MESSAGE_ROLE', 'Message role must be "user" or "assistant".');
+          }
+
+          let pending: Record<string, unknown> | null = null;
+          if (m.pendingChanges && typeof m.pendingChanges === 'object' && !Array.isArray(m.pendingChanges)) {
+            const rawPending = m.pendingChanges as Record<string, unknown>;
+            const pendingMode = rawPending.mode === 'create' || rawPending.mode === 'edit' ? rawPending.mode : 'edit';
+            const pendingSummary = typeof rawPending.summary === 'string' ? rawPending.summary.slice(0, 300) : 'File changes';
+            const rawOps = Array.isArray(rawPending.operations) ? rawPending.operations : [];
+            const validatedOps: Array<{ action: 'upsert' | 'delete'; path: string; language?: string; content?: string }> = [];
+
+            for (const op of rawOps) {
+              if (!op || typeof op !== 'object') continue;
+              const opObj = op as Record<string, unknown>;
+              const action = opObj.action === 'delete' ? ('delete' as const) : opObj.action === 'upsert' ? ('upsert' as const) : null;
+              const pathStr = typeof opObj.path === 'string' ? opObj.path : '';
+              if (!action || !pathStr || !assertSafeFilePath(pathStr)) {
+                throw httpError(400, 'INVALID_FILE_PATH', `Invalid or unsafe file path in message pendingChanges: "${pathStr}".`);
+              }
+              const language = typeof opObj.language === 'string' ? opObj.language.slice(0, 40) : undefined;
+              const content = typeof opObj.content === 'string' ? opObj.content.slice(0, 200_000) : '';
+              if (content.length > MAX_SINGLE_FILE_BYTES) {
+                throw httpError(400, 'FILE_TOO_LARGE', `File "${pathStr}" in pending changes exceeds 1 MB limit.`);
+              }
+              validatedOps.push({
+                action,
+                path: pathStr.trim().replace(/\\/g, '/'),
+                ...(language ? { language } : {}),
+                ...(action === 'upsert' ? { content } : {}),
+              });
+            }
+
+            const rawStatus = rawPending.status;
+            const pendingStatus =
+              rawStatus === 'applied' || rawStatus === 'rejected' || rawStatus === 'pending'
+                ? rawStatus
+                : 'pending';
+
+            pending = {
+              mode: pendingMode,
+              summary: pendingSummary,
+              operations: validatedOps,
+              status: pendingStatus,
+            };
+          }
+
           const pendingStatus = pending?.status;
+          const statusInput = typeof m.status === 'string' ? m.status : undefined;
           const status =
             m.error
               ? ('failed' as const)
-              : pendingStatus === 'applied'
-                ? ('applied' as const)
-                : pendingStatus === 'rejected'
-                  ? ('rejected' as const)
-                  : ('completed' as const);
+              : statusInput === 'applied' || statusInput === 'rejected' || statusInput === 'completed' || statusInput === 'failed'
+                ? statusInput
+                : pendingStatus === 'applied'
+                  ? ('applied' as const)
+                  : pendingStatus === 'rejected'
+                    ? ('rejected' as const)
+                    : ('completed' as const);
+
           const modelId = typeof m.modelId === 'string' ? m.modelId.slice(0, 80) : null;
           const providerId =
             typeof m.providerId === 'string' && m.providerId.trim()
@@ -2501,6 +2549,21 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
           const candidateId = isValidUuid(m.id) ? String(m.id).trim() : '';
           const id = candidateId && !seenIds.has(candidateId) ? candidateId : crypto.randomUUID();
           seenIds.add(id);
+
+          // Client-supplied metadata validation & clamping (preventing unauthorized billing/credit manipulation)
+          const tokensInput =
+            typeof m.tokensInput === 'number' && Number.isFinite(m.tokensInput)
+              ? Math.max(0, Math.min(100_000, Math.floor(m.tokensInput)))
+              : 0;
+          const tokensOutput =
+            typeof m.tokensOutput === 'number' && Number.isFinite(m.tokensOutput)
+              ? Math.max(0, Math.min(100_000, Math.floor(m.tokensOutput)))
+              : 0;
+          const creditsUsed =
+            typeof m.creditsUsed === 'number' && Number.isFinite(m.creditsUsed)
+              ? Math.max(0, Math.min(10, Math.floor(m.creditsUsed)))
+              : 0;
+
           return {
             id,
             role,
@@ -2512,18 +2575,9 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
               : [],
             pending_changes: pending,
             attachments: Array.isArray(m.attachments) ? m.attachments.slice(0, 10) : [],
-            tokens_input:
-              typeof m.tokensInput === 'number' && Number.isFinite(m.tokensInput)
-                ? Math.max(0, Math.floor(m.tokensInput))
-                : 0,
-            tokens_output:
-              typeof m.tokensOutput === 'number' && Number.isFinite(m.tokensOutput)
-                ? Math.max(0, Math.floor(m.tokensOutput))
-                : 0,
-            credits_used:
-              typeof m.creditsUsed === 'number' && Number.isFinite(m.creditsUsed)
-                ? Math.max(0, Math.floor(m.creditsUsed))
-                : 0,
+            tokens_input: tokensInput,
+            tokens_output: tokensOutput,
+            credits_used: creditsUsed,
             status,
             error_message: typeof m.error === 'string' ? m.error.slice(0, 500) : null,
             error_code: typeof m.errorCode === 'string' ? m.errorCode.slice(0, 80) : null,

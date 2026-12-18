@@ -384,13 +384,18 @@ export function validateModelAndProvider(modelId: string): ProviderModelDefiniti
 
 // --- Error Sanitization & Classification ---
 
-function redactSensitiveTokens(text: string): string {
+export function redactSensitiveTokens(text: string): string {
+  if (typeof text !== 'string') return '';
   return text
+    .replace(/(?:[?&]|\b)(?:key|api_key|secret|token|password|auth_token)\s*=\s*([^\s&]+)/gi, (match) => {
+      const eqIdx = match.indexOf('=');
+      return match.slice(0, eqIdx + 1) + '[REDACTED]';
+    })
+    .replace(/x-api-key\s*[:=]\s*([^\s]+)/gi, 'x-api-key: [REDACTED]')
     .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [REDACTED]')
-    .replace(/\b(AIza[0-9A-Za-z\-_]{20,}|sk-[A-Za-z0-9\-_]{16,})\b/g, '[REDACTED_KEY]')
+    .replace(/\b(AIza[0-9A-Za-z\-_]{20,}|sk-(?:ant-|proj-)?[A-Za-z0-9\-_]{16,})\b/g, '[REDACTED_KEY]')
     .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 400);
+    .trim();
 }
 
 function isAbortLikeError(err: unknown, signal?: AbortSignal): boolean {
