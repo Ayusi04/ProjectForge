@@ -171,23 +171,62 @@ export async function recordAiUsage(params: {
   providerId: string;
   inputChars: number;
   outputChars: number;
-}): Promise<{ estimatedTokens: number; creditsDeducted: number }> {
+  actualInputTokens?: number;
+  actualOutputTokens?: number;
+  actualTotalTokens?: number;
+  usageSource?: 'provider' | 'estimated';
+}): Promise<{
+  inputTokens: number;
+  outputTokens: number;
+  estimatedTokens: number;
+  creditsDeducted: number;
+  usageSource: 'provider' | 'estimated';
+}> {
   const repo = getBillingRepository();
   const usage = await getOrCreateMonthlyUsage(params.userId);
-  const estimatedTokens = Math.max(25, Math.ceil((params.inputChars + params.outputChars) / 4));
-  const creditsCost = Math.max(1, Math.min(20, Math.ceil(estimatedTokens / 500)));
+
+  const hasProviderUsage =
+    params.usageSource === 'provider' &&
+    (typeof params.actualInputTokens === 'number' ||
+      typeof params.actualOutputTokens === 'number' ||
+      typeof params.actualTotalTokens === 'number');
+
+  let inputTokens: number;
+  let outputTokens: number;
+  let totalTokens: number;
+  let usageSource: 'provider' | 'estimated';
+
+  if (hasProviderUsage) {
+    inputTokens = Math.max(0, Math.floor(params.actualInputTokens ?? 0));
+    outputTokens = Math.max(0, Math.floor(params.actualOutputTokens ?? 0));
+    totalTokens = Math.max(
+      1,
+      inputTokens + outputTokens,
+      typeof params.actualTotalTokens === 'number'
+        ? Math.floor(params.actualTotalTokens)
+        : inputTokens + outputTokens
+    );
+    usageSource = 'provider';
+  } else {
+    inputTokens = Math.max(1, Math.ceil(Math.max(0, params.inputChars) / 4));
+    outputTokens = Math.max(0, Math.ceil(Math.max(0, params.outputChars) / 4));
+    totalTokens = Math.max(25, Math.ceil((Math.max(0, params.inputChars) + Math.max(0, params.outputChars)) / 4));
+    usageSource = 'estimated';
+  }
+
+  const creditsCost = Math.max(1, Math.min(20, Math.ceil(totalTokens / 500)));
 
   const prevProvider = usage.aiProviderUsage[params.providerId] ?? { tokens: 0, generations: 0 };
   const nextProviderUsage = {
     ...usage.aiProviderUsage,
     [params.providerId]: {
-      tokens: prevProvider.tokens + estimatedTokens,
+      tokens: prevProvider.tokens + totalTokens,
       generations: prevProvider.generations + 1,
     },
   };
 
   await repo.updateUsageRecord(usage.id, {
-    aiTokens: usage.aiTokens + estimatedTokens,
+    aiTokens: usage.aiTokens + totalTokens,
     aiGenerations: usage.aiGenerations + 1,
     aiProviderUsage: nextProviderUsage,
     updatedAt: new Date().toISOString(),
@@ -202,11 +241,17 @@ export async function recordAiUsage(params: {
       amount: actualDeduct,
       kind: 'ai_usage',
       referenceId: params.modelId,
-      description: `AI generation via ${params.modelId} (~${estimatedTokens} tokens)`,
+      description: `AI generation via ${params.modelId} (${usageSource === 'provider' ? '' : '~'}${totalTokens} tokens)`,
     });
   }
 
-  return { estimatedTokens, creditsDeducted: actualDeduct };
+  return {
+    inputTokens,
+    outputTokens,
+    estimatedTokens: totalTokens,
+    creditsDeducted: actualDeduct,
+    usageSource,
+  };
 }
 
 export async function assertCanUseCloud(userId: string): Promise<void> {

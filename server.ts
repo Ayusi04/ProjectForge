@@ -10,11 +10,19 @@ import {
   isVercelRuntime,
 } from './server/config/runtime.ts';
 import {
+  CONTEXT_BUDGET_LIMITS,
   DEFAULT_AI_MODEL_ID,
+  findModelDefinition,
   getProviderCatalogWithStatus,
+  normalizeProviderError,
+  sanitizePromptAttachments,
   streamAICodingResponse,
+  validateModelAndProvider,
+  type AIMode,
   type ChatHistoryTurn,
+  type GeminiInteractionsClient,
   type ProjectFileContext,
+  type PromptAttachmentInput,
 } from './server/aiProviders.ts';
 import type {
   CloudFileInput,
@@ -29,9 +37,11 @@ import {
   type TokenVerifier,
 } from './server/middleware/authMiddleware.ts';
 import {
+  assertSafeFilePath,
   consumeDestructiveChallenge,
   createRateLimiter,
   issueDestructiveChallenge,
+  logSecurityEvent,
 } from './server/services/securityMiddleware.ts';
 import {
   getSupabaseAdminClient,
@@ -151,6 +161,9 @@ export interface CreateAppOptions {
   resolveUserRole?: RoleResolver;
   workspaceStore?: WorkspaceService;
   platformOps?: PlatformOpsService;
+  aiRateLimit?: { windowMs?: number; maxRequests?: number };
+  geminiClientOverride?: GeminiInteractionsClient;
+  fetchOverride?: typeof fetch;
 }
 
 type CloudProvidersModule = typeof import('./server/cloudProviders.ts');
@@ -186,7 +199,11 @@ function parseAiChangesBlockServer(rawText: string): {
       }>;
     };
     const operations = (parsed.operations ?? [])
-      .filter((op) => op && typeof op.path === 'string' && op.path.trim().length > 0)
+      .filter((op) => {
+        if (!op || typeof op.path !== 'string') return false;
+        const normalized = op.path.trim().replace(/^\/+/, '');
+        return normalized.length > 0 && !normalized.includes('\u0000') && assertSafeFilePath(normalized);
+      })
       .map((op) => ({
         action: op.action === 'delete' ? 'delete' : 'upsert',
         path: op.path!.trim().replace(/^\/+/, ''),
@@ -211,6 +228,14 @@ function parseAiChangesBlockServer(rawText: string): {
   }
 }
 
+const VALID_AI_MODES = new Set<AIMode>(['ask', 'edit', 'scaffold']);
+const MAX_AI_FILES_PAYLOAD = 150;
+const MAX_AI_FILE_CHARS = 512_000;
+const MAX_AI_HISTORY_PAYLOAD = 100;
+const MAX_AI_ATTACHMENT_RAW_CHARS = 65_536;
+const DEFAULT_AI_RATE_LIMIT_WINDOW_MS = 60_000;
+const DEFAULT_AI_RATE_LIMIT_MAX_REQUESTS = 20;
+
 export function createApp(options?: CreateAppOptions): express.Express {
   const app = express();
   app.set('trust proxy', 1);
@@ -228,6 +253,63 @@ export function createApp(options?: CreateAppOptions): express.Express {
   const { requireAuth, requireAdmin } = createAuthMiddlewares(options);
   const authRateLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 30 });
   const adminRateLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 60 });
+
+  const aiRateLimitWindowMs = Math.max(
+    1_000,
+    options?.aiRateLimit?.windowMs ?? DEFAULT_AI_RATE_LIMIT_WINDOW_MS
+  );
+  const aiRateLimitMaxRequests = Math.max(
+    1,
+    options?.aiRateLimit?.maxRequests ?? DEFAULT_AI_RATE_LIMIT_MAX_REQUESTS
+  );
+  const aiUserRateBuckets = new Map<string, number[]>();
+
+  function checkAiUserRateLimit(req: express.Request, res: express.Response): boolean {
+    const userId = req.authUser?.userId;
+    if (!userId) return true;
+
+    const now = Date.now();
+    const cutoff = now - aiRateLimitWindowMs;
+
+    if (aiUserRateBuckets.size > 5_000) {
+      for (const [key, timestamps] of aiUserRateBuckets.entries()) {
+        const active = timestamps.filter((t) => t > cutoff);
+        if (active.length === 0) {
+          aiUserRateBuckets.delete(key);
+        } else {
+          aiUserRateBuckets.set(key, active);
+        }
+      }
+    }
+
+    const existing = (aiUserRateBuckets.get(userId) ?? []).filter((t) => t > cutoff);
+    if (existing.length >= aiRateLimitMaxRequests) {
+      const oldestTimestamp = existing[0] ?? now;
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((oldestTimestamp + aiRateLimitWindowMs - now) / 1000)
+      );
+      aiUserRateBuckets.set(userId, existing);
+      logSecurityEvent({
+        eventType: 'rate_limit_exceeded',
+        userEmail: req.authUser?.email ?? null,
+        ip: req.ip || req.socket.remoteAddress || '127.0.0.1',
+        severity: 'medium',
+        details: `AI chat rate limit exceeded (${aiRateLimitMaxRequests} req/${Math.round(aiRateLimitWindowMs / 1000)}s) for user ${userId}`,
+      });
+      res.setHeader('Retry-After', String(retryAfterSeconds));
+      res.status(429).json({
+        error: 'Too many AI requests. Please wait before sending another prompt.',
+        code: 'RATE_LIMIT_EXCEEDED',
+        retryAfterSeconds,
+      });
+      return false;
+    }
+
+    existing.push(now);
+    aiUserRateBuckets.set(userId, existing);
+    return true;
+  }
 
   function requireAllowedOrigin(req: express.Request, res: express.Response): boolean {
     const origin = req.headers.origin;
@@ -278,24 +360,224 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
   app.post('/api/ai/chat', requireAuth, async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
-    const body = req.body as {
-      projectId?: string;
-      modelId?: string;
-      prompt?: string;
-      mode?: 'scaffold' | 'edit';
-      projectName?: string;
-      framework?: string;
-      files?: ProjectFileContext[];
-      history?: ChatHistoryTurn[];
+    if (!checkAiUserRateLimit(req, res)) return;
+
+    const rawBody = req.body;
+    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+      res.status(400).json({ error: 'Request body must be a JSON object.', code: 'INVALID_PAYLOAD' });
+      return;
+    }
+
+    const body = rawBody as {
+      projectId?: unknown;
+      modelId?: unknown;
+      prompt?: unknown;
+      mode?: unknown;
+      projectName?: unknown;
+      framework?: unknown;
+      activeFilePath?: unknown;
+      files?: unknown;
+      history?: unknown;
+      attachments?: unknown;
     };
 
-    if (!body?.prompt?.trim() || !body?.modelId) {
-      res.status(400).json({ error: 'Both modelId and prompt are required.' });
+    if (typeof body.prompt !== 'string' || !body.prompt.trim()) {
+      res.status(400).json({ error: 'A non-empty prompt is required.', code: 'INVALID_PROMPT' });
       return;
+    }
+    const promptTrimmed = body.prompt.trim();
+    if (promptTrimmed.length > CONTEXT_BUDGET_LIMITS.maxPromptChars) {
+      res.status(400).json({
+        error: `Prompt exceeds the maximum allowed length of ${CONTEXT_BUDGET_LIMITS.maxPromptChars} characters.`,
+        code: 'PROMPT_TOO_LONG',
+      });
+      return;
+    }
+
+    let resolvedMode: AIMode = 'edit';
+    if (body.mode !== undefined) {
+      if (typeof body.mode !== 'string' || !VALID_AI_MODES.has(body.mode as AIMode)) {
+        res.status(400).json({
+          error: 'Invalid AI mode. Allowed modes are "ask", "edit", and "scaffold".',
+          code: 'INVALID_AI_MODE',
+        });
+        return;
+      }
+      resolvedMode = body.mode as AIMode;
+    }
+
+    if (body.modelId !== undefined && body.modelId !== null && typeof body.modelId !== 'string') {
+      res.status(400).json({ error: 'modelId must be a string when provided.', code: 'UNSUPPORTED_MODEL' });
+      return;
+    }
+
+    let activeFilePath: string | null = null;
+    if (body.activeFilePath !== undefined && body.activeFilePath !== null) {
+      if (typeof body.activeFilePath !== 'string') {
+        res.status(400).json({ error: 'activeFilePath must be a string.', code: 'INVALID_FILE_PATH' });
+        return;
+      }
+      const trimmedActivePath = body.activeFilePath.trim();
+      if (trimmedActivePath.length > 0) {
+        if (
+          trimmedActivePath.length > 500 ||
+          trimmedActivePath.includes('\u0000') ||
+          !assertSafeFilePath(trimmedActivePath)
+        ) {
+          logSecurityEvent({
+            eventType: 'path_traversal_blocked',
+            userEmail: req.authUser?.email ?? null,
+            ip: req.ip || req.socket.remoteAddress || '127.0.0.1',
+            severity: 'medium',
+            details: `Rejected unsafe activeFilePath in /api/ai/chat: ${trimmedActivePath.slice(0, 120)}`,
+          });
+          res.status(400).json({ error: 'Invalid activeFilePath.', code: 'INVALID_FILE_PATH' });
+          return;
+        }
+        activeFilePath = trimmedActivePath;
+      }
+    }
+
+    let validatedFiles: ProjectFileContext[] = [];
+    if (body.files !== undefined) {
+      if (!Array.isArray(body.files)) {
+        res.status(400).json({ error: 'files must be an array.', code: 'INVALID_PAYLOAD' });
+        return;
+      }
+      if (body.files.length > MAX_AI_FILES_PAYLOAD) {
+        res.status(400).json({
+          error: `Too many workspace files provided (maximum ${MAX_AI_FILES_PAYLOAD}).`,
+          code: 'INVALID_PAYLOAD',
+        });
+        return;
+      }
+      validatedFiles = [];
+      for (const item of body.files) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) {
+          res.status(400).json({ error: 'Each file entry must be an object.', code: 'INVALID_PAYLOAD' });
+          return;
+        }
+        const f = item as { path?: unknown; content?: unknown; language?: unknown };
+        if (typeof f.path !== 'string' || typeof f.content !== 'string') {
+          res.status(400).json({ error: 'Each file entry must include string path and content.', code: 'INVALID_PAYLOAD' });
+          return;
+        }
+        if (f.content.length > MAX_AI_FILE_CHARS) {
+          res.status(400).json({
+            error: `File "${f.path.slice(0, 80)}" exceeds maximum size limit.`,
+            code: 'INVALID_PAYLOAD',
+          });
+          return;
+        }
+        validatedFiles.push({
+          path: f.path,
+          content: f.content,
+          language: typeof f.language === 'string' && f.language.trim() ? f.language.trim() : 'text',
+        });
+      }
+    }
+
+    let validatedHistory: ChatHistoryTurn[] = [];
+    if (body.history !== undefined) {
+      if (!Array.isArray(body.history)) {
+        res.status(400).json({ error: 'history must be an array.', code: 'INVALID_PAYLOAD' });
+        return;
+      }
+      if (body.history.length > MAX_AI_HISTORY_PAYLOAD) {
+        res.status(400).json({
+          error: `Too many history turns provided (maximum ${MAX_AI_HISTORY_PAYLOAD}).`,
+          code: 'INVALID_PAYLOAD',
+        });
+        return;
+      }
+      validatedHistory = [];
+      for (const item of body.history) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+        const turn = item as { role?: unknown; content?: unknown };
+        if ((turn.role === 'user' || turn.role === 'assistant') && typeof turn.content === 'string') {
+          validatedHistory.push({ role: turn.role, content: turn.content });
+        }
+      }
+    }
+
+    const validatedAttachments: PromptAttachmentInput[] = [];
+    const attachmentSizeLabels: Array<string | undefined> = [];
+    if (body.attachments !== undefined) {
+      if (!Array.isArray(body.attachments)) {
+        res.status(400).json({ error: 'attachments must be an array.', code: 'INVALID_ATTACHMENTS' });
+        return;
+      }
+      if (body.attachments.length > CONTEXT_BUDGET_LIMITS.maxAttachments) {
+        res.status(400).json({
+          error: `At most ${CONTEXT_BUDGET_LIMITS.maxAttachments} attachments are allowed per message.`,
+          code: 'TOO_MANY_ATTACHMENTS',
+        });
+        return;
+      }
+      for (const item of body.attachments) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) {
+          res.status(400).json({ error: 'Each attachment must be an object.', code: 'INVALID_ATTACHMENTS' });
+          return;
+        }
+        const att = item as {
+          name?: unknown;
+          kind?: unknown;
+          mimeType?: unknown;
+          content?: unknown;
+          sizeLabel?: unknown;
+        };
+        if (typeof att.name !== 'string' || !att.name.trim() || att.name.length > 200) {
+          res.status(400).json({
+            error: 'Each attachment must include a valid name (1-200 characters).',
+            code: 'INVALID_ATTACHMENTS',
+          });
+          return;
+        }
+        if (att.content !== undefined && att.content !== null) {
+          if (typeof att.content !== 'string') {
+            res.status(400).json({
+              error: `Attachment "${att.name.slice(0, 60)}" content must be a string.`,
+              code: 'INVALID_ATTACHMENTS',
+            });
+            return;
+          }
+          if (att.content.length > MAX_AI_ATTACHMENT_RAW_CHARS) {
+            res.status(400).json({
+              error: `Attachment "${att.name.slice(0, 60)}" exceeds the ${MAX_AI_ATTACHMENT_RAW_CHARS}-character limit.`,
+              code: 'ATTACHMENT_TOO_LARGE',
+            });
+            return;
+          }
+        }
+        validatedAttachments.push({
+          name: att.name.trim(),
+          kind:
+            att.kind === 'image' ||
+            att.kind === 'schema' ||
+            att.kind === 'spec' ||
+            att.kind === 'code' ||
+            att.kind === 'text'
+              ? att.kind
+              : undefined,
+          mimeType: typeof att.mimeType === 'string' ? att.mimeType.slice(0, 120) : undefined,
+          content: typeof att.content === 'string' ? att.content : undefined,
+        });
+        attachmentSizeLabels.push(
+          typeof att.sizeLabel === 'string' ? att.sizeLabel.slice(0, 40) : undefined
+        );
+      }
     }
 
     const wsUser = req.authUser!;
     let verifiedProjectId: string | null = null;
+    let serverCustomSystemPrompt: string | null = null;
+    let serverDefaultModelId: string | null = null;
+
+    if (body.projectId !== undefined && body.projectId !== null && typeof body.projectId !== 'string') {
+      res.status(400).json({ error: 'projectId must be a string when provided.', code: 'INVALID_PROJECT_ID' });
+      return;
+    }
+
     if (typeof body.projectId === 'string' && body.projectId.trim()) {
       try {
         const owned = await platformOps.verifyAiChatProjectAccess(body.projectId.trim(), wsUser.userId);
@@ -308,16 +590,33 @@ export function createApp(options?: CreateAppOptions): express.Express {
         });
         return;
       }
+
+      try {
+        const projectSettings = await platformOps.getAiProjectSettings(verifiedProjectId, wsUser.userId);
+        serverCustomSystemPrompt = projectSettings.customSystemPrompt;
+        serverDefaultModelId = projectSettings.defaultModelId;
+      } catch {
+        // Non-fatal: continue with default system instructions if settings row cannot be fetched
+      }
     }
 
-    const providerId = body.modelId.startsWith('gpt-')
-      ? 'openai'
-      : body.modelId.startsWith('claude-')
-        ? 'anthropic'
-        : 'gemini';
+    const requestedModelId = typeof body.modelId === 'string' ? body.modelId.trim() : '';
+    const candidateModelId =
+      requestedModelId ||
+      (serverDefaultModelId && findModelDefinition(serverDefaultModelId) ? serverDefaultModelId : '') ||
+      DEFAULT_AI_MODEL_ID;
+
+    const modelDef = findModelDefinition(candidateModelId);
+    if (!modelDef) {
+      res.status(400).json({
+        error: `Unsupported AI model "${candidateModelId}".`,
+        code: 'UNSUPPORTED_MODEL',
+      });
+      return;
+    }
 
     try {
-      await assertCanUseAi(wsUser.userId, body.modelId, providerId);
+      await assertCanUseAi(wsUser.userId, modelDef.id, modelDef.provider);
     } catch (limitErr) {
       const e = limitErr as Error & { status?: number; code?: string };
       res.status(e.status || 402).json({
@@ -326,6 +625,29 @@ export function createApp(options?: CreateAppOptions): express.Express {
       });
       return;
     }
+
+    try {
+      validateModelAndProvider(modelDef.id);
+    } catch (configErr) {
+      const normalized = normalizeProviderError(configErr, modelDef.provider);
+      res.status(normalized.status || 503).json({
+        error: normalized.message,
+        code: normalized.code,
+        provider: normalized.provider,
+        envVar: normalized.envVar,
+      });
+      return;
+    }
+
+    const sanitizedAttachmentMeta = sanitizePromptAttachments(validatedAttachments).map((item, idx) => ({
+      name: item.name,
+      kind: item.kind,
+      sizeLabel:
+        attachmentSizeLabels[idx] ||
+        (item.content !== null ? `${item.content.length} chars` : undefined),
+      truncated: item.truncated,
+      omittedReason: item.omittedReason,
+    }));
 
     const abortController = new AbortController();
     res.on('close', () => {
@@ -340,61 +662,98 @@ export function createApp(options?: CreateAppOptions): express.Express {
     res.flushHeaders?.();
 
     const sendEvent = (event: string, data: unknown) => {
-      if (res.writableEnded) return;
+      if (res.writableEnded || res.destroyed) return;
       res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     };
 
     let outputChars = 0;
     let rawOutput = '';
-    const promptTrimmed = body.prompt.trim();
+    let usageRecorded = false;
+
+    const projectName =
+      typeof body.projectName === 'string' && body.projectName.trim()
+        ? body.projectName.trim().slice(0, 120)
+        : 'Workspace Project';
+    const framework =
+      typeof body.framework === 'string' && body.framework.trim()
+        ? body.framework.trim().slice(0, 80)
+        : 'React + Vite';
 
     try {
-      await streamAICodingResponse({
-        modelId: body.modelId,
+      const streamResult = await streamAICodingResponse({
+        modelId: modelDef.id,
         prompt: promptTrimmed,
-        mode: body.mode === 'edit' ? 'edit' : 'scaffold',
-        projectName: body.projectName || 'Workspace Project',
-        framework: body.framework || 'React + Vite',
-        files: Array.isArray(body.files) ? body.files : [],
-        history: Array.isArray(body.history) ? body.history : [],
+        mode: resolvedMode,
+        projectName,
+        framework,
+        activeFilePath,
+        customSystemPrompt: serverCustomSystemPrompt,
+        attachments: validatedAttachments,
+        files: validatedFiles,
+        history: validatedHistory,
         signal: abortController.signal,
+        geminiClientOverride: options?.geminiClientOverride,
+        fetchOverride: options?.fetchOverride,
         onTextChunk: (delta) => {
           outputChars += delta.length;
           rawOutput += delta;
           sendEvent('chunk', { delta });
         },
       });
+
+      const wasAborted = streamResult.aborted || abortController.signal.aborted;
+      const hasGeneratedOutput = outputChars > 0 || streamResult.usage.outputTokens > 0;
       let creditsUsed = 0;
-      let estimatedOutputTokens = Math.ceil(outputChars / 4);
-      const estimatedInputTokens = Math.max(1, Math.ceil(promptTrimmed.length / 4));
-      if (outputChars > 0) {
+      let recordedInputTokens = streamResult.usage.inputTokens;
+      let recordedOutputTokens = streamResult.usage.outputTokens;
+      let recordedTotalTokens = streamResult.usage.totalTokens;
+      let usageSource: 'provider' | 'estimated' = streamResult.usage.source;
+
+      if (hasGeneratedOutput && !usageRecorded) {
+        usageRecorded = true;
         const usage = await recordAiUsage({
           userId: wsUser.userId,
-          modelId: body.modelId,
-          providerId,
+          modelId: modelDef.id,
+          providerId: modelDef.provider,
           inputChars: promptTrimmed.length,
           outputChars,
+          actualInputTokens:
+            streamResult.usage.source === 'provider' ? streamResult.usage.inputTokens : undefined,
+          actualOutputTokens:
+            streamResult.usage.source === 'provider' ? streamResult.usage.outputTokens : undefined,
+          actualTotalTokens:
+            streamResult.usage.source === 'provider' ? streamResult.usage.totalTokens : undefined,
+          usageSource: streamResult.usage.source,
         });
         creditsUsed = usage.creditsDeducted;
-        estimatedOutputTokens = Math.max(0, usage.estimatedTokens - estimatedInputTokens);
+        recordedInputTokens = usage.inputTokens;
+        recordedOutputTokens = usage.outputTokens;
+        recordedTotalTokens = usage.estimatedTokens;
+        usageSource = usage.usageSource;
       }
 
       let persistedIds: { userMessageId?: string; assistantMessageId?: string } = {};
-      if (verifiedProjectId && !abortController.signal.aborted) {
-        const parsedChanges = parseAiChangesBlockServer(rawOutput);
+      if (verifiedProjectId && (!wasAborted || hasGeneratedOutput)) {
+        const shouldParseChanges = resolvedMode !== 'ask' && !wasAborted;
+        const parsedChanges = shouldParseChanges
+          ? parseAiChangesBlockServer(rawOutput)
+          : { displayContent: rawOutput.trim(), changedFiles: [] as string[], pendingChanges: null };
+
         try {
           const savedTurn = await platformOps.recordAiChatTurn({
             projectId: verifiedProjectId,
             userId: wsUser.userId,
             prompt: promptTrimmed,
-            providerId,
-            modelId: body.modelId,
+            providerId: modelDef.provider,
+            modelId: modelDef.id,
             responseContent: parsedChanges.displayContent || rawOutput.trim(),
             changedFiles: parsedChanges.changedFiles,
             pendingChanges: parsedChanges.pendingChanges,
-            tokensInput: estimatedInputTokens,
-            tokensOutput: estimatedOutputTokens,
+            attachments: sanitizedAttachmentMeta,
+            tokensInput: recordedInputTokens,
+            tokensOutput: recordedOutputTokens,
             creditsUsed,
+            aborted: wasAborted,
           });
           persistedIds = {
             userMessageId: savedTurn.userMessage.id,
@@ -405,10 +764,49 @@ export function createApp(options?: CreateAppOptions): express.Express {
         }
       }
 
-      sendEvent('done', { ok: true, ...persistedIds });
-      res.end();
+      sendEvent('done', {
+        ok: true,
+        aborted: wasAborted,
+        mode: resolvedMode,
+        provider: modelDef.provider,
+        modelId: modelDef.id,
+        usage: {
+          inputTokens: recordedInputTokens,
+          outputTokens: recordedOutputTokens,
+          totalTokens: recordedTotalTokens,
+          creditsUsed,
+          source: usageSource,
+        },
+        ...persistedIds,
+      });
+      if (!res.writableEnded && !res.destroyed) {
+        res.end();
+      }
     } catch (err) {
-      const errObj = err as Error & { code?: string; status?: number; provider?: string; envVar?: string };
+      const normalized = normalizeProviderError(err, modelDef.provider);
+      let creditsUsed = 0;
+      let recordedInputTokens = Math.max(1, Math.ceil(promptTrimmed.length / 4));
+      let recordedOutputTokens = Math.ceil(outputChars / 4);
+
+      if (outputChars > 0 && !usageRecorded) {
+        usageRecorded = true;
+        try {
+          const usage = await recordAiUsage({
+            userId: wsUser.userId,
+            modelId: modelDef.id,
+            providerId: modelDef.provider,
+            inputChars: promptTrimmed.length,
+            outputChars,
+            usageSource: 'estimated',
+          });
+          creditsUsed = usage.creditsDeducted;
+          recordedInputTokens = usage.inputTokens;
+          recordedOutputTokens = usage.outputTokens;
+        } catch {
+          // Ignore usage metering error while handling upstream failure
+        }
+      }
+
       let persistedIds: { userMessageId?: string; assistantMessageId?: string } = {};
       if (verifiedProjectId && !abortController.signal.aborted) {
         try {
@@ -416,14 +814,15 @@ export function createApp(options?: CreateAppOptions): express.Express {
             projectId: verifiedProjectId,
             userId: wsUser.userId,
             prompt: promptTrimmed,
-            providerId,
-            modelId: body.modelId,
+            providerId: modelDef.provider,
+            modelId: modelDef.id,
             responseContent: rawOutput.trim(),
-            tokensInput: Math.max(1, Math.ceil(promptTrimmed.length / 4)),
-            tokensOutput: Math.ceil(outputChars / 4),
-            creditsUsed: 0,
-            errorMessage: errObj.message || 'AI generation failed.',
-            errorCode: errObj.code || 'PROVIDER_ERROR',
+            attachments: sanitizedAttachmentMeta,
+            tokensInput: recordedInputTokens,
+            tokensOutput: recordedOutputTokens,
+            creditsUsed,
+            errorMessage: normalized.message,
+            errorCode: normalized.code,
           });
           persistedIds = {
             userMessageId: savedTurn.userMessage.id,
@@ -435,14 +834,17 @@ export function createApp(options?: CreateAppOptions): express.Express {
       }
       if (!abortController.signal.aborted) {
         sendEvent('error', {
-          message: errObj.message || 'AI generation failed.',
-          code: errObj.code || 'PROVIDER_ERROR',
-          provider: errObj.provider,
-          envVar: errObj.envVar,
+          message: normalized.message,
+          code: normalized.code,
+          provider: normalized.provider,
+          envVar: normalized.envVar,
+          retryable: normalized.retryable,
           ...persistedIds,
         });
       }
-      res.end();
+      if (!res.writableEnded && !res.destroyed) {
+        res.end();
+      }
     }
   });
 
@@ -1983,6 +2385,31 @@ export function createApp(options?: CreateAppOptions): express.Express {
       res.json({ message });
     } catch (err) {
       handleWorkspaceError(res, err, 'Failed to update AI generation status.');
+    }
+  });
+
+  app.delete('/api/projects/:projectId/ai-history', requireAuth, async (req, res) => {
+    if (!requireAllowedOrigin(req, res)) return;
+    try {
+      const queryFromId =
+        typeof req.query.fromMessageId === 'string' && req.query.fromMessageId.trim()
+          ? req.query.fromMessageId.trim()
+          : undefined;
+      const bodyFromId =
+        req.body &&
+        typeof req.body === 'object' &&
+        typeof (req.body as { fromMessageId?: unknown }).fromMessageId === 'string' &&
+        ((req.body as { fromMessageId: string }).fromMessageId).trim()
+          ? ((req.body as { fromMessageId: string }).fromMessageId).trim()
+          : undefined;
+      const fromMessageId = queryFromId ?? bodyFromId;
+
+      const result = await platformOps.deleteAiHistory(req.params.projectId, req.authUser!.userId, {
+        fromMessageId,
+      });
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      handleWorkspaceError(res, err, 'Failed to delete AI generation history.');
     }
   });
 

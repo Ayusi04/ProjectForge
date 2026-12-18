@@ -227,6 +227,15 @@ export interface PlatformOpsDbAdapter {
       changed_files: string[];
     }>
   ): Promise<DbAiHistoryRow>;
+  deleteAiHistoryRows?(
+    projectId: string,
+    userId: string,
+    messageIds?: string[]
+  ): Promise<number>;
+  getProjectSettingsForAi?(
+    projectId: string,
+    userId: string
+  ): Promise<{ default_model_id: string | null; custom_system_prompt: string | null } | null>;
 
   // Deployments
   listDeploymentsByUser(userId: string, projectId?: string): Promise<DbDeploymentRow[]>;
@@ -710,6 +719,48 @@ export function createSupabasePlatformOpsDbAdapter(): PlatformOpsDbAdapter {
       return requireSingleRow(data, 'Failed to update AI message status');
     },
 
+    async deleteAiHistoryRows(projectId, userId, messageIds) {
+      let query = client()
+        .from('ai_generation_history')
+        .delete()
+        .eq('project_id', projectId)
+        .eq('user_id', userId);
+      if (Array.isArray(messageIds) && messageIds.length > 0) {
+        query = query.in('id', messageIds);
+      }
+      const { data, error } = await query.select('id');
+      throwIfSupabaseError(error, 'Failed to delete AI generation history');
+      return Array.isArray(data) ? data.length : 0;
+    },
+
+    async getProjectSettingsForAi(projectId, userId) {
+      const { data: projectRow, error: projectErr } = await client()
+        .from('project_settings')
+        .select('default_model_id, custom_system_prompt')
+        .eq('project_id', projectId)
+        .eq('user_id', userId)
+        .maybeSingle<{ default_model_id: string | null; custom_system_prompt: string | null }>();
+      throwIfSupabaseError(projectErr, 'Failed to load project AI settings');
+
+      if (projectRow && (projectRow.custom_system_prompt || projectRow.default_model_id)) {
+        return projectRow;
+      }
+
+      const { data: globalRow, error: globalErr } = await client()
+        .from('project_settings')
+        .select('default_model_id, custom_system_prompt')
+        .is('project_id', null)
+        .eq('user_id', userId)
+        .maybeSingle<{ default_model_id: string | null; custom_system_prompt: string | null }>();
+      throwIfSupabaseError(globalErr, 'Failed to load global AI settings');
+
+      return {
+        default_model_id: projectRow?.default_model_id ?? globalRow?.default_model_id ?? null,
+        custom_system_prompt:
+          projectRow?.custom_system_prompt ?? globalRow?.custom_system_prompt ?? null,
+      };
+    },
+
     async listDeploymentsByUser(userId, projectId) {
       let query = client()
         .from('deployments')
@@ -1151,6 +1202,27 @@ export function createPlatformOpsService(
       return requireOwnedProject(projectIdRaw, userId);
     },
 
+    async getAiProjectSettings(
+      projectIdRaw: string,
+      userId: string
+    ): Promise<{ defaultModelId: string | null; customSystemPrompt: string | null }> {
+      const project = await requireOwnedProject(projectIdRaw, userId);
+      if (!db.getProjectSettingsForAi) {
+        return { defaultModelId: null, customSystemPrompt: null };
+      }
+      const row = await db.getProjectSettingsForAi(project.id, userId);
+      return {
+        defaultModelId:
+          typeof row?.default_model_id === 'string' && row.default_model_id.trim()
+            ? row.default_model_id.trim()
+            : null,
+        customSystemPrompt:
+          typeof row?.custom_system_prompt === 'string' && row.custom_system_prompt.trim()
+            ? row.custom_system_prompt.trim()
+            : null,
+      };
+    },
+
     async recordAiChatTurn(params: {
       projectId: string;
       userId: string;
@@ -1160,13 +1232,37 @@ export function createPlatformOpsService(
       responseContent?: string;
       changedFiles?: string[];
       pendingChanges?: Record<string, unknown> | null;
+      attachments?: Array<{
+        id?: string;
+        name: string;
+        kind: string;
+        sizeLabel?: string;
+        truncated?: boolean;
+        omittedReason?: string;
+      }>;
       tokensInput?: number;
       tokensOutput?: number;
       creditsUsed?: number;
+      aborted?: boolean;
       errorMessage?: string | null;
       errorCode?: string | null;
     }): Promise<{ userMessage: AiHistoryEntryDto; assistantMessage: AiHistoryEntryDto }> {
       const project = await requireOwnedProject(params.projectId, params.userId);
+      const safeAttachments = Array.isArray(params.attachments)
+        ? params.attachments.slice(0, 5).map((att, idx) => ({
+            id: typeof att.id === 'string' && att.id.trim() ? att.id.trim().slice(0, 80) : `att_${idx + 1}`,
+            name: String(att.name || 'attachment').slice(0, 120),
+            kind: String(att.kind || 'spec').slice(0, 24),
+            ...(typeof att.sizeLabel === 'string' && att.sizeLabel.trim()
+              ? { sizeLabel: att.sizeLabel.trim().slice(0, 32) }
+              : {}),
+            ...(att.truncated ? { truncated: true } : {}),
+            ...(typeof att.omittedReason === 'string' && att.omittedReason.trim()
+              ? { omittedReason: att.omittedReason.trim().slice(0, 120) }
+              : {}),
+          }))
+        : [];
+
       const userRow = await db.insertAiHistory({
         project_id: project.id,
         user_id: params.userId,
@@ -1176,7 +1272,7 @@ export function createPlatformOpsService(
         model_id: params.modelId,
         changed_files: [],
         pending_changes: null,
-        attachments: [],
+        attachments: safeAttachments,
         tokens_input: Math.max(0, Math.floor(params.tokensInput ?? 0)),
         tokens_output: 0,
         credits_used: 0,
@@ -1186,6 +1282,7 @@ export function createPlatformOpsService(
       });
 
       const failed = Boolean(params.errorMessage);
+      const aborted = Boolean(params.aborted) && !failed;
       const assistantRow = await db.insertAiHistory({
         project_id: project.id,
         user_id: params.userId,
@@ -1193,36 +1290,136 @@ export function createPlatformOpsService(
         content: (params.responseContent ?? '').slice(0, 50000),
         provider_id: params.providerId,
         model_id: params.modelId,
-        changed_files: Array.isArray(params.changedFiles) ? params.changedFiles.slice(0, 100) : [],
-        pending_changes: params.pendingChanges ?? null,
+        changed_files:
+          aborted || failed
+            ? []
+            : Array.isArray(params.changedFiles)
+              ? params.changedFiles.slice(0, 100)
+              : [],
+        pending_changes: aborted || failed ? null : (params.pendingChanges ?? null),
         attachments: [],
         tokens_input: Math.max(0, Math.floor(params.tokensInput ?? 0)),
         tokens_output: Math.max(0, Math.floor(params.tokensOutput ?? 0)),
         credits_used: Math.max(0, Math.floor(params.creditsUsed ?? 0)),
         status: failed ? 'failed' : 'completed',
         error_message: params.errorMessage ? params.errorMessage.slice(0, 500) : null,
-        error_code: params.errorCode ? params.errorCode.slice(0, 80) : null,
+        error_code: failed
+          ? params.errorCode
+            ? params.errorCode.slice(0, 80)
+            : 'PROVIDER_ERROR'
+          : aborted
+            ? 'STREAM_ABORTED'
+            : null,
       });
 
       await logEvent({
         userId: params.userId,
         projectId: project.id,
-        action: failed ? 'ai.generation_failed' : 'ai.generation_completed',
+        action: failed
+          ? 'ai.generation_failed'
+          : aborted
+            ? 'ai.generation_interrupted'
+            : 'ai.generation_completed',
         resourceType: 'ai_generation',
         resourceId: assistantRow.id,
         severity: failed ? 'warning' : 'info',
         metadata: {
           providerId: params.providerId,
           modelId: params.modelId,
+          tokensInput: assistantRow.tokens_input,
           tokensOutput: assistantRow.tokens_output,
           creditsUsed: assistantRow.credits_used,
-          errorCode: params.errorCode ?? null,
+          aborted,
+          attachmentsCount: safeAttachments.length,
+          errorCode: assistantRow.error_code ?? null,
         },
       });
 
       return {
         userMessage: formatAiHistoryDto(userRow),
         assistantMessage: formatAiHistoryDto(assistantRow),
+      };
+    },
+
+    async deleteAiHistory(
+      projectIdRaw: string,
+      userId: string,
+      options?: { fromMessageId?: string }
+    ): Promise<{
+      projectId: string;
+      deletedCount: number;
+      remainingCount: number;
+      truncatedFromMessageId: string | null;
+    }> {
+      const project = await requireOwnedProject(projectIdRaw, userId);
+      if (!db.deleteAiHistoryRows) {
+        throw httpError(500, 'DATABASE_ERROR', 'AI history deletion is not supported by the active database adapter.');
+      }
+
+      const rawFromId =
+        typeof options?.fromMessageId === 'string' && options.fromMessageId.trim()
+          ? options.fromMessageId.trim()
+          : undefined;
+
+      if (rawFromId) {
+        const targetId = assertValidUuid(rawFromId, 'fromMessageId');
+        const existing = await db.getAiHistoryById(targetId);
+        if (!existing) {
+          throw httpError(404, 'AI_MESSAGE_NOT_FOUND', 'Target AI history message was not found.');
+        }
+        if (existing.user_id !== userId) {
+          throw httpError(403, 'FORBIDDEN', 'Forbidden: you do not own this AI history record.');
+        }
+        if (existing.project_id !== project.id) {
+          throw httpError(
+            404,
+            'AI_MESSAGE_NOT_FOUND',
+            'Target AI history message does not belong to this project.'
+          );
+        }
+
+        const ordered = await db.listAiHistoryByProject(project.id, userId);
+        const startIdx = ordered.findIndex((row) => row.id === targetId);
+        if (startIdx === -1) {
+          throw httpError(404, 'AI_MESSAGE_NOT_FOUND', 'Target AI history message was not found.');
+        }
+
+        const idsToDelete = ordered.slice(startIdx).map((row) => row.id);
+        const deletedCount = await db.deleteAiHistoryRows(project.id, userId, idsToDelete);
+        await logEvent({
+          userId,
+          projectId: project.id,
+          action: 'ai.history_truncated',
+          resourceType: 'ai_generation',
+          resourceId: targetId,
+          severity: 'info',
+          metadata: { deletedCount, remainingCount: startIdx },
+        });
+
+        return {
+          projectId: project.id,
+          deletedCount,
+          remainingCount: startIdx,
+          truncatedFromMessageId: targetId,
+        };
+      }
+
+      const deletedCount = await db.deleteAiHistoryRows(project.id, userId);
+      await logEvent({
+        userId,
+        projectId: project.id,
+        action: 'ai.history_cleared',
+        resourceType: 'ai_generation',
+        resourceId: project.id,
+        severity: 'info',
+        metadata: { deletedCount },
+      });
+
+      return {
+        projectId: project.id,
+        deletedCount,
+        remainingCount: 0,
+        truncatedFromMessageId: null,
       };
     },
 
