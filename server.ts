@@ -3052,6 +3052,9 @@ export async function startServer(options?: { port?: number }) {
   } else if (!isServerlessRuntime()) {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
+    app.use('/monaco', (_req, res) => {
+      res.status(404).type('text/plain').send('Monaco asset not found.');
+    });
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });

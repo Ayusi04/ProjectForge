@@ -22,7 +22,7 @@
       "destination": "/api/index"
     },
     {
-      "source": "/((?!api/|auth/callback).*)",
+      "source": "/((?!api/|auth/callback|monaco/).*)",
       "destination": "/index.html"
     }
   ]
