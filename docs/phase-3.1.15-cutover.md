@@ -1,45 +1,107 @@
-# Phase 3.1.15 Cutover & Rollback Runbook (Option A — Hard Write-Quiesce)
+# Phase 3.1.15 Cutover & Rollback Runbook (C-1 Safe Cutover)
 
-> **Status**: Migration file created locally at `supabase/migrations/20261220_atomic_ai_credit_enforcement.sql`.
-> It has **NOT** been executed against live Supabase and **NO** deployment has been triggered.
+> **Status**:
+> - Additive SQL migration created locally at `supabase/migrations/20261220_atomic_ai_credit_enforcement.sql`.
+> - It has **NOT** been executed against live Supabase.
+> - **NO** deployment, env-var change, or live DB change has been triggered.
+
+## Critical Prerequisite (Why Naive Env-Var Toggling Is Unsafe — Audit Finding C-1)
+
+**Setting `BILLING_WRITE_QUIESCE=true` CANNOT stop old application instances that do not contain the `createBillingWriteQuiesceMiddleware` middleware.**
+
+If you set `BILLING_WRITE_QUIESCE=true` on a running ungated build, old instances continue serving legacy unconditional writes (`upsertCreditBalance`, `updateUsageRecord`, non-atomic increments) and can overlap with new atomic RPC writes during a rolling deploy.
+
+To guarantee **zero overlap** between legacy billing writes and atomic RPC writes, operators **MUST** use either **Track A (Platform-Level Maintenance Routing — Recommended)** or **Track B (Preliminary Gate-Only Release)**.
+
+> **Scope Note (Audit Finding H-1)**: This runbook and `server/middleware/billingWriteQuiesce.ts` cover the 13 currently gated `POST` routes listed under **Gated Endpoints (Current C-1 Scope)**. Additional billing/usage mutation routes identified in audit finding **H-1** (e.g. refund, usage-sync, project-create, plan-patch, and auth-middleware rollover writes) are intentionally **not** modified here and must be remediated separately before production cutover.
+
+---
 
 ## Pre-Flight Checks (Before Maintenance Window)
 
-1. Confirm live Supabase schema matches `20261214_billing_schema.sql` and `20261215_core_platform_schema.sql` (`credit_balances`, `credit_transactions`, `usage_records` column names/types and existing indexes).
+1. Confirm live Supabase schema matches `20261214_billing_schema.sql` and `20261215_core_platform_schema.sql`.
 2. Confirm roles `anon`, `authenticated`, and `service_role` exist.
-3. Confirm `BILLING_WRITE_QUIESCE=false` is NOT stuck in target deployment env vars.
-
-## Option A — Hard Write-Quiesce Cutover Sequence
-
-This eliminates any concurrent overlap between legacy unconditional writes (`upsertCreditBalance`, `updateUsageRecord`) and new atomic RPC writes.
-
-1. **Apply additive SQL migration** (`supabase/migrations/20261220_atomic_ai_credit_enforcement.sql`) in Supabase.
-   - Safe with existing running instances (adds `ai_credit_reservations`, nullable `credit_transactions.idempotency_key`, and 8 new RPCs without altering existing columns, rows, or `credit_transactions.kind` CHECK values).
-2. **Verify live Supabase security & RPCs** (disposable test user):
-   - Confirm `anon` and `authenticated` JWTs receive `42501 permission denied` for `ai_credit_reservations` and all 8 RPCs.
-   - Confirm `service_role` can execute `reserve_ai_credits`, `extend_ai_credit_reservation`, `settle_ai_usage`, `release_ai_credit_reservation`, `reap_expired_ai_reservations`, `adjust_user_credits`, `increment_cloud_usage`, and `assert_and_record_deployment`.
-   - Run a two-connection concurrency check on `reserve_ai_credits` with `balance = 1` (expect exactly 1 success, 1 `INSUFFICIENT_CREDITS`).
-   - Run a cross-user `request_id` collision check (expect `RESERVATION_OWNERSHIP_MISMATCH` with zero leaked debit).
+3. Confirm `BILLING_WRITE_QUIESCE` is unset or `false` on the target environment before starting.
+4. Apply the additive SQL migration (`supabase/migrations/20261220_atomic_ai_credit_enforcement.sql`) in Supabase.
+   - Safe with running old instances (adds `ai_credit_reservations`, nullable `credit_transactions.idempotency_key`, and 8 new RPCs without altering existing columns, rows, or `credit_transactions.kind` CHECK values).
+5. Verify live Supabase security & RPCs with a disposable test user:
+   - Confirm `anon` and `authenticated` JWTs receive `42501 permission denied` on `ai_credit_reservations` and all 8 RPCs.
+   - Confirm `service_role` can execute all 8 RPCs.
+   - Run two-connection concurrency checks on `reserve_ai_credits` (`balance = 1`) and cross-user `request_id` collision checks.
    - Delete synthetic test records.
-3. **Enable billing-mutation maintenance gate** on the running server:
-   - Set `BILLING_WRITE_QUIESCE=true` (returns HTTP `503` with `Retry-After: 30` and `code: 'BILLING_MAINTENANCE'` on mutating AI, cloud execution, deployment, billing checkout/verify/subscription/webhook, and admin credit routes).
-   - Stripe and Razorpay webhooks receive `503` and automatically retry after cutover.
-4. **Drain old instances to zero active requests**:
-   - Wait at least `max_request_duration` (recommended `90–120s`) and verify active request/stream count reaches `0`.
-   - Confirm zero old instances remain running.
-5. **Deploy & route 100% traffic to the new atomic RPC build** with `BILLING_WRITE_QUIESCE=true`.
-   - Optionally tune `AI_CREDIT_RESERVATION_TTL_SECONDS` (default `600`, allowed range `60–1800`).
-   - Do **NOT** enable any legacy fallback (new code fails closed on RPC error).
-6. **Lift the maintenance gate** (`BILLING_WRITE_QUIESCE=false`) and execute post-deploy smoke checks.
+
+---
+
+## Track A — Platform-Level Maintenance Routing (Recommended)
+
+Blocks billing and usage mutations **at ingress/CDN/reverse-proxy/edge** *before* traffic reaches any old application instance. Works on both Node/container deployments and serverless deployments (e.g., Vercel Edge/Routing rules).
+
+1. **Enable the platform-level maintenance rule** (see `docs/billing-maintenance-proxy.example.conf` for an Nginx example, or apply equivalent edge/LB rules matching `getBillingWriteQuiesceManifest()`):
+   - Return HTTP `503` with `Retry-After: 30`, `Cache-Control: no-store`, `X-Billing-Maintenance: 1`, and JSON body:
+     `{"ok":false,"error":"Billing maintenance in progress. Please retry shortly.","code":"BILLING_MAINTENANCE","retryAfterSeconds":30}`.
+   - Keep `GET /api/health` open.
+2. **Verify external blocking** (before draining or deploying):
+   - Confirm `POST /api/ai/chat`, `POST /api/billing/checkout`, and `POST /api/billing/webhooks/stripe` return `503` with `Retry-After: 30` and `code: 'BILLING_MAINTENANCE'` from the edge/proxy (even with case variations or trailing slashes).
+3. **Drain old instances to zero active requests**:
+   - Wait at least `max_request_duration` (recommended `90–120s`) and confirm active request/stream count reaches `0`.
+   - Confirm **zero** old instances remain serving traffic.
+4. **Deploy & route 100% traffic to the new atomic RPC build** (keep platform maintenance rule ON).
+   - Optionally configure `AI_CREDIT_RESERVATION_TTL_SECONDS` (default `600`, allowed range `60–1800`).
+   - Do **NOT** enable any legacy billing fallback (new code fails closed on RPC error).
+5. **Verify all serving instances report gate readiness**:
+   - Query `GET /api/health` and verify every running instance returns `billingWriteQuiesceGate: true` and `inFlightBillingWrites: 0`.
+6. **Lift the platform-level maintenance rule** and execute post-deploy smoke checks (including authenticated AI request, credit debit, and idempotent retry check).
    - Overlap between old unconditional writes and new atomic RPC writes is strictly `0`.
+
+---
+
+## Track B — Preliminary Gate-Only Release (Two-Stage App Cutover)
+
+Use this track when you cannot place a maintenance rule at the load balancer/edge layer.
+
+### Stage 1 — Gate-Only Release (Legacy Billing Still Active)
+1. Branch from the currently deployed **legacy** commit and add **only** `server/middleware/billingWriteQuiesce.ts` mounted before body parsers in `server.ts`, plus the readiness fields on `GET /api/health` (`billingWriteQuiesceGate: true`, `billingWriteQuiesceActive`, `inFlightBillingWrites`).
+   - Do **NOT** include any atomic RPC calls in Stage 1.
+2. Deploy Stage 1 with `BILLING_WRITE_QUIESCE=false`.
+3. **Hard Stop-Gate #1 (No Ungated Instances Left)**:
+   - Wait until 100% of serving instances return `billingWriteQuiesceGate: true` on `GET /api/health` and confirm zero pre-gate instances remain active.
+4. **Enable the gate on Stage 1**:
+   - Set `BILLING_WRITE_QUIESCE=true` and confirm all Stage 1 instances report `billingWriteQuiesceActive: true`.
+5. **Hard Stop-Gate #2 (Zero In-Flight Legacy Writes)**:
+   - Wait at least `max_request_duration` (`90–120s`) and confirm **every** Stage 1 instance reports `inFlightBillingWrites: 0`.
+
+### Stage 2 — Atomic RPC Release
+6. Deploy the Phase 3.1.15 atomic RPC build with `BILLING_WRITE_QUIESCE=true`.
+7. **Hard Stop-Gate #3 (Zero Stage 1 Instances Left)**:
+   - Confirm 100% of traffic routes to Stage 2 instances and zero Stage 1 instances remain alive.
+8. **Lift the gate**:
+   - Set `BILLING_WRITE_QUIESCE=false`, confirm `billingWriteQuiesceActive: false`, and execute post-deploy smoke checks.
+   - Overlap between Stage 1 legacy writes and Stage 2 atomic RPC writes is strictly `0`.
+
+---
+
+## Webhook Retry Considerations
+
+- When maintenance blocking is active (either at the edge in Track A or via `createBillingWriteQuiesceMiddleware` in Track B), `POST /api/billing/webhooks/stripe` and `POST /api/billing/webhooks/razorpay` return:
+  - HTTP `503`
+  - `Retry-After: 30`
+  - `Cache-Control: no-store`
+  - `X-Billing-Maintenance: 1`
+  - JSON body `{ ok: false, error: 'Billing maintenance in progress. Please retry shortly.', code: 'BILLING_MAINTENANCE', retryAfterSeconds: 30 }`
+- The app-level middleware runs **before** `express.raw(...)`, so webhooks are rejected cleanly without mutating `billing_events`, `payments`, `subscriptions`, `credit_balances`, or `credit_transactions`.
+- **Stripe**: Retries `5xx` responses with exponential backoff (up to ~3 days in live mode).
+- **Razorpay**: Retries `5xx` responses with backoff (up to ~24 hours).
+- Keep the maintenance window well under the shortest provider retry horizon (target `< 15 minutes`). After lifting maintenance, both providers replay missed events; idempotency keys (`billing_events.event_id` and `credit_transactions.idempotency_key`) prevent duplicate fulfillment.
+
+---
 
 ## Rollback Procedure (Zero Stranded Reservations / Zero Overlap)
 
-Never roll back directly into live traffic while new instances are streaming.
+Never roll back directly into live traffic while atomic RPC instances are streaming.
 
-1. **Enable the maintenance gate** (`BILLING_WRITE_QUIESCE=true`).
-2. **Drain all new instances** until `0` active streams/requests remain.
-3. **Release all remaining `'reserved'` holds** (all remaining rows now belong to dead/interrupted streams):
+1. **Block traffic** using Track A (platform-level `503` rule) or Track B (`BILLING_WRITE_QUIESCE=true` on all running instances).
+2. **Drain all atomic RPC instances** until `inFlightBillingWrites: 0` on every instance and `0` active streams remain.
+3. **Release all remaining `'reserved'` holds**:
    ```sql
    DO $$
    DECLARE
@@ -59,11 +121,16 @@ Never roll back directly into live traffic while new instances are streaming.
    ```sql
    SELECT COUNT(*) FROM public.ai_credit_reservations WHERE status = 'reserved'; -- must be 0
    ```
-4. **Redeploy / route 100% traffic back to the prior build**.
-5. **Lift the maintenance gate** (`BILLING_WRITE_QUIESCE=false`).
+4. **Deploy / route 100% traffic to the prior build** (keep platform maintenance rule ON until old build is 100% live).
+5. **Lift the maintenance block** and run smoke checks.
 6. *(Optional DB teardown only after step 5 is stable and zero `'reserved'` rows exist)*: drop the 8 RPC functions, `public.ai_credit_reservations`, `idx_credit_tx_idempotency_key`, and `credit_transactions.idempotency_key`. Historical billing rows remain untouched.
 
-## Gated Endpoints (When `BILLING_WRITE_QUIESCE=true`)
+---
+
+## Gated Endpoints (Current C-1 Scope)
+
+Single source of truth: `server/middleware/billingWriteQuiesce.ts` (`getBillingWriteQuiesceManifest()`).
+Path matching normalizes duplicate slashes, trailing slashes, and ASCII case (preventing Express case-insensitive bypasses).
 
 - `POST /api/ai/chat`
 - `POST /api/database/ai/generate`
@@ -78,3 +145,5 @@ Never roll back directly into live traffic while new instances are streaming.
 - `POST /api/billing/webhooks/stripe`
 - `POST /api/billing/webhooks/razorpay`
 - `POST /api/admin/users/:userId/credits`
+
+*(Additional mutation routes flagged by audit finding H-1 are tracked for a separate remediation.)*

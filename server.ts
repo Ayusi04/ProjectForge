@@ -49,6 +49,7 @@ import {
   getSupabaseAdminClient,
   getSupabaseEnvFlags,
 } from './server/services/supabaseService.ts';
+import { createBillingWriteQuiesceMiddleware } from './server/middleware/billingWriteQuiesce.ts';
 import {
   SESSION_COOKIE_NAME,
   STATE_COOKIE_NAME,
@@ -251,53 +252,13 @@ const MAX_AI_ATTACHMENT_RAW_CHARS = 65_536;
 const DEFAULT_AI_RATE_LIMIT_WINDOW_MS = 60_000;
 const DEFAULT_AI_RATE_LIMIT_MAX_REQUESTS = 20;
 
-const BILLING_WRITE_QUIESCE_EXACT_PATHS = new Set([
-  '/api/ai/chat',
-  '/api/database/ai/generate',
-  '/api/cloud/workspaces/start',
-  '/api/deployments',
-  '/api/billing/subscription/downgrade-free',
-  '/api/billing/subscription/cancel',
-  '/api/billing/subscription/renew',
-  '/api/billing/checkout',
-  '/api/billing/verify-payment',
-  '/api/billing/webhooks/stripe',
-  '/api/billing/webhooks/razorpay',
-]);
-
-const BILLING_WRITE_QUIESCE_REGEX_PATHS = [
-  /^\/api\/cloud\/workspaces\/[^/]+\/exec$/,
-  /^\/api\/admin\/users\/[^/]+\/credits$/,
-];
-
-function isBillingWriteQuiesceRoute(method: string, pathname: string): boolean {
-  if (method.toUpperCase() !== 'POST') return false;
-  const normalized = pathname.replace(/\/+$/, '') || '/';
-  if (BILLING_WRITE_QUIESCE_EXACT_PATHS.has(normalized)) return true;
-  return BILLING_WRITE_QUIESCE_REGEX_PATHS.some((pattern) => pattern.test(normalized));
-}
-
 export function createApp(options?: CreateAppOptions): express.Express {
   const app = express();
   app.set('trust proxy', 1);
 
   // Option A hard write-quiesce cutover gate: fail closed on billing mutations before parsing bodies
-  app.use((req, res, next) => {
-    if (
-      process.env['BILLING_WRITE_QUIESCE'] === 'true' &&
-      isBillingWriteQuiesceRoute(req.method, req.path)
-    ) {
-      res.setHeader('Retry-After', '30');
-      res.status(503).json({
-        ok: false,
-        error: 'Billing maintenance in progress. Please retry shortly.',
-        code: 'BILLING_MAINTENANCE',
-        retryAfterSeconds: 30,
-      });
-      return;
-    }
-    next();
-  });
+  const billingWriteQuiesce = createBillingWriteQuiesceMiddleware();
+  app.use(billingWriteQuiesce.middleware);
 
   app.use(cookieParser());
   app.use('/api/billing/webhooks/stripe', express.raw({ type: 'application/json', limit: '2mb' }));
@@ -398,7 +359,13 @@ export function createApp(options?: CreateAppOptions): express.Express {
   });
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true });
+    const quiesce = billingWriteQuiesce.getState();
+    res.json({
+      ok: true,
+      billingWriteQuiesceGate: quiesce.gateInstalled,
+      billingWriteQuiesceActive: quiesce.active,
+      inFlightBillingWrites: quiesce.inFlightCount,
+    });
   });
 
   app.get('/api/auth/config', (_req, res) => {
