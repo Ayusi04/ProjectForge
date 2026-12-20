@@ -2,11 +2,74 @@ import crypto from 'node:crypto';
 import {
   getBillingRepository,
   getCurrentPeriodKey,
+  type AiCreditReservationEndpoint,
+  type ExtendAiCreditReservationResult,
+  type ReleaseAiCreditReservationResult,
+  type ReserveAiCreditsResult,
+  type SettleAiUsageResult,
   type SubscriptionPlanRecord,
   type UsageRecord,
 } from './billingStore.ts';
-import { consumeCredits, getUserCreditBalance } from './creditService.ts';
+import { getUserCreditBalance } from './creditService.ts';
 import { getActiveSubscription, getPlanById } from './subscriptionService.ts';
+
+const IDEMPOTENCY_KEY_PRINTABLE_REGEX = /^[\x21-\x7E]{1,128}$/;
+
+export function getAiReservationTtlSeconds(): number {
+  const raw = Number(process.env['AI_CREDIT_RESERVATION_TTL_SECONDS'] ?? 600);
+  if (!Number.isFinite(raw)) return 600;
+  return Math.min(1800, Math.max(60, Math.floor(raw)));
+}
+
+export function computeAiCreditsCost(totalTokens: number): number {
+  return Math.max(1, Math.min(20, Math.ceil(Math.max(1, Math.floor(totalTokens)) / 500)));
+}
+
+export function computeAiReserveCredits(estimatedInputChars: number): number {
+  const safeChars = Math.max(0, Number.isFinite(estimatedInputChars) ? estimatedInputChars : 0);
+  const estimatedInputTokens = Math.max(1, Math.ceil(safeChars / 4));
+  return computeAiCreditsCost(estimatedInputTokens);
+}
+
+export function computeAdaptiveMaxOutputTokens(
+  balanceBeforeReserve: number,
+  estimatedInputChars: number
+): number | undefined {
+  if (!Number.isFinite(balanceBeforeReserve) || balanceBeforeReserve >= 20) {
+    return undefined;
+  }
+  const estimatedInputTokens = Math.max(1, Math.ceil(Math.max(0, estimatedInputChars) / 4));
+  const affordableTotalTokens = Math.max(0, Math.floor(balanceBeforeReserve)) * 500;
+  return Math.max(256, affordableTotalTokens - estimatedInputTokens);
+}
+
+export function resolveRequestIdempotencyKey(
+  userId: string,
+  rawHeader: unknown
+):
+  | { ok: true; requestId: string; clientProvided: boolean }
+  | { ok: false; code: 'INVALID_IDEMPOTENCY_KEY'; message: string } {
+  if (rawHeader === undefined) {
+    return { ok: true, requestId: crypto.randomUUID(), clientProvided: false };
+  }
+  if (Array.isArray(rawHeader) || typeof rawHeader !== 'string') {
+    return {
+      ok: false,
+      code: 'INVALID_IDEMPOTENCY_KEY',
+      message: 'Idempotency-Key header must be a single non-empty printable ASCII string (max 128 chars).',
+    };
+  }
+  const trimmed = rawHeader.trim();
+  if (!IDEMPOTENCY_KEY_PRINTABLE_REGEX.test(trimmed)) {
+    return {
+      ok: false,
+      code: 'INVALID_IDEMPOTENCY_KEY',
+      message: 'Idempotency-Key header must be a single non-empty printable ASCII string (max 128 chars).',
+    };
+  }
+  const digest = crypto.createHash('sha256').update(`${userId}\0${trimmed}`).digest('hex');
+  return { ok: true, requestId: `u_${digest}`, clientProvided: true };
+}
 
 export interface UsageWarning {
   metric: string;
@@ -124,7 +187,7 @@ export async function getUsageSummaryWithWarnings(
   };
 }
 
-export async function assertCanUseAi(
+export async function assertAiPlanAccess(
   userId: string,
   modelId: string,
   providerId: string
@@ -153,7 +216,14 @@ export async function assertCanUseAi(
       { status: 403, code: 'PLAN_MODEL_RESTRICTED' }
     );
   }
+}
 
+export async function assertCanUseAi(
+  userId: string,
+  modelId: string,
+  providerId: string
+): Promise<void> {
+  await assertAiPlanAccess(userId, modelId, providerId);
   const credits = await getUserCreditBalance(userId);
   if (credits.balance < 1) {
     throw Object.assign(
@@ -165,26 +235,82 @@ export async function assertCanUseAi(
   }
 }
 
-export async function recordAiUsage(params: {
+export async function reserveAiCreditsForRequest(params: {
   userId: string;
+  requestId: string;
+  endpoint: AiCreditReservationEndpoint;
   modelId: string;
   providerId: string;
+  reserveAmount: number;
+  ttlSeconds?: number;
+}): Promise<ReserveAiCreditsResult> {
+  const repo = getBillingRepository();
+  const balance = await getUserCreditBalance(params.userId);
+  const periodKey = balance.periodKey || getCurrentPeriodKey();
+  const ttlSeconds = params.ttlSeconds ?? getAiReservationTtlSeconds();
+
+  const res = await repo.reserveAiCredits({
+    userId: params.userId,
+    requestId: params.requestId,
+    endpoint: params.endpoint,
+    periodKey,
+    modelId: params.modelId,
+    providerId: params.providerId,
+    reserveAmount: Math.max(1, Math.min(20, Math.floor(params.reserveAmount))),
+    ttlSeconds,
+  });
+
+  if (!res.ok) {
+    if (res.code === 'INSUFFICIENT_CREDITS') {
+      throw Object.assign(
+        new Error(
+          `Insufficient AI credits (${res.balance ?? 0} remaining, ${res.requiredCredits ?? params.reserveAmount} required). Upgrade your plan on the Pricing page to continue.`
+        ),
+        { status: 402, code: 'INSUFFICIENT_CREDITS' }
+      );
+    }
+    if (res.code === 'RESERVATION_OWNERSHIP_MISMATCH') {
+      throw Object.assign(new Error('Reservation ownership mismatch.'), {
+        status: 409,
+        code: res.code,
+      });
+    }
+    throw Object.assign(
+      new Error(`Unable to reserve AI credits (${res.code || 'BILLING_ERROR'}).`),
+      { status: 500, code: res.code || 'RESERVATION_FAILED' }
+    );
+  }
+
+  return res;
+}
+
+export async function extendAiCreditReservationForRequest(params: {
+  userId: string;
+  requestId: string;
+  ttlSeconds?: number;
+}): Promise<ExtendAiCreditReservationResult> {
+  const repo = getBillingRepository();
+  return repo.extendAiCreditReservation(
+    params.userId,
+    params.requestId,
+    params.ttlSeconds ?? getAiReservationTtlSeconds()
+  );
+}
+
+export function normalizeAiTokenUsage(params: {
   inputChars: number;
   outputChars: number;
   actualInputTokens?: number;
   actualOutputTokens?: number;
   actualTotalTokens?: number;
   usageSource?: 'provider' | 'estimated';
-}): Promise<{
+}): {
   inputTokens: number;
   outputTokens: number;
-  estimatedTokens: number;
-  creditsDeducted: number;
+  totalTokens: number;
+  creditsCost: number;
   usageSource: 'provider' | 'estimated';
-}> {
-  const repo = getBillingRepository();
-  const usage = await getOrCreateMonthlyUsage(params.userId);
-
+} {
   const hasProviderUsage =
     params.usageSource === 'provider' &&
     (typeof params.actualInputTokens === 'number' ||
@@ -210,47 +336,178 @@ export async function recordAiUsage(params: {
   } else {
     inputTokens = Math.max(1, Math.ceil(Math.max(0, params.inputChars) / 4));
     outputTokens = Math.max(0, Math.ceil(Math.max(0, params.outputChars) / 4));
-    totalTokens = Math.max(25, Math.ceil((Math.max(0, params.inputChars) + Math.max(0, params.outputChars)) / 4));
+    totalTokens = Math.max(
+      25,
+      inputTokens + outputTokens,
+      Math.ceil((Math.max(0, params.inputChars) + Math.max(0, params.outputChars)) / 4)
+    );
     usageSource = 'estimated';
-  }
-
-  const creditsCost = Math.max(1, Math.min(20, Math.ceil(totalTokens / 500)));
-
-  const prevProvider = usage.aiProviderUsage[params.providerId] ?? { tokens: 0, generations: 0 };
-  const nextProviderUsage = {
-    ...usage.aiProviderUsage,
-    [params.providerId]: {
-      tokens: prevProvider.tokens + totalTokens,
-      generations: prevProvider.generations + 1,
-    },
-  };
-
-  await repo.updateUsageRecord(usage.id, {
-    aiTokens: usage.aiTokens + totalTokens,
-    aiGenerations: usage.aiGenerations + 1,
-    aiProviderUsage: nextProviderUsage,
-    updatedAt: new Date().toISOString(),
-  });
-
-  // Deduct credits safely (cap deduction at available balance if a single stream slightly exceeded remaining credits)
-  const current = await getUserCreditBalance(params.userId);
-  const actualDeduct = Math.min(current.balance, creditsCost);
-  if (actualDeduct > 0) {
-    await consumeCredits({
-      userId: params.userId,
-      amount: actualDeduct,
-      kind: 'ai_usage',
-      referenceId: params.modelId,
-      description: `AI generation via ${params.modelId} (${usageSource === 'provider' ? '' : '~'}${totalTokens} tokens)`,
-    });
   }
 
   return {
     inputTokens,
     outputTokens,
-    estimatedTokens: totalTokens,
-    creditsDeducted: actualDeduct,
+    totalTokens,
+    creditsCost: computeAiCreditsCost(totalTokens),
     usageSource,
+  };
+}
+
+export async function settleAiUsageForRequest(params: {
+  userId: string;
+  requestId: string;
+  periodKey: string | null;
+  modelId: string;
+  providerId: string;
+  inputChars: number;
+  outputChars: number;
+  actualInputTokens?: number;
+  actualOutputTokens?: number;
+  actualTotalTokens?: number;
+  usageSource?: 'provider' | 'estimated';
+}): Promise<{
+  inputTokens: number;
+  outputTokens: number;
+  estimatedTokens: number;
+  creditsDeducted: number;
+  unbilledShortfall: number;
+  wasLateSettlement: boolean;
+  usageSource: 'provider' | 'estimated';
+  settlement: SettleAiUsageResult;
+}> {
+  const repo = getBillingRepository();
+  const normalized = normalizeAiTokenUsage(params);
+
+  const res = await repo.settleAiUsage({
+    userId: params.userId,
+    requestId: params.requestId,
+    periodKey: params.periodKey,
+    modelId: params.modelId,
+    providerId: params.providerId,
+    inputTokens: normalized.inputTokens,
+    outputTokens: normalized.outputTokens,
+    totalTokens: normalized.totalTokens,
+    usageSource: normalized.usageSource,
+    creditsCost: normalized.creditsCost,
+  });
+
+  if (!res.ok) {
+    const conflictCodes = new Set([
+      'SETTLEMENT_PAYLOAD_MISMATCH',
+      'LEDGER_IDEMPOTENCY_CONFLICT',
+      'LEDGER_IDEMPOTENCY_OWNERSHIP_MISMATCH',
+      'RESERVATION_OWNERSHIP_MISMATCH',
+      'RESERVATION_METADATA_MISMATCH',
+      'RESERVATION_PERIOD_MISMATCH',
+    ]);
+    throw Object.assign(
+      new Error(`AI usage settlement failed (${res.code || 'BILLING_ERROR'}).`),
+      {
+        status: conflictCodes.has(res.code || '') ? 409 : 500,
+        code: res.code || 'SETTLEMENT_FAILED',
+      }
+    );
+  }
+
+  if ((res.unbilledShortfall ?? 0) > 0 || res.wasLateSettlement) {
+    console.warn('[ProjectForge][Billing] Non-standard AI credit settlement recorded', {
+      userId: params.userId,
+      requestId: params.requestId,
+      modelId: params.modelId,
+      providerId: params.providerId,
+      creditsDeducted: res.creditsDeducted ?? 0,
+      unbilledShortfall: res.unbilledShortfall ?? 0,
+      wasLateSettlement: Boolean(res.wasLateSettlement),
+      idempotent: Boolean(res.idempotent),
+    });
+  }
+
+  return {
+    inputTokens: res.inputTokens ?? normalized.inputTokens,
+    outputTokens: res.outputTokens ?? normalized.outputTokens,
+    estimatedTokens: res.totalTokens ?? normalized.totalTokens,
+    creditsDeducted: res.creditsDeducted ?? 0,
+    unbilledShortfall: res.unbilledShortfall ?? 0,
+    wasLateSettlement: Boolean(res.wasLateSettlement),
+    usageSource: res.usageSource ?? normalized.usageSource,
+    settlement: res,
+  };
+}
+
+export async function releaseAiCreditReservationForRequest(params: {
+  userId: string;
+  requestId: string;
+  reason: string;
+}): Promise<ReleaseAiCreditReservationResult> {
+  const repo = getBillingRepository();
+  const res = await repo.releaseAiCreditReservation(
+    params.userId,
+    params.requestId,
+    params.reason
+  );
+  if (!res.ok) {
+    throw Object.assign(
+      new Error(`Failed to release AI credit reservation (${res.code || 'BILLING_ERROR'}).`),
+      {
+        status: res.code === 'RESERVATION_OWNERSHIP_MISMATCH' ? 409 : 500,
+        code: res.code || 'RELEASE_FAILED',
+      }
+    );
+  }
+  return res;
+}
+
+/**
+ * Atomic wrapper for legacy callers: executes reserve -> settle (fail-closed, no legacy fallback).
+ */
+export async function recordAiUsage(params: {
+  userId: string;
+  modelId: string;
+  providerId: string;
+  inputChars: number;
+  outputChars: number;
+  actualInputTokens?: number;
+  actualOutputTokens?: number;
+  actualTotalTokens?: number;
+  usageSource?: 'provider' | 'estimated';
+}): Promise<{
+  inputTokens: number;
+  outputTokens: number;
+  estimatedTokens: number;
+  creditsDeducted: number;
+  usageSource: 'provider' | 'estimated';
+}> {
+  const requestId = crypto.randomUUID();
+  const normalized = normalizeAiTokenUsage(params);
+  const reservation = await reserveAiCreditsForRequest({
+    userId: params.userId,
+    requestId,
+    endpoint: 'legacy',
+    modelId: params.modelId,
+    providerId: params.providerId,
+    reserveAmount: 1,
+  });
+
+  const settled = await settleAiUsageForRequest({
+    userId: params.userId,
+    requestId,
+    periodKey: reservation.periodKey ?? null,
+    modelId: params.modelId,
+    providerId: params.providerId,
+    inputChars: params.inputChars,
+    outputChars: params.outputChars,
+    actualInputTokens: normalized.usageSource === 'provider' ? normalized.inputTokens : undefined,
+    actualOutputTokens: normalized.usageSource === 'provider' ? normalized.outputTokens : undefined,
+    actualTotalTokens: normalized.usageSource === 'provider' ? normalized.totalTokens : undefined,
+    usageSource: normalized.usageSource,
+  });
+
+  return {
+    inputTokens: settled.inputTokens,
+    outputTokens: settled.outputTokens,
+    estimatedTokens: settled.estimatedTokens,
+    creditsDeducted: settled.creditsDeducted,
+    usageSource: settled.usageSource,
   };
 }
 
@@ -276,18 +533,24 @@ export async function recordCloudUsage(
   minutes: number,
   workspaceHoursDelta = 0
 ): Promise<void> {
+  if (!Number.isFinite(minutes) || !Number.isFinite(workspaceHoursDelta)) {
+    throw Object.assign(new Error('Cloud usage delta must be a finite number.'), {
+      status: 400,
+      code: 'INVALID_CLOUD_USAGE_DELTA',
+    });
+  }
   const repo = getBillingRepository();
-  const usage = await getOrCreateMonthlyUsage(userId);
-  const safeMinutes = Math.max(0.1, Number(minutes.toFixed(2)));
-  const nextMinutes = Number((usage.cloudExecutionMinutes + safeMinutes).toFixed(2));
-  const nextHours = Number(
-    (usage.workspaceHours + (workspaceHoursDelta > 0 ? workspaceHoursDelta : safeMinutes / 60)).toFixed(2)
-  );
-  await repo.updateUsageRecord(usage.id, {
-    cloudExecutionMinutes: nextMinutes,
-    workspaceHours: nextHours,
-    updatedAt: new Date().toISOString(),
-  });
+  const periodKey = getCurrentPeriodKey();
+  const res = await repo.incrementCloudUsageAtomic(userId, periodKey, minutes, workspaceHoursDelta);
+  if (!res.ok) {
+    throw Object.assign(
+      new Error(`Cloud usage update failed (${res.code || 'BILLING_ERROR'}).`),
+      {
+        status: res.code === 'INVALID_CLOUD_USAGE_DELTA' ? 400 : 500,
+        code: res.code || 'CLOUD_USAGE_FAILED',
+      }
+    );
+  }
 }
 
 export async function assertCanCreateProject(userId: string, currentCount: number): Promise<void> {
@@ -335,22 +598,44 @@ export async function syncProjectMetrics(params: {
 export async function assertAndRecordDeployment(userId: string): Promise<UsageRecord> {
   const repo = getBillingRepository();
   const sub = await getActiveSubscription(userId);
-  const [plan, usage] = await Promise.all([
-    getPlanById(sub.planId),
-    getOrCreateMonthlyUsage(userId),
-  ]);
+  const plan = await getPlanById(sub.planId);
+  const periodKey = getCurrentPeriodKey();
 
-  if (usage.deploymentsCount >= plan.maxDeploymentsPerMonth) {
+  const res = await repo.assertAndRecordDeploymentAtomic(
+    userId,
+    periodKey,
+    plan.maxDeploymentsPerMonth
+  );
+  if (!res.ok) {
+    if (res.code === 'DEPLOYMENT_LIMIT_EXCEEDED') {
+      throw Object.assign(
+        new Error(
+          `Monthly deployment limit (${plan.maxDeploymentsPerMonth} on ${plan.name} plan) reached. Upgrade to deploy more builds.`
+        ),
+        { status: 403, code: 'DEPLOYMENT_LIMIT_EXCEEDED' }
+      );
+    }
     throw Object.assign(
-      new Error(
-        `Monthly deployment limit (${plan.maxDeploymentsPerMonth} on ${plan.name} plan) reached. Upgrade to deploy more builds.`
-      ),
-      { status: 403, code: 'DEPLOYMENT_LIMIT_EXCEEDED' }
+      new Error(`Deployment quota enforcement failed (${res.code || 'BILLING_ERROR'}).`),
+      { status: 500, code: res.code || 'DEPLOYMENT_QUOTA_FAILED' }
     );
   }
 
-  return repo.updateUsageRecord(usage.id, {
-    deploymentsCount: usage.deploymentsCount + 1,
-    updatedAt: new Date().toISOString(),
-  });
+  const latest = await repo.getUsageRecord(userId, periodKey);
+  return (
+    latest ?? {
+      id: res.id || '',
+      userId,
+      periodKey,
+      aiTokens: 0,
+      aiGenerations: 0,
+      aiProviderUsage: {},
+      cloudExecutionMinutes: 0,
+      workspaceHours: 0,
+      storageMb: 0,
+      deploymentsCount: res.deploymentsCount ?? 0,
+      projectCount: 0,
+      updatedAt: res.updatedAt ?? new Date().toISOString(),
+    }
+  );
 }

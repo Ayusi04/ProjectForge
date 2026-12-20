@@ -80,35 +80,45 @@ export async function grantPlanCredits(
   userId: string,
   monthlyAllowance: number,
   referenceId: string | null,
-  description: string
+  description: string,
+  idempotencyKey?: string | null
 ): Promise<CreditBalanceRecord> {
   const repo = getBillingRepository();
   const periodKey = getCurrentPeriodKey();
-  const now = new Date().toISOString();
   const safeAllowance = Math.max(0, Math.floor(monthlyAllowance));
+  const resolvedKey =
+    idempotencyKey !== undefined
+      ? idempotencyKey
+      : referenceId
+        ? `plan_grant:${referenceId}:${periodKey}`
+        : null;
 
-  const existing = await repo.getCreditBalance(userId);
-  const nextBalance = existing ? Math.max(existing.balance, safeAllowance) : safeAllowance;
-  const saved = await repo.upsertCreditBalance({
+  const result = await repo.adjustUserCreditsAtomic({
     userId,
-    balance: nextBalance,
-    monthlyAllowance: safeAllowance,
-    periodKey,
-    updatedAt: now,
-  });
-
-  await repo.insertCreditTransaction({
-    id: crypto.randomUUID(),
-    userId,
-    delta: safeAllowance,
-    balanceAfter: saved.balance,
+    mode: 'floor_grant',
+    amount: safeAllowance,
     kind: 'plan_grant',
     referenceId,
     description,
-    createdAt: now,
+    monthlyAllowance: safeAllowance,
+    periodKey,
+    idempotencyKey: resolvedKey,
   });
 
-  return saved;
+  if (!result.ok) {
+    throw Object.assign(new Error(`Plan credit grant failed (${result.code || 'BILLING_ERROR'}).`), {
+      status: result.code === 'IDEMPOTENCY_KEY_OWNERSHIP_MISMATCH' ? 409 : 500,
+      code: result.code || 'CREDIT_GRANT_FAILED',
+    });
+  }
+
+  return {
+    userId,
+    balance: result.balance ?? safeAllowance,
+    monthlyAllowance: result.monthlyAllowance ?? safeAllowance,
+    periodKey: result.periodKey ?? periodKey,
+    updatedAt: result.updatedAt ?? new Date().toISOString(),
+  };
 }
 
 export async function consumeCredits(params: {
@@ -162,9 +172,9 @@ export async function adminAdjustCredits(params: {
   delta: number;
   adminEmail: string;
   reason: string;
+  idempotencyKey?: string | null;
 }): Promise<CreditBalanceRecord> {
   const repo = getBillingRepository();
-  const current = await getUserCreditBalance(params.userId);
   const delta = Math.trunc(params.delta);
   if (!Number.isFinite(delta) || delta === 0) {
     throw Object.assign(new Error('Credit adjustment delta must be a non-zero integer.'), {
@@ -172,30 +182,39 @@ export async function adminAdjustCredits(params: {
     });
   }
 
-  const nextBalance = Math.max(0, current.balance + delta);
-  const actualDelta = nextBalance - current.balance;
-  const now = new Date().toISOString();
-
-  const updated = await repo.upsertCreditBalance({
+  const current = await getUserCreditBalance(params.userId);
+  const result = await repo.adjustUserCreditsAtomic({
     userId: current.userId,
-    balance: nextBalance,
-    monthlyAllowance: current.monthlyAllowance,
-    periodKey: current.periodKey,
-    updatedAt: now,
-  });
-
-  await repo.insertCreditTransaction({
-    id: crypto.randomUUID(),
-    userId: params.userId,
-    delta: actualDelta,
-    balanceAfter: updated.balance,
+    mode: 'delta',
+    amount: delta,
     kind: 'admin_adjustment',
     referenceId: params.adminEmail,
     description: params.reason.trim() || `Administrator credit adjustment by ${params.adminEmail}`,
-    createdAt: now,
+    monthlyAllowance: current.monthlyAllowance,
+    periodKey: current.periodKey,
+    idempotencyKey: params.idempotencyKey ?? null,
   });
 
-  return updated;
+  if (!result.ok) {
+    const status =
+      result.code === 'IDEMPOTENCY_KEY_OWNERSHIP_MISMATCH'
+        ? 409
+        : result.code === 'INVALID_AMOUNT' || result.code === 'RESERVED_IDEMPOTENCY_NAMESPACE'
+          ? 400
+          : 500;
+    throw Object.assign(
+      new Error(`Credit adjustment failed (${result.code || 'BILLING_ERROR'}).`),
+      { status, code: result.code || 'CREDIT_ADJUSTMENT_FAILED' }
+    );
+  }
+
+  return {
+    userId: current.userId,
+    balance: result.balance ?? current.balance,
+    monthlyAllowance: result.monthlyAllowance ?? current.monthlyAllowance,
+    periodKey: result.periodKey ?? current.periodKey,
+    updatedAt: result.updatedAt ?? new Date().toISOString(),
+  };
 }
 
 export async function getCreditHistory(userId: string): Promise<CreditTransactionRecord[]> {

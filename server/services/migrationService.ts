@@ -1,4 +1,5 @@
 import { GoogleGenAI, Type } from '@google/genai';
+import { getSharedGeminiClient } from '../aiProviders.ts';
 import { analyzeSqlSafety } from './sqlService.ts';
 import { getSupabasePgPool } from './supabaseService.ts';
 
@@ -28,6 +29,30 @@ export interface AiSchemaGenerationResult {
   tables: GeneratedTableSpec[];
   isDestructive: boolean;
   destructiveStatements: string[];
+  usage: {
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+    source: 'provider' | 'estimated';
+    inputChars: number;
+    outputChars: number;
+  };
+}
+
+export const DB_SCHEMA_AI_MODEL_ID = 'gemini-4-hydrogen';
+export const DB_SCHEMA_AI_PROVIDER_ID = 'gemini';
+
+export function buildDbSchemaPromptInputChars(params: {
+  prompt: string;
+  targetSchema: string;
+  scopeName: string;
+  existingTables: Array<{ name: string; schema: string; columns: Array<{ name: string; type: string }> }>;
+}): number {
+  const existingSummary = params.existingTables
+    .map((t) => `${t.schema}.${t.name}(${t.columns.map((c) => `${c.name}:${c.type}`).join(', ')})`)
+    .join('\n');
+  // Approximate system instruction + existing table summary + user prompt length
+  return 720 + params.scopeName.length + params.targetSchema.length + existingSummary.length + params.prompt.trim().length;
 }
 
 export async function generateAiDatabaseSchema(params: {
@@ -35,23 +60,20 @@ export async function generateAiDatabaseSchema(params: {
   targetSchema: string;
   scopeName: string;
   existingTables: Array<{ name: string; schema: string; columns: Array<{ name: string; type: string }> }>;
+  maxOutputTokens?: number;
+  geminiModelsOverride?: Pick<GoogleGenAI, 'models'>;
 }): Promise<AiSchemaGenerationResult> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    throw Object.assign(
-      new Error('Gemini API key (GEMINI_API_KEY) is not configured on the server.'),
-      { code: 'MISSING_API_KEY', status: 503, envVar: 'GEMINI_API_KEY' }
-    );
+  if (!params.geminiModelsOverride) {
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey) {
+      throw Object.assign(
+        new Error('Gemini API key (GEMINI_API_KEY) is not configured on the server.'),
+        { code: 'MISSING_API_KEY', status: 503, envVar: 'GEMINI_API_KEY' }
+      );
+    }
   }
 
-  const ai = new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
+  const ai = params.geminiModelsOverride ?? getSharedGeminiClient();
 
   const existingSummary = params.existingTables
     .map((t) => `${t.schema}.${t.name}(${t.columns.map((c) => `${c.name}:${c.type}`).join(', ')})`)
@@ -68,10 +90,13 @@ export async function generateAiDatabaseSchema(params: {
   ].join('\n');
 
   const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
+    model: DB_SCHEMA_AI_MODEL_ID,
     contents: params.prompt.trim(),
     config: {
       systemInstruction,
+      ...(typeof params.maxOutputTokens === 'number' && params.maxOutputTokens > 0
+        ? { maxOutputTokens: Math.max(256, Math.floor(params.maxOutputTokens)) }
+        : {}),
       responseMimeType: 'application/json',
       responseSchema: {
         type: Type.OBJECT,
@@ -114,7 +139,8 @@ export async function generateAiDatabaseSchema(params: {
     },
   });
 
-  const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+  const rawText = (response.text ?? '').trim();
+  const parsed = JSON.parse(rawText || '{}') as {
     migrationName?: string;
     explanation?: string;
     sqlMigration?: string;
@@ -123,6 +149,45 @@ export async function generateAiDatabaseSchema(params: {
 
   const sqlMigration = parsed.sqlMigration?.trim() || '';
   const safety = analyzeSqlSafety(sqlMigration);
+  const inputChars = systemInstruction.length + params.prompt.trim().length;
+  const outputChars = rawText.length;
+
+  const rawMeta = response.usageMetadata;
+  const hasProviderMeta =
+    rawMeta &&
+    (typeof rawMeta.promptTokenCount === 'number' ||
+      typeof rawMeta.candidatesTokenCount === 'number' ||
+      typeof rawMeta.totalTokenCount === 'number');
+
+  let usage: AiSchemaGenerationResult['usage'];
+  if (hasProviderMeta) {
+    const inputTokens = Math.max(0, Math.floor(rawMeta.promptTokenCount ?? 0));
+    const outputTokens = Math.max(0, Math.floor(rawMeta.candidatesTokenCount ?? 0));
+    const totalTokens = Math.max(
+      1,
+      inputTokens + outputTokens,
+      Math.floor(rawMeta.totalTokenCount ?? 0)
+    );
+    usage = {
+      inputTokens,
+      outputTokens,
+      totalTokens,
+      source: 'provider',
+      inputChars,
+      outputChars,
+    };
+  } else {
+    const inputTokens = Math.max(1, Math.ceil(inputChars / 4));
+    const outputTokens = Math.max(0, Math.ceil(outputChars / 4));
+    usage = {
+      inputTokens,
+      outputTokens,
+      totalTokens: Math.max(25, inputTokens + outputTokens),
+      source: 'estimated',
+      inputChars,
+      outputChars,
+    };
+  }
 
   return {
     migrationName: parsed.migrationName?.trim() || `ai_migration_${Date.now()}`,
@@ -131,6 +196,7 @@ export async function generateAiDatabaseSchema(params: {
     tables: Array.isArray(parsed.tables) ? parsed.tables : [],
     isDestructive: safety.isDestructive,
     destructiveStatements: safety.destructiveStatements,
+    usage,
   };
 }
 

@@ -138,7 +138,166 @@ export interface CreditTransactionRecord {
   kind: 'plan_grant' | 'ai_usage' | 'cloud_usage' | 'admin_adjustment' | 'refund_clawback';
   referenceId: string | null;
   description: string;
+  idempotencyKey?: string | null;
   createdAt: string;
+}
+
+export type AiCreditReservationEndpoint = 'ai_chat' | 'db_ai_generate' | 'legacy';
+export type AiCreditReservationStatus = 'reserved' | 'settled' | 'released' | 'expired';
+
+export interface AiCreditReservationRecord {
+  id: string;
+  requestId: string;
+  userId: string;
+  endpoint: AiCreditReservationEndpoint;
+  periodKey: string;
+  providerId: string;
+  modelId: string;
+  reservedCredits: number;
+  settledCredits: number | null;
+  unbilledShortfall: number;
+  tokensInput: number;
+  tokensOutput: number;
+  totalTokens: number;
+  usageSource: 'provider' | 'estimated' | null;
+  status: AiCreditReservationStatus;
+  wasLateSettlement: boolean;
+  releaseReason: string | null;
+  expiresAt: string;
+  heartbeatAt: string;
+  createdAt: string;
+  settledAt: string | null;
+  releasedAt: string | null;
+}
+
+export interface ReserveAiCreditsInput {
+  userId: string;
+  requestId: string;
+  endpoint: AiCreditReservationEndpoint;
+  periodKey: string;
+  modelId: string;
+  providerId: string;
+  reserveAmount: number;
+  ttlSeconds: number;
+}
+
+export interface ReserveAiCreditsResult {
+  ok: boolean;
+  code?: string;
+  idempotent?: boolean;
+  reservationId?: string;
+  requestId?: string;
+  reservedCredits?: number;
+  reapedCredits?: number;
+  status?: AiCreditReservationStatus;
+  expiresAt?: string;
+  periodKey?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  creditsDeducted?: number;
+  unbilledShortfall?: number;
+  usageSource?: 'provider' | 'estimated' | null;
+  balance?: number;
+  monthlyAllowance?: number;
+  requiredCredits?: number;
+  balanceBeforeReserve?: number;
+  balanceAfter?: number;
+}
+
+export interface ExtendAiCreditReservationResult {
+  ok: boolean;
+  extended: boolean;
+  status?: AiCreditReservationStatus;
+  expiresAt?: string;
+  code?: string;
+}
+
+export interface SettleAiUsageInput {
+  userId: string;
+  requestId: string;
+  periodKey: string | null;
+  modelId: string;
+  providerId: string;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  usageSource: 'provider' | 'estimated';
+  creditsCost: number;
+}
+
+export interface SettleAiUsageResult {
+  ok: boolean;
+  code?: string;
+  idempotent?: boolean;
+  status?: AiCreditReservationStatus;
+  creditsDeducted?: number;
+  refundedCredits?: number;
+  unbilledShortfall?: number;
+  wasLateSettlement?: boolean;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  usageSource?: 'provider' | 'estimated';
+  periodKey?: string;
+  balanceAfter?: number;
+  reservationPeriodKey?: string;
+  expectedCreditsCost?: number;
+}
+
+export interface ReleaseAiCreditReservationResult {
+  ok: boolean;
+  released: boolean;
+  status?: AiCreditReservationStatus;
+  refundedCredits?: number;
+  balanceAfter?: number;
+  code?: string;
+}
+
+export interface AdjustUserCreditsAtomicInput {
+  userId: string;
+  mode: 'floor_grant' | 'delta';
+  amount: number;
+  kind: 'plan_grant' | 'admin_adjustment' | 'refund_clawback';
+  referenceId: string | null;
+  description: string;
+  monthlyAllowance?: number | null;
+  periodKey?: string | null;
+  idempotencyKey?: string | null;
+}
+
+export interface AdjustUserCreditsAtomicResult {
+  ok: boolean;
+  code?: string;
+  idempotent?: boolean;
+  balance?: number;
+  monthlyAllowance?: number;
+  periodKey?: string;
+  updatedAt?: string;
+  deltaApplied?: number;
+}
+
+export interface IncrementCloudUsageAtomicResult {
+  ok: boolean;
+  code?: string;
+  updated?: boolean;
+  id?: string | null;
+  userId?: string;
+  periodKey?: string;
+  cloudExecutionMinutes?: number;
+  workspaceHours?: number;
+  updatedAt?: string;
+}
+
+export interface AssertAndRecordDeploymentAtomicResult {
+  ok: boolean;
+  code?: string;
+  id?: string;
+  userId?: string;
+  periodKey?: string;
+  deploymentsCount?: number;
+  maxDeployments?: number;
+  updatedAt?: string;
 }
 
 export interface BillingEventRecord {
@@ -161,6 +320,7 @@ export interface BillingStateSnapshot {
   creditBalances: CreditBalanceRecord[];
   creditTransactions: CreditTransactionRecord[];
   billingEvents: BillingEventRecord[];
+  aiCreditReservations: AiCreditReservationRecord[];
 }
 
 export interface BillingRepository {
@@ -233,6 +393,35 @@ export interface BillingRepository {
   insertBillingEventIdempotent(
     evt: BillingEventRecord
   ): Promise<{ inserted: boolean; event: BillingEventRecord }>;
+
+  // Phase 3.1.15 atomic billing RPC operations
+  reserveAiCredits(input: ReserveAiCreditsInput): Promise<ReserveAiCreditsResult>;
+  extendAiCreditReservation(
+    userId: string,
+    requestId: string,
+    ttlSeconds: number
+  ): Promise<ExtendAiCreditReservationResult>;
+  settleAiUsage(input: SettleAiUsageInput): Promise<SettleAiUsageResult>;
+  releaseAiCreditReservation(
+    userId: string,
+    requestId: string,
+    reason?: string
+  ): Promise<ReleaseAiCreditReservationResult>;
+  reapExpiredAiReservations(limit?: number): Promise<number>;
+  adjustUserCreditsAtomic(
+    input: AdjustUserCreditsAtomicInput
+  ): Promise<AdjustUserCreditsAtomicResult>;
+  incrementCloudUsageAtomic(
+    userId: string,
+    periodKey: string,
+    minutesDelta: number,
+    hoursDelta: number
+  ): Promise<IncrementCloudUsageAtomicResult>;
+  assertAndRecordDeploymentAtomic(
+    userId: string,
+    periodKey: string,
+    maxDeployments: number
+  ): Promise<AssertAndRecordDeploymentAtomicResult>;
 }
 
 const UUID_REGEX =
@@ -397,6 +586,7 @@ function createInitialState(): BillingStateSnapshot {
     creditBalances: [],
     creditTransactions: [],
     billingEvents: [],
+    aiCreditReservations: [],
   };
 }
 
@@ -427,6 +617,9 @@ function loadStateFromDisk(): BillingStateSnapshot {
           creditBalances: Array.isArray(parsed.creditBalances) ? parsed.creditBalances : [],
           creditTransactions: Array.isArray(parsed.creditTransactions) ? parsed.creditTransactions : [],
           billingEvents: Array.isArray(parsed.billingEvents) ? parsed.billingEvents : [],
+          aiCreditReservations: Array.isArray(parsed.aiCreditReservations)
+            ? parsed.aiCreditReservations
+            : [],
         };
       }
     }
@@ -610,6 +803,7 @@ interface DbCreditTxRow {
   kind: CreditTransactionRecord['kind'];
   reference_id: string | null;
   description: string;
+  idempotency_key?: string | null;
   created_at: string;
 }
 
@@ -800,6 +994,7 @@ function mapCreditTxFromDb(row: DbCreditTxRow): CreditTransactionRecord {
     kind: row.kind,
     referenceId: row.reference_id,
     description: row.description,
+    ...(row.idempotency_key !== undefined ? { idempotencyKey: row.idempotency_key } : {}),
     createdAt: row.created_at,
   };
 }
@@ -1507,6 +1702,947 @@ function createSupabaseBillingRepository(): BillingRepository {
       }
       throwBillingDbError('insertBillingEventIdempotent', error ?? { message: 'Insert failed' });
     },
+
+    async reserveAiCredits(input) {
+      const client = getSupabaseAdminClient();
+      const { data, error } = await client.rpc('reserve_ai_credits', {
+        p_user_id: input.userId,
+        p_request_id: input.requestId,
+        p_endpoint: input.endpoint,
+        p_period_key: input.periodKey,
+        p_model_id: input.modelId,
+        p_provider_id: input.providerId,
+        p_reserve_amount: input.reserveAmount,
+        p_ttl_seconds: input.ttlSeconds,
+      });
+      if (error) throwBillingDbError('reserve_ai_credits', error);
+      if (!data || typeof data !== 'object') {
+        throwBillingDbError('reserve_ai_credits', { message: 'Empty RPC response' });
+      }
+      return data as ReserveAiCreditsResult;
+    },
+
+    async extendAiCreditReservation(userId, requestId, ttlSeconds) {
+      const client = getSupabaseAdminClient();
+      const { data, error } = await client.rpc('extend_ai_credit_reservation', {
+        p_user_id: userId,
+        p_request_id: requestId,
+        p_ttl_seconds: ttlSeconds,
+      });
+      if (error) throwBillingDbError('extend_ai_credit_reservation', error);
+      if (!data || typeof data !== 'object') {
+        throwBillingDbError('extend_ai_credit_reservation', { message: 'Empty RPC response' });
+      }
+      return data as ExtendAiCreditReservationResult;
+    },
+
+    async settleAiUsage(input) {
+      const client = getSupabaseAdminClient();
+      const { data, error } = await client.rpc('settle_ai_usage', {
+        p_user_id: input.userId,
+        p_request_id: input.requestId,
+        p_period_key: input.periodKey,
+        p_model_id: input.modelId,
+        p_provider_id: input.providerId,
+        p_input_tokens: input.inputTokens,
+        p_output_tokens: input.outputTokens,
+        p_total_tokens: input.totalTokens,
+        p_usage_source: input.usageSource,
+        p_credits_cost: input.creditsCost,
+      });
+      if (error) throwBillingDbError('settle_ai_usage', error);
+      if (!data || typeof data !== 'object') {
+        throwBillingDbError('settle_ai_usage', { message: 'Empty RPC response' });
+      }
+      return data as SettleAiUsageResult;
+    },
+
+    async releaseAiCreditReservation(userId, requestId, reason = 'zero_output') {
+      const client = getSupabaseAdminClient();
+      const { data, error } = await client.rpc('release_ai_credit_reservation', {
+        p_user_id: userId,
+        p_request_id: requestId,
+        p_reason: reason,
+      });
+      if (error) throwBillingDbError('release_ai_credit_reservation', error);
+      if (!data || typeof data !== 'object') {
+        throwBillingDbError('release_ai_credit_reservation', { message: 'Empty RPC response' });
+      }
+      return data as ReleaseAiCreditReservationResult;
+    },
+
+    async reapExpiredAiReservations(limit = 100) {
+      const client = getSupabaseAdminClient();
+      const { data, error } = await client.rpc('reap_expired_ai_reservations', {
+        p_limit: limit,
+      });
+      if (error) throwBillingDbError('reap_expired_ai_reservations', error);
+      return Number(data ?? 0);
+    },
+
+    async adjustUserCreditsAtomic(input) {
+      const client = getSupabaseAdminClient();
+      const { data, error } = await client.rpc('adjust_user_credits', {
+        p_user_id: input.userId,
+        p_mode: input.mode,
+        p_amount: input.amount,
+        p_kind: input.kind,
+        p_reference_id: input.referenceId,
+        p_description: input.description,
+        p_monthly_allowance: input.monthlyAllowance ?? null,
+        p_period_key: input.periodKey ?? null,
+        p_idempotency_key: input.idempotencyKey ?? null,
+      });
+      if (error) throwBillingDbError('adjust_user_credits', error);
+      if (!data || typeof data !== 'object') {
+        throwBillingDbError('adjust_user_credits', { message: 'Empty RPC response' });
+      }
+      return data as AdjustUserCreditsAtomicResult;
+    },
+
+    async incrementCloudUsageAtomic(userId, periodKey, minutesDelta, hoursDelta) {
+      const client = getSupabaseAdminClient();
+      const { data, error } = await client.rpc('increment_cloud_usage', {
+        p_user_id: userId,
+        p_period_key: periodKey,
+        p_minutes_delta: minutesDelta,
+        p_hours_delta: hoursDelta,
+      });
+      if (error) throwBillingDbError('increment_cloud_usage', error);
+      if (!data || typeof data !== 'object') {
+        throwBillingDbError('increment_cloud_usage', { message: 'Empty RPC response' });
+      }
+      return data as IncrementCloudUsageAtomicResult;
+    },
+
+    async assertAndRecordDeploymentAtomic(userId, periodKey, maxDeployments) {
+      const client = getSupabaseAdminClient();
+      const { data, error } = await client.rpc('assert_and_record_deployment', {
+        p_user_id: userId,
+        p_period_key: periodKey,
+        p_max_deployments: maxDeployments,
+      });
+      if (error) throwBillingDbError('assert_and_record_deployment', error);
+      if (!data || typeof data !== 'object') {
+        throwBillingDbError('assert_and_record_deployment', { message: 'Empty RPC response' });
+      }
+      return data as AssertAndRecordDeploymentAtomicResult;
+    },
+  };
+}
+
+// --- Shared In-Memory Atomic Billing Helper (exact parity with SQL RPC validations & invariants) ---
+
+const INT4_MAX = 2_147_483_647;
+const NUMERIC_10_2_MAX = 99_999_999.99;
+const PERIOD_KEY_REGEX = /^[0-9]{4}-(0[1-9]|1[0-2])$/;
+const MODEL_ID_REGEX = /^[a-zA-Z0-9._:/-]{1,120}$/;
+const ALLOWED_PROVIDERS = new Set(['gemini', 'openai', 'anthropic']);
+const ALLOWED_ENDPOINTS = new Set<AiCreditReservationEndpoint>(['ai_chat', 'db_ai_generate', 'legacy']);
+const ALLOWED_USAGE_SOURCES = new Set(['provider', 'estimated']);
+const ALLOWED_ADJUST_MODES = new Set(['floor_grant', 'delta']);
+const ALLOWED_ADJUST_KINDS = new Set(['plan_grant', 'admin_adjustment', 'refund_clawback']);
+
+function isNonBlankString(val: unknown): val is string {
+  return typeof val === 'string' && val.trim().length > 0;
+}
+
+function isStrictInt(val: unknown): val is number {
+  return typeof val === 'number' && Number.isInteger(val) && Number.isFinite(val);
+}
+
+function round2(n: number): number {
+  return Number(n.toFixed(2));
+}
+
+export interface InMemoryAtomicBillingBackingStore {
+  getUsageRecords(): UsageRecord[];
+  getCreditBalance(userId: string): CreditBalanceRecord | null;
+  setCreditBalance(record: CreditBalanceRecord): void;
+  getCreditTransactions(): CreditTransactionRecord[];
+  getReservations(): AiCreditReservationRecord[];
+  commit?(): void;
+}
+
+export function createInMemoryAtomicBillingMethods(store: InMemoryAtomicBillingBackingStore): Pick<
+  BillingRepository,
+  | 'reserveAiCredits'
+  | 'extendAiCreditReservation'
+  | 'settleAiUsage'
+  | 'releaseAiCreditReservation'
+  | 'reapExpiredAiReservations'
+  | 'adjustUserCreditsAtomic'
+  | 'incrementCloudUsageAtomic'
+  | 'assertAndRecordDeploymentAtomic'
+> {
+  return {
+    async reserveAiCredits(input) {
+      if (!isNonBlankString(input?.userId) || !isNonBlankString(input?.requestId)) {
+        return { ok: false, code: 'INVALID_ARGUMENT' };
+      }
+      if (!ALLOWED_ENDPOINTS.has(input.endpoint)) {
+        return { ok: false, code: 'INVALID_ENDPOINT' };
+      }
+      if (typeof input.periodKey !== 'string' || !PERIOD_KEY_REGEX.test(input.periodKey)) {
+        return { ok: false, code: 'INVALID_PERIOD_KEY' };
+      }
+      if (typeof input.providerId !== 'string' || !ALLOWED_PROVIDERS.has(input.providerId)) {
+        return { ok: false, code: 'INVALID_PROVIDER_ID' };
+      }
+      if (typeof input.modelId !== 'string' || !MODEL_ID_REGEX.test(input.modelId)) {
+        return { ok: false, code: 'INVALID_MODEL_ID' };
+      }
+      if (!isStrictInt(input.reserveAmount) || input.reserveAmount < 1 || input.reserveAmount > 20) {
+        return { ok: false, code: 'INVALID_RESERVE_AMOUNT' };
+      }
+      if (!isStrictInt(input.ttlSeconds) || input.ttlSeconds < 60 || input.ttlSeconds > 1800) {
+        return { ok: false, code: 'INVALID_TTL_SECONDS' };
+      }
+
+      const bal = store.getCreditBalance(input.userId);
+      if (!bal) {
+        return { ok: false, code: 'BALANCE_NOT_INITIALIZED' };
+      }
+
+      const reservations = store.getReservations();
+      const existing = reservations.find((r) => r.requestId === input.requestId);
+      if (existing) {
+        if (existing.userId !== input.userId) {
+          return { ok: false, code: 'RESERVATION_OWNERSHIP_MISMATCH' };
+        }
+        return {
+          ok: true,
+          idempotent: true,
+          reservationId: existing.id,
+          requestId: existing.requestId,
+          reservedCredits: existing.reservedCredits,
+          status: existing.status,
+          expiresAt: existing.expiresAt,
+          periodKey: existing.periodKey,
+          inputTokens: existing.tokensInput,
+          outputTokens: existing.tokensOutput,
+          totalTokens: existing.totalTokens,
+          creditsDeducted: existing.settledCredits ?? 0,
+          unbilledShortfall: existing.unbilledShortfall,
+          usageSource: existing.usageSource,
+          balanceAfter: bal.balance,
+        };
+      }
+
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const expired = reservations.filter(
+        (r) =>
+          r.userId === input.userId &&
+          r.status === 'reserved' &&
+          new Date(r.expiresAt).getTime() < nowMs
+      );
+      let reapedCredits = 0n;
+      for (const r of expired) {
+        reapedCredits += BigInt(r.reservedCredits);
+      }
+      const reapedBalanceBig = BigInt(bal.balance) + reapedCredits;
+      if (reapedBalanceBig > BigInt(INT4_MAX)) {
+        return { ok: false, code: 'INTEGER_OVERFLOW' };
+      }
+
+      let currentBalance = Number(reapedBalanceBig);
+      if (reapedCredits > 0n) {
+        for (const r of expired) {
+          r.status = 'expired';
+          r.releaseReason = 'ttl_expired';
+          r.releasedAt = nowIso;
+        }
+        store.setCreditBalance({ ...bal, balance: currentBalance, updatedAt: nowIso });
+      }
+
+      if (currentBalance < input.reserveAmount) {
+        if (reapedCredits > 0n) store.commit?.();
+        return {
+          ok: false,
+          code: 'INSUFFICIENT_CREDITS',
+          balance: currentBalance,
+          monthlyAllowance: bal.monthlyAllowance,
+          requiredCredits: input.reserveAmount,
+          reapedCredits: Number(reapedCredits),
+        };
+      }
+
+      const balanceBeforeReserve = currentBalance;
+      const balanceAfter = currentBalance - input.reserveAmount;
+      const expiresAt = new Date(nowMs + input.ttlSeconds * 1000).toISOString();
+      const resId = crypto.randomUUID();
+
+      store.setCreditBalance({ ...bal, balance: balanceAfter, updatedAt: nowIso });
+      reservations.push({
+        id: resId,
+        requestId: input.requestId,
+        userId: input.userId,
+        endpoint: input.endpoint,
+        periodKey: input.periodKey,
+        providerId: input.providerId,
+        modelId: input.modelId,
+        reservedCredits: input.reserveAmount,
+        settledCredits: null,
+        unbilledShortfall: 0,
+        tokensInput: 0,
+        tokensOutput: 0,
+        totalTokens: 0,
+        usageSource: null,
+        status: 'reserved',
+        wasLateSettlement: false,
+        releaseReason: null,
+        expiresAt,
+        heartbeatAt: nowIso,
+        createdAt: nowIso,
+        settledAt: null,
+        releasedAt: null,
+      });
+      store.commit?.();
+
+      return {
+        ok: true,
+        idempotent: false,
+        reservationId: resId,
+        requestId: input.requestId,
+        reservedCredits: input.reserveAmount,
+        reapedCredits: Number(reapedCredits),
+        status: 'reserved',
+        expiresAt,
+        periodKey: input.periodKey,
+        balanceBeforeReserve,
+        balanceAfter,
+      };
+    },
+
+    async extendAiCreditReservation(userId, requestId, ttlSeconds) {
+      if (!isNonBlankString(userId) || !isNonBlankString(requestId)) {
+        return { ok: false, extended: false, code: 'INVALID_ARGUMENT' };
+      }
+      if (!isStrictInt(ttlSeconds) || ttlSeconds < 60 || ttlSeconds > 1800) {
+        return { ok: false, extended: false, code: 'INVALID_TTL_SECONDS' };
+      }
+      if (!store.getCreditBalance(userId)) {
+        return { ok: false, extended: false, code: 'BALANCE_NOT_INITIALIZED' };
+      }
+      const res = store.getReservations().find((r) => r.requestId === requestId);
+      if (!res) {
+        return { ok: false, extended: false, code: 'RESERVATION_NOT_FOUND' };
+      }
+      if (res.userId !== userId) {
+        return { ok: false, extended: false, code: 'RESERVATION_OWNERSHIP_MISMATCH' };
+      }
+      const nowMs = Date.now();
+      if (res.status !== 'reserved' || new Date(res.expiresAt).getTime() < nowMs) {
+        return {
+          ok: false,
+          extended: false,
+          status: res.status,
+          code: 'RESERVATION_NOT_EXTENDABLE',
+        };
+      }
+      const nowIso = new Date(nowMs).toISOString();
+      const expiresAt = new Date(nowMs + ttlSeconds * 1000).toISOString();
+      res.expiresAt = expiresAt;
+      res.heartbeatAt = nowIso;
+      store.commit?.();
+      return { ok: true, extended: true, status: 'reserved', expiresAt };
+    },
+
+    async settleAiUsage(input) {
+      if (!isNonBlankString(input?.userId) || !isNonBlankString(input?.requestId)) {
+        return { ok: false, code: 'INVALID_ARGUMENT' };
+      }
+      if (!isStrictInt(input.inputTokens) || input.inputTokens < 0 || input.inputTokens > INT4_MAX) {
+        return { ok: false, code: 'INVALID_INPUT_TOKENS' };
+      }
+      if (!isStrictInt(input.outputTokens) || input.outputTokens < 0 || input.outputTokens > INT4_MAX) {
+        return { ok: false, code: 'INVALID_OUTPUT_TOKENS' };
+      }
+      const ioSum = BigInt(input.inputTokens) + BigInt(input.outputTokens);
+      if (
+        !isStrictInt(input.totalTokens) ||
+        input.totalTokens < 1 ||
+        input.totalTokens > INT4_MAX ||
+        BigInt(input.totalTokens) < ioSum
+      ) {
+        return { ok: false, code: 'INVALID_TOTAL_TOKENS' };
+      }
+      if (!ALLOWED_USAGE_SOURCES.has(input.usageSource)) {
+        return { ok: false, code: 'INVALID_USAGE_SOURCE' };
+      }
+      if (typeof input.providerId !== 'string' || !ALLOWED_PROVIDERS.has(input.providerId)) {
+        return { ok: false, code: 'INVALID_PROVIDER_ID' };
+      }
+      if (typeof input.modelId !== 'string' || !MODEL_ID_REGEX.test(input.modelId)) {
+        return { ok: false, code: 'INVALID_MODEL_ID' };
+      }
+      if (!isStrictInt(input.creditsCost) || input.creditsCost < 1 || input.creditsCost > 20) {
+        return { ok: false, code: 'INVALID_CREDITS_COST' };
+      }
+      const expectedCost = Math.min(20, Math.max(1, Math.ceil(input.totalTokens / 500)));
+      if (input.creditsCost !== expectedCost) {
+        return { ok: false, code: 'CREDITS_COST_MISMATCH', expectedCreditsCost: expectedCost };
+      }
+      if (input.periodKey !== null && (typeof input.periodKey !== 'string' || !PERIOD_KEY_REGEX.test(input.periodKey))) {
+        return { ok: false, code: 'INVALID_PERIOD_KEY' };
+      }
+
+      const bal = store.getCreditBalance(input.userId);
+      if (!bal) {
+        return { ok: false, code: 'BALANCE_NOT_INITIALIZED' };
+      }
+      const res = store.getReservations().find((r) => r.requestId === input.requestId);
+      if (!res) {
+        return { ok: false, code: 'RESERVATION_NOT_FOUND' };
+      }
+      if (res.userId !== input.userId) {
+        return { ok: false, code: 'RESERVATION_OWNERSHIP_MISMATCH' };
+      }
+      if (res.providerId !== input.providerId || res.modelId !== input.modelId) {
+        return { ok: false, code: 'RESERVATION_METADATA_MISMATCH' };
+      }
+      if (input.periodKey !== null && input.periodKey !== res.periodKey) {
+        return {
+          ok: false,
+          code: 'RESERVATION_PERIOD_MISMATCH',
+          reservationPeriodKey: res.periodKey,
+        };
+      }
+
+      const idemKey = `ai:${input.requestId}`;
+      const txs = store.getCreditTransactions();
+
+      if (res.status === 'settled') {
+        const storedCost = BigInt(res.settledCredits ?? 0) + BigInt(res.unbilledShortfall);
+        if (
+          res.tokensInput !== input.inputTokens ||
+          res.tokensOutput !== input.outputTokens ||
+          res.totalTokens !== input.totalTokens ||
+          res.usageSource !== input.usageSource ||
+          storedCost !== BigInt(input.creditsCost)
+        ) {
+          return { ok: false, code: 'SETTLEMENT_PAYLOAD_MISMATCH' };
+        }
+        const existingTx = txs.find((t) => t.idempotencyKey === idemKey);
+        if (
+          !existingTx ||
+          existingTx.userId !== input.userId ||
+          existingTx.kind !== 'ai_usage' ||
+          existingTx.delta !== -(res.settledCredits ?? 0)
+        ) {
+          return { ok: false, code: 'LEDGER_IDEMPOTENCY_CONFLICT' };
+        }
+        return {
+          ok: true,
+          idempotent: true,
+          status: 'settled',
+          creditsDeducted: res.settledCredits ?? 0,
+          refundedCredits: 0,
+          unbilledShortfall: res.unbilledShortfall,
+          wasLateSettlement: res.wasLateSettlement,
+          inputTokens: res.tokensInput,
+          outputTokens: res.tokensOutput,
+          totalTokens: res.totalTokens,
+          usageSource: res.usageSource ?? input.usageSource,
+          periodKey: res.periodKey,
+          balanceAfter: bal.balance,
+        };
+      }
+
+      // Pre-mutation ledger idempotency check
+      const existingConflict = txs.find((t) => t.idempotencyKey === idemKey);
+      if (existingConflict) {
+        return {
+          ok: false,
+          code:
+            existingConflict.userId !== input.userId
+              ? 'LEDGER_IDEMPOTENCY_OWNERSHIP_MISMATCH'
+              : 'LEDGER_IDEMPOTENCY_CONFLICT',
+        };
+      }
+
+      const wasLate = res.status !== 'reserved';
+      const effectiveReserved = wasLate ? 0 : res.reservedCredits;
+      const delta = BigInt(input.creditsCost) - BigInt(effectiveReserved);
+      let newBalanceBig: bigint;
+      let totalCharged: number;
+      let shortfall = 0;
+      let refunded = 0;
+
+      if (delta > 0n) {
+        const extra = BigInt(bal.balance) < delta ? BigInt(bal.balance) : delta;
+        newBalanceBig = BigInt(bal.balance) - extra;
+        totalCharged = Number(BigInt(effectiveReserved) + extra);
+        shortfall = Number(BigInt(input.creditsCost) - BigInt(totalCharged));
+      } else {
+        refunded = Number(-delta);
+        newBalanceBig = BigInt(bal.balance) + BigInt(refunded);
+        totalCharged = input.creditsCost;
+      }
+
+      if (newBalanceBig < 0n || newBalanceBig > BigInt(INT4_MAX)) {
+        return { ok: false, code: 'INTEGER_OVERFLOW' };
+      }
+
+      const usageRecords = store.getUsageRecords();
+      let usage = usageRecords.find(
+        (u) => u.userId === input.userId && u.periodKey === res.periodKey
+      );
+      if (
+        usage &&
+        (BigInt(usage.aiTokens) + BigInt(input.totalTokens) > BigInt(INT4_MAX) ||
+          BigInt(usage.aiGenerations) + 1n > BigInt(INT4_MAX))
+      ) {
+        return { ok: false, code: 'USAGE_COUNTER_OVERFLOW' };
+      }
+
+      const nowIso = new Date().toISOString();
+      const newBalance = Number(newBalanceBig);
+
+      store.setCreditBalance({ ...bal, balance: newBalance, updatedAt: nowIso });
+
+      if (!usage) {
+        usage = {
+          id: crypto.randomUUID(),
+          userId: input.userId,
+          periodKey: res.periodKey,
+          aiTokens: 0,
+          aiGenerations: 0,
+          aiProviderUsage: {},
+          cloudExecutionMinutes: 0,
+          workspaceHours: 0,
+          storageMb: 0,
+          deploymentsCount: 0,
+          projectCount: 0,
+          updatedAt: nowIso,
+        };
+        usageRecords.push(usage);
+      }
+
+      const prevProv = usage.aiProviderUsage[input.providerId] ?? { tokens: 0, generations: 0 };
+      usage.aiTokens += input.totalTokens;
+      usage.aiGenerations += 1;
+      usage.aiProviderUsage = {
+        ...usage.aiProviderUsage,
+        [input.providerId]: {
+          tokens: prevProv.tokens + input.totalTokens,
+          generations: prevProv.generations + 1,
+        },
+      };
+      usage.updatedAt = nowIso;
+
+      const description =
+        `AI generation via ${input.modelId} (${input.usageSource === 'provider' ? '' : '~'}${input.totalTokens} tokens)` +
+        (wasLate ? ' [late settlement]' : '') +
+        (shortfall > 0 ? ` [shortfall: ${shortfall} credits]` : '');
+
+      txs.unshift({
+        id: crypto.randomUUID(),
+        userId: input.userId,
+        delta: -totalCharged,
+        balanceAfter: newBalance,
+        kind: 'ai_usage',
+        referenceId: input.modelId,
+        description,
+        idempotencyKey: idemKey,
+        createdAt: nowIso,
+      });
+
+      res.status = 'settled';
+      res.settledCredits = totalCharged;
+      res.unbilledShortfall = shortfall;
+      res.tokensInput = input.inputTokens;
+      res.tokensOutput = input.outputTokens;
+      res.totalTokens = input.totalTokens;
+      res.usageSource = input.usageSource;
+      res.wasLateSettlement = wasLate;
+      res.settledAt = nowIso;
+      store.commit?.();
+
+      return {
+        ok: true,
+        idempotent: false,
+        status: 'settled',
+        creditsDeducted: totalCharged,
+        refundedCredits: refunded,
+        unbilledShortfall: shortfall,
+        wasLateSettlement: wasLate,
+        inputTokens: input.inputTokens,
+        outputTokens: input.outputTokens,
+        totalTokens: input.totalTokens,
+        usageSource: input.usageSource,
+        periodKey: res.periodKey,
+        balanceAfter: newBalance,
+      };
+    },
+
+    async releaseAiCreditReservation(userId, requestId, reason = 'zero_output') {
+      if (!isNonBlankString(userId) || !isNonBlankString(requestId)) {
+        return { ok: false, released: false, code: 'INVALID_ARGUMENT' };
+      }
+      const bal = store.getCreditBalance(userId);
+      if (!bal) {
+        return { ok: false, released: false, code: 'BALANCE_NOT_INITIALIZED' };
+      }
+      const res = store.getReservations().find((r) => r.requestId === requestId);
+      if (!res) {
+        return { ok: false, released: false, code: 'RESERVATION_NOT_FOUND' };
+      }
+      if (res.userId !== userId) {
+        return { ok: false, released: false, code: 'RESERVATION_OWNERSHIP_MISMATCH' };
+      }
+      if (res.status !== 'reserved') {
+        return {
+          ok: true,
+          released: false,
+          status: res.status,
+          refundedCredits: 0,
+          balanceAfter: bal.balance,
+        };
+      }
+      const nextBig = BigInt(bal.balance) + BigInt(res.reservedCredits);
+      if (nextBig > BigInt(INT4_MAX)) {
+        return { ok: false, released: false, code: 'INTEGER_OVERFLOW' };
+      }
+      const nowIso = new Date().toISOString();
+      store.setCreditBalance({ ...bal, balance: Number(nextBig), updatedAt: nowIso });
+      res.status = 'released';
+      res.releaseReason = isNonBlankString(reason) ? reason.trim() : 'zero_output';
+      res.releasedAt = nowIso;
+      store.commit?.();
+      return {
+        ok: true,
+        released: true,
+        status: 'released',
+        refundedCredits: res.reservedCredits,
+        balanceAfter: Number(nextBig),
+      };
+    },
+
+    async reapExpiredAiReservations(limit = 100) {
+      if (!isStrictInt(limit) || limit < 1 || limit > 500) {
+        throw Object.assign(new Error('INVALID_LIMIT'), { status: 400, code: 'INVALID_LIMIT' });
+      }
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const reservations = store.getReservations();
+      const userIds = Array.from(
+        new Set(
+          reservations
+            .filter((r) => r.status === 'reserved' && new Date(r.expiresAt).getTime() < nowMs)
+            .map((r) => r.userId)
+        )
+      )
+        .sort()
+        .slice(0, limit);
+
+      let totalReaped = 0;
+      for (const userId of userIds) {
+        const bal = store.getCreditBalance(userId);
+        if (!bal) continue;
+        const expired = reservations.filter(
+          (r) =>
+            r.userId === userId &&
+            r.status === 'reserved' &&
+            new Date(r.expiresAt).getTime() < nowMs
+        );
+        if (expired.length === 0) continue;
+        let sum = 0n;
+        for (const r of expired) sum += BigInt(r.reservedCredits);
+        if (BigInt(bal.balance) + sum > BigInt(INT4_MAX)) continue;
+
+        for (const r of expired) {
+          r.status = 'expired';
+          r.releaseReason = 'ttl_expired';
+          r.releasedAt = nowIso;
+        }
+        store.setCreditBalance({
+          ...bal,
+          balance: Number(BigInt(bal.balance) + sum),
+          updatedAt: nowIso,
+        });
+        totalReaped += expired.length;
+      }
+      if (totalReaped > 0) store.commit?.();
+      return totalReaped;
+    },
+
+    async adjustUserCreditsAtomic(input) {
+      if (!isNonBlankString(input?.userId)) {
+        return { ok: false, code: 'INVALID_USER_ID' };
+      }
+      if (!ALLOWED_ADJUST_MODES.has(input.mode)) {
+        return { ok: false, code: 'INVALID_MODE' };
+      }
+      if (!ALLOWED_ADJUST_KINDS.has(input.kind)) {
+        return { ok: false, code: 'INVALID_KIND' };
+      }
+      if (!isStrictInt(input.amount)) {
+        return { ok: false, code: 'INVALID_AMOUNT' };
+      }
+      if (input.mode === 'floor_grant' && input.amount < 0) {
+        return { ok: false, code: 'INVALID_AMOUNT' };
+      }
+      if (input.mode === 'delta' && input.amount === 0) {
+        return { ok: false, code: 'INVALID_AMOUNT' };
+      }
+      if (input.mode === 'floor_grant' && input.kind !== 'plan_grant') {
+        return { ok: false, code: 'INVALID_MODE_KIND_COMBINATION' };
+      }
+      const rawKey = input.idempotencyKey;
+      const idemKey =
+        rawKey !== undefined && rawKey !== null ? rawKey.trim() || null : null;
+      if (rawKey !== undefined && rawKey !== null && !idemKey) {
+        return { ok: false, code: 'INVALID_IDEMPOTENCY_KEY' };
+      }
+      if (idemKey && idemKey.startsWith('ai:')) {
+        return { ok: false, code: 'RESERVED_IDEMPOTENCY_NAMESPACE' };
+      }
+      const periodKey =
+        input.periodKey !== undefined && input.periodKey !== null && input.periodKey.trim()
+          ? input.periodKey.trim()
+          : getCurrentPeriodKey();
+      if (!PERIOD_KEY_REGEX.test(periodKey)) {
+        return { ok: false, code: 'INVALID_PERIOD_KEY' };
+      }
+      if (
+        input.monthlyAllowance !== undefined &&
+        input.monthlyAllowance !== null &&
+        (!isStrictInt(input.monthlyAllowance) || input.monthlyAllowance < 0)
+      ) {
+        return { ok: false, code: 'INVALID_ALLOWANCE' };
+      }
+
+      const txs = store.getCreditTransactions();
+      if (idemKey) {
+        const existingTx = txs.find((t) => t.idempotencyKey === idemKey);
+        if (existingTx) {
+          if (existingTx.userId !== input.userId) {
+            return { ok: false, code: 'IDEMPOTENCY_KEY_OWNERSHIP_MISMATCH' };
+          }
+          const curBal = store.getCreditBalance(input.userId);
+          return {
+            ok: true,
+            idempotent: true,
+            balance: curBal?.balance ?? existingTx.balanceAfter,
+            monthlyAllowance: curBal?.monthlyAllowance ?? 0,
+            periodKey: curBal?.periodKey ?? periodKey,
+            updatedAt: curBal?.updatedAt ?? existingTx.createdAt,
+            deltaApplied: existingTx.delta,
+          };
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      let bal = store.getCreditBalance(input.userId);
+      if (!bal) {
+        bal = {
+          userId: input.userId,
+          balance: 0,
+          monthlyAllowance:
+            input.monthlyAllowance ?? (input.mode === 'floor_grant' ? input.amount : 100),
+          periodKey,
+          updatedAt: nowIso,
+        };
+      }
+
+      let nextBalance: number;
+      let nextAllowance: number;
+      let txDelta: number;
+
+      if (input.mode === 'floor_grant') {
+        nextAllowance = input.monthlyAllowance ?? input.amount;
+        nextBalance = Math.max(bal.balance, input.amount);
+        txDelta = input.amount;
+      } else {
+        nextAllowance = input.monthlyAllowance ?? bal.monthlyAllowance;
+        const rawBig = BigInt(bal.balance) + BigInt(input.amount);
+        if (rawBig > BigInt(INT4_MAX)) {
+          return { ok: false, code: 'INTEGER_OVERFLOW' };
+        }
+        nextBalance = rawBig < 0n ? 0 : Number(rawBig);
+        txDelta = nextBalance - bal.balance;
+      }
+
+      store.setCreditBalance({
+        userId: input.userId,
+        balance: nextBalance,
+        monthlyAllowance: nextAllowance,
+        periodKey,
+        updatedAt: nowIso,
+      });
+
+      txs.unshift({
+        id: crypto.randomUUID(),
+        userId: input.userId,
+        delta: txDelta,
+        balanceAfter: nextBalance,
+        kind: input.kind,
+        referenceId: input.referenceId,
+        description: input.description?.trim() || input.kind,
+        idempotencyKey: idemKey,
+        createdAt: nowIso,
+      });
+      store.commit?.();
+
+      return {
+        ok: true,
+        idempotent: false,
+        balance: nextBalance,
+        monthlyAllowance: nextAllowance,
+        periodKey,
+        updatedAt: nowIso,
+        deltaApplied: txDelta,
+      };
+    },
+
+    async incrementCloudUsageAtomic(userId, periodKey, minutesDelta, hoursDelta) {
+      if (!isNonBlankString(userId)) {
+        return { ok: false, code: 'INVALID_USER_ID' };
+      }
+      if (typeof periodKey !== 'string' || !PERIOD_KEY_REGEX.test(periodKey)) {
+        return { ok: false, code: 'INVALID_PERIOD_KEY' };
+      }
+      if (
+        typeof minutesDelta !== 'number' ||
+        typeof hoursDelta !== 'number' ||
+        !Number.isFinite(minutesDelta) ||
+        !Number.isFinite(hoursDelta) ||
+        minutesDelta < 0 ||
+        hoursDelta < 0 ||
+        minutesDelta > NUMERIC_10_2_MAX ||
+        hoursDelta > NUMERIC_10_2_MAX
+      ) {
+        return { ok: false, code: 'INVALID_CLOUD_USAGE_DELTA' };
+      }
+
+      const usageRecords = store.getUsageRecords();
+      let rec = usageRecords.find((u) => u.userId === userId && u.periodKey === periodKey);
+
+      if (minutesDelta === 0 && hoursDelta === 0) {
+        return {
+          ok: true,
+          updated: false,
+          id: rec?.id ?? null,
+          userId,
+          periodKey,
+          cloudExecutionMinutes: rec?.cloudExecutionMinutes ?? 0,
+          workspaceHours: rec?.workspaceHours ?? 0,
+        };
+      }
+
+      let mins = 0;
+      let hrs = 0;
+      if (minutesDelta > 0) {
+        mins = Math.max(0.1, round2(minutesDelta));
+        hrs = hoursDelta > 0 ? round2(hoursDelta) : round2(mins / 60);
+      } else {
+        mins = 0;
+        hrs = round2(hoursDelta);
+      }
+
+      if (
+        rec &&
+        (round2(rec.cloudExecutionMinutes + mins) > NUMERIC_10_2_MAX ||
+          round2(rec.workspaceHours + hrs) > NUMERIC_10_2_MAX)
+      ) {
+        return { ok: false, code: 'NUMERIC_OVERFLOW' };
+      }
+
+      const nowIso = new Date().toISOString();
+      if (!rec) {
+        rec = {
+          id: crypto.randomUUID(),
+          userId,
+          periodKey,
+          aiTokens: 0,
+          aiGenerations: 0,
+          aiProviderUsage: {},
+          cloudExecutionMinutes: 0,
+          workspaceHours: 0,
+          storageMb: 0,
+          deploymentsCount: 0,
+          projectCount: 0,
+          updatedAt: nowIso,
+        };
+        usageRecords.push(rec);
+      }
+
+      rec.cloudExecutionMinutes = round2(rec.cloudExecutionMinutes + mins);
+      rec.workspaceHours = round2(rec.workspaceHours + hrs);
+      rec.updatedAt = nowIso;
+      store.commit?.();
+
+      return {
+        ok: true,
+        updated: true,
+        id: rec.id,
+        userId: rec.userId,
+        periodKey: rec.periodKey,
+        cloudExecutionMinutes: rec.cloudExecutionMinutes,
+        workspaceHours: rec.workspaceHours,
+        updatedAt: nowIso,
+      };
+    },
+
+    async assertAndRecordDeploymentAtomic(userId, periodKey, maxDeployments) {
+      if (!isNonBlankString(userId)) {
+        return { ok: false, code: 'INVALID_USER_ID' };
+      }
+      if (typeof periodKey !== 'string' || !PERIOD_KEY_REGEX.test(periodKey)) {
+        return { ok: false, code: 'INVALID_PERIOD_KEY' };
+      }
+      if (!isStrictInt(maxDeployments) || maxDeployments < 0) {
+        return { ok: false, code: 'INVALID_MAX_DEPLOYMENTS' };
+      }
+
+      const usageRecords = store.getUsageRecords();
+      const nowIso = new Date().toISOString();
+      let rec = usageRecords.find((u) => u.userId === userId && u.periodKey === periodKey);
+      if (!rec) {
+        rec = {
+          id: crypto.randomUUID(),
+          userId,
+          periodKey,
+          aiTokens: 0,
+          aiGenerations: 0,
+          aiProviderUsage: {},
+          cloudExecutionMinutes: 0,
+          workspaceHours: 0,
+          storageMb: 0,
+          deploymentsCount: 0,
+          projectCount: 0,
+          updatedAt: nowIso,
+        };
+        usageRecords.push(rec);
+      }
+
+      if (rec.deploymentsCount >= maxDeployments) {
+        return {
+          ok: false,
+          code: 'DEPLOYMENT_LIMIT_EXCEEDED',
+          deploymentsCount: rec.deploymentsCount,
+          maxDeployments,
+        };
+      }
+      if (BigInt(rec.deploymentsCount) + 1n > BigInt(INT4_MAX)) {
+        return { ok: false, code: 'INTEGER_OVERFLOW' };
+      }
+
+      rec.deploymentsCount += 1;
+      rec.updatedAt = nowIso;
+      store.commit?.();
+
+      return {
+        ok: true,
+        id: rec.id,
+        userId: rec.userId,
+        periodKey: rec.periodKey,
+        deploymentsCount: rec.deploymentsCount,
+        updatedAt: nowIso,
+      };
+    },
   };
 }
 
@@ -1791,6 +2927,27 @@ function createLocalMemoryBillingRepository(): BillingRepository {
       commitBillingState();
       return { inserted: true, event: evt };
     },
+
+    ...createInMemoryAtomicBillingMethods({
+      getUsageRecords: () => getBillingState().usageRecords,
+      getCreditBalance: (userId) =>
+        getBillingState().creditBalances.find((c) => c.userId === userId) ?? null,
+      setCreditBalance: (record) => {
+        const state = getBillingState();
+        const idx = state.creditBalances.findIndex((c) => c.userId === record.userId);
+        if (idx === -1) state.creditBalances.push(record);
+        else state.creditBalances[idx] = record;
+      },
+      getCreditTransactions: () => getBillingState().creditTransactions,
+      getReservations: () => {
+        const state = getBillingState();
+        if (!Array.isArray(state.aiCreditReservations)) {
+          state.aiCreditReservations = [];
+        }
+        return state.aiCreditReservations;
+      },
+      commit: () => commitBillingState(),
+    }),
   };
 }
 

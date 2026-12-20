@@ -273,6 +273,8 @@ export interface StreamChatParams {
   customSystemPrompt?: string | null;
   signal: AbortSignal;
   onTextChunk: (delta: string) => void;
+  /** Optional adaptive output-token cap derived from available credit balance. */
+  maxOutputTokens?: number;
   /** Optional injection hook for server-side unit tests. */
   geminiClientOverride?: GeminiInteractionsClient;
   /** Optional injection hook for OpenAI/Anthropic fetch unit tests. */
@@ -932,7 +934,8 @@ async function streamGemini(
   messages: ChatHistoryTurn[],
   signal: AbortSignal,
   onTextChunk: (delta: string) => void,
-  clientOverride?: GeminiInteractionsClient
+  clientOverride?: GeminiInteractionsClient,
+  maxOutputTokens?: number
 ): Promise<ProviderStreamOutcome> {
   if (signal.aborted) {
     return { aborted: true, outputChars: 0 };
@@ -1006,6 +1009,9 @@ async function streamGemini(
         system_instruction: systemInstruction,
         stream: true,
         store: false,
+        ...(typeof maxOutputTokens === 'number' && maxOutputTokens > 0
+          ? { generation_config: { max_output_tokens: Math.floor(maxOutputTokens) } }
+          : {}),
       },
       { signal }
     );
@@ -1059,7 +1065,8 @@ async function streamOpenAI(
   messages: ChatHistoryTurn[],
   signal: AbortSignal,
   onTextChunk: (delta: string) => void,
-  fetchFn: typeof fetch = fetch
+  fetchFn: typeof fetch = fetch,
+  maxOutputTokens?: number
 ): Promise<ProviderStreamOutcome> {
   if (signal.aborted) {
     return { aborted: true, outputChars: 0 };
@@ -1093,6 +1100,9 @@ async function streamOpenAI(
         model: modelId,
         stream: true,
         stream_options: { include_usage: true },
+        ...(typeof maxOutputTokens === 'number' && maxOutputTokens > 0
+          ? { max_tokens: Math.floor(maxOutputTokens) }
+          : {}),
         messages: [{ role: 'system', content: systemInstruction }, ...messages],
       }),
     });
@@ -1173,7 +1183,8 @@ async function streamAnthropic(
   messages: ChatHistoryTurn[],
   signal: AbortSignal,
   onTextChunk: (delta: string) => void,
-  fetchFn: typeof fetch = fetch
+  fetchFn: typeof fetch = fetch,
+  maxOutputTokens?: number
 ): Promise<ProviderStreamOutcome> {
   if (signal.aborted) {
     return { aborted: true, outputChars: 0 };
@@ -1219,7 +1230,10 @@ async function streamAnthropic(
       },
       body: JSON.stringify({
         model: modelId,
-        max_tokens: 8192,
+        max_tokens:
+          typeof maxOutputTokens === 'number' && maxOutputTokens > 0
+            ? Math.min(8192, Math.floor(maxOutputTokens))
+            : 8192,
         stream: true,
         system: systemInstruction,
         messages,
@@ -1351,6 +1365,13 @@ export async function streamAICodingResponse(
   const totalInputChars =
     systemInstruction.length + messages.reduce((acc, m) => acc + m.content.length, 0);
 
+  const safeMaxOutputTokens =
+    typeof params.maxOutputTokens === 'number' &&
+    Number.isFinite(params.maxOutputTokens) &&
+    params.maxOutputTokens > 0
+      ? Math.max(256, Math.floor(params.maxOutputTokens))
+      : undefined;
+
   let outcome: ProviderStreamOutcome;
   if (modelDef.provider === 'gemini') {
     outcome = await streamGemini(
@@ -1359,7 +1380,8 @@ export async function streamAICodingResponse(
       messages,
       params.signal,
       params.onTextChunk,
-      params.geminiClientOverride
+      params.geminiClientOverride,
+      safeMaxOutputTokens
     );
   } else if (modelDef.provider === 'openai') {
     outcome = await streamOpenAI(
@@ -1368,7 +1390,8 @@ export async function streamAICodingResponse(
       messages,
       params.signal,
       params.onTextChunk,
-      params.fetchOverride
+      params.fetchOverride,
+      safeMaxOutputTokens
     );
   } else {
     outcome = await streamAnthropic(
@@ -1377,7 +1400,8 @@ export async function streamAICodingResponse(
       messages,
       params.signal,
       params.onTextChunk,
-      params.fetchOverride
+      params.fetchOverride,
+      safeMaxOutputTokens
     );
   }
 

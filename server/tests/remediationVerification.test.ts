@@ -26,11 +26,13 @@ import {
 } from '../services/adminService.ts';
 import { getUserBillingOverview } from '../services/billingService.ts';
 import {
+  createInMemoryAtomicBillingMethods,
   ensureUserBillingAccount,
   getDefaultPlans,
   isValidUuid,
   setBillingRepositoryForTests,
   type AdminRoleRecord,
+  type AiCreditReservationRecord,
   type BillingEventRecord,
   type BillingRepository,
   type CreditBalanceRecord,
@@ -76,6 +78,7 @@ function createMockBillingRepo(): BillingRepository {
   const creditBalances = new Map<string, CreditBalanceRecord>();
   const creditTransactions: CreditTransactionRecord[] = [];
   const billingEvents: BillingEventRecord[] = [];
+  const aiCreditReservations: AiCreditReservationRecord[] = [];
 
   return {
     isPersistentDb: true,
@@ -259,6 +262,15 @@ function createMockBillingRepo(): BillingRepository {
       billingEvents.unshift({ ...evt });
       return { inserted: true, event: { ...evt } };
     },
+    ...createInMemoryAtomicBillingMethods({
+      getUsageRecords: () => usageRecords,
+      getCreditBalance: (userId) => creditBalances.get(userId) ?? null,
+      setCreditBalance: (record) => {
+        creditBalances.set(record.userId, record);
+      },
+      getCreditTransactions: () => creditTransactions,
+      getReservations: () => aiCreditReservations,
+    }),
   };
 }
 

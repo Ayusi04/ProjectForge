@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import cookieParser from 'cookie-parser';
 import express from 'express';
+import type { GoogleGenAI } from '@google/genai';
 import path from 'path';
 import {
   isProductionRuntime,
@@ -100,7 +101,13 @@ import {
   pushWorkspaceChanges,
   setDefaultBranch,
 } from './server/services/githubService.ts';
-import { applyLiveMigration, generateAiDatabaseSchema } from './server/services/migrationService.ts';
+import {
+  applyLiveMigration,
+  buildDbSchemaPromptInputChars,
+  DB_SCHEMA_AI_MODEL_ID,
+  DB_SCHEMA_AI_PROVIDER_ID,
+  generateAiDatabaseSchema,
+} from './server/services/migrationService.ts';
 import { analyzeSqlSafety, executeLiveSql, formatSqlQuery } from './server/services/sqlService.ts';
 import {
   createStorageBucket,
@@ -140,12 +147,19 @@ import {
   renewUserSubscription,
 } from './server/services/subscriptionService.ts';
 import {
+  assertAiPlanAccess,
   assertAndRecordDeployment,
   assertCanCreateProject,
-  assertCanUseAi,
   assertCanUseCloud,
-  recordAiUsage,
+  computeAdaptiveMaxOutputTokens,
+  computeAiReserveCredits,
+  extendAiCreditReservationForRequest,
+  getAiReservationTtlSeconds,
   recordCloudUsage,
+  releaseAiCreditReservationForRequest,
+  reserveAiCreditsForRequest,
+  resolveRequestIdempotencyKey,
+  settleAiUsageForRequest,
   syncProjectMetrics,
 } from './server/services/usageService.ts';
 import {
@@ -164,6 +178,7 @@ export interface CreateAppOptions {
   platformOps?: PlatformOpsService;
   aiRateLimit?: { windowMs?: number; maxRequests?: number };
   geminiClientOverride?: GeminiInteractionsClient;
+  geminiModelsOverride?: Pick<GoogleGenAI, 'models'>;
   fetchOverride?: typeof fetch;
 }
 
@@ -236,9 +251,54 @@ const MAX_AI_ATTACHMENT_RAW_CHARS = 65_536;
 const DEFAULT_AI_RATE_LIMIT_WINDOW_MS = 60_000;
 const DEFAULT_AI_RATE_LIMIT_MAX_REQUESTS = 20;
 
+const BILLING_WRITE_QUIESCE_EXACT_PATHS = new Set([
+  '/api/ai/chat',
+  '/api/database/ai/generate',
+  '/api/cloud/workspaces/start',
+  '/api/deployments',
+  '/api/billing/subscription/downgrade-free',
+  '/api/billing/subscription/cancel',
+  '/api/billing/subscription/renew',
+  '/api/billing/checkout',
+  '/api/billing/verify-payment',
+  '/api/billing/webhooks/stripe',
+  '/api/billing/webhooks/razorpay',
+]);
+
+const BILLING_WRITE_QUIESCE_REGEX_PATHS = [
+  /^\/api\/cloud\/workspaces\/[^/]+\/exec$/,
+  /^\/api\/admin\/users\/[^/]+\/credits$/,
+];
+
+function isBillingWriteQuiesceRoute(method: string, pathname: string): boolean {
+  if (method.toUpperCase() !== 'POST') return false;
+  const normalized = pathname.replace(/\/+$/, '') || '/';
+  if (BILLING_WRITE_QUIESCE_EXACT_PATHS.has(normalized)) return true;
+  return BILLING_WRITE_QUIESCE_REGEX_PATHS.some((pattern) => pattern.test(normalized));
+}
+
 export function createApp(options?: CreateAppOptions): express.Express {
   const app = express();
   app.set('trust proxy', 1);
+
+  // Option A hard write-quiesce cutover gate: fail closed on billing mutations before parsing bodies
+  app.use((req, res, next) => {
+    if (
+      process.env['BILLING_WRITE_QUIESCE'] === 'true' &&
+      isBillingWriteQuiesceRoute(req.method, req.path)
+    ) {
+      res.setHeader('Retry-After', '30');
+      res.status(503).json({
+        ok: false,
+        error: 'Billing maintenance in progress. Please retry shortly.',
+        code: 'BILLING_MAINTENANCE',
+        retryAfterSeconds: 30,
+      });
+      return;
+    }
+    next();
+  });
+
   app.use(cookieParser());
   app.use('/api/billing/webhooks/stripe', express.raw({ type: 'application/json', limit: '2mb' }));
   app.use('/api/billing/webhooks/razorpay', express.raw({ type: 'application/json', limit: '2mb' }));
@@ -634,11 +694,23 @@ export function createApp(options?: CreateAppOptions): express.Express {
       return;
     }
 
+    const idempotency = resolveRequestIdempotencyKey(
+      wsUser.userId,
+      req.headers['idempotency-key']
+    );
+    if (!idempotency.ok) {
+      res.status(400).json({
+        error: idempotency.message,
+        code: idempotency.code,
+      });
+      return;
+    }
+
     try {
-      await assertCanUseAi(wsUser.userId, modelDef.id, modelDef.provider);
+      await assertAiPlanAccess(wsUser.userId, modelDef.id, modelDef.provider);
     } catch (limitErr) {
       const e = limitErr as Error & { status?: number; code?: string };
-      res.status(e.status || 402).json({
+      res.status(e.status || 403).json({
         error: e.message,
         code: e.code || 'USAGE_LIMIT_EXCEEDED',
       });
@@ -657,6 +729,83 @@ export function createApp(options?: CreateAppOptions): express.Express {
       });
       return;
     }
+
+    const estimatedInputChars =
+      promptTrimmed.length +
+      (serverCustomSystemPrompt?.length ?? 0) +
+      validatedFiles.reduce((sum, f) => sum + f.path.length + f.content.length, 0) +
+      validatedHistory.reduce((sum, h) => sum + h.content.length, 0) +
+      validatedAttachments.reduce((sum, a) => sum + (a.content?.length ?? 0), 0);
+    const reserveAmount = computeAiReserveCredits(estimatedInputChars);
+    const reservationTtlSeconds = getAiReservationTtlSeconds();
+
+    let reservation;
+    try {
+      reservation = await reserveAiCreditsForRequest({
+        userId: wsUser.userId,
+        requestId: idempotency.requestId,
+        endpoint: 'ai_chat',
+        modelId: modelDef.id,
+        providerId: modelDef.provider,
+        reserveAmount,
+        ttlSeconds: reservationTtlSeconds,
+      });
+    } catch (reserveErr) {
+      const e = reserveErr as Error & { status?: number; code?: string };
+      const mappedCode =
+        e.code === 'INSUFFICIENT_CREDITS' ? 'USAGE_LIMIT_EXCEEDED' : e.code || 'RESERVATION_FAILED';
+      res.status(e.status || 500).json({
+        error: e.message,
+        code: mappedCode,
+        ...(e.code === 'INSUFFICIENT_CREDITS' ? { reason: 'INSUFFICIENT_CREDITS' } : {}),
+      });
+      return;
+    }
+
+    if (reservation.idempotent) {
+      if (reservation.status === 'reserved') {
+        res.setHeader('Retry-After', '2');
+        res.status(409).json({
+          ok: false,
+          code: 'REQUEST_IN_PROGRESS',
+          requestId: idempotency.requestId,
+          status: 'reserved',
+          retryAfterSeconds: 2,
+        });
+        return;
+      }
+      if (reservation.status === 'settled') {
+        res.status(200).json({
+          ok: true,
+          idempotent: true,
+          requestId: idempotency.requestId,
+          status: 'settled',
+          usage: {
+            inputTokens: reservation.inputTokens ?? 0,
+            outputTokens: reservation.outputTokens ?? 0,
+            totalTokens: reservation.totalTokens ?? 0,
+            creditsUsed: reservation.creditsDeducted ?? 0,
+            unbilledShortfall: reservation.unbilledShortfall ?? 0,
+            source: reservation.usageSource ?? 'estimated',
+          },
+        });
+        return;
+      }
+      res.status(409).json({
+        ok: false,
+        code:
+          reservation.status === 'released' ? 'REQUEST_PREVIOUSLY_RELEASED' : 'REQUEST_EXPIRED',
+        requestId: idempotency.requestId,
+        status: reservation.status,
+        retryWithNewKey: true,
+      });
+      return;
+    }
+
+    const maxOutputTokens = computeAdaptiveMaxOutputTokens(
+      reservation.balanceBeforeReserve ?? 20,
+      estimatedInputChars
+    );
 
     const sanitizedAttachmentMeta = sanitizePromptAttachments(validatedAttachments).map((item, idx) => ({
       name: item.name,
@@ -685,9 +834,32 @@ export function createApp(options?: CreateAppOptions): express.Express {
       res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     };
 
+    const heartbeatIntervalMs = Math.max(30, Math.floor(reservationTtlSeconds / 3)) * 1000;
+    let heartbeatActive = true;
+    const heartbeatTimer = setInterval(() => {
+      if (!heartbeatActive) return;
+      void extendAiCreditReservationForRequest({
+        userId: wsUser.userId,
+        requestId: idempotency.requestId,
+        ttlSeconds: reservationTtlSeconds,
+      })
+        .then((ext) => {
+          if (!ext.ok || ext.status !== 'reserved') {
+            heartbeatActive = false;
+            clearInterval(heartbeatTimer);
+          }
+        })
+        .catch(() => {
+          // Transient heartbeat failure; final settle/release reconciles reservation state
+        });
+    }, heartbeatIntervalMs);
+    heartbeatTimer.unref?.();
+
     let outputChars = 0;
     let rawOutput = '';
     let usageRecorded = false;
+    let settlementAttempted = false;
+    let reservationClosed = false;
 
     const projectName =
       typeof body.projectName === 'string' && body.projectName.trim()
@@ -710,6 +882,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
         attachments: validatedAttachments,
         files: validatedFiles,
         history: validatedHistory,
+        maxOutputTokens,
         signal: abortController.signal,
         geminiClientOverride: options?.geminiClientOverride,
         fetchOverride: options?.fetchOverride,
@@ -723,6 +896,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       const wasAborted = streamResult.aborted || abortController.signal.aborted;
       const hasGeneratedOutput = outputChars > 0 || streamResult.usage.outputTokens > 0;
       let creditsUsed = 0;
+      let unbilledShortfall = 0;
       let recordedInputTokens = streamResult.usage.inputTokens;
       let recordedOutputTokens = streamResult.usage.outputTokens;
       let recordedTotalTokens = streamResult.usage.totalTokens;
@@ -730,8 +904,11 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
       if (hasGeneratedOutput && !usageRecorded) {
         usageRecorded = true;
-        const usage = await recordAiUsage({
+        settlementAttempted = true;
+        const usage = await settleAiUsageForRequest({
           userId: wsUser.userId,
+          requestId: idempotency.requestId,
+          periodKey: reservation.periodKey ?? null,
           modelId: modelDef.id,
           providerId: modelDef.provider,
           inputChars: promptTrimmed.length,
@@ -744,11 +921,20 @@ export function createApp(options?: CreateAppOptions): express.Express {
             streamResult.usage.source === 'provider' ? streamResult.usage.totalTokens : undefined,
           usageSource: streamResult.usage.source,
         });
+        reservationClosed = true;
         creditsUsed = usage.creditsDeducted;
+        unbilledShortfall = usage.unbilledShortfall;
         recordedInputTokens = usage.inputTokens;
         recordedOutputTokens = usage.outputTokens;
         recordedTotalTokens = usage.estimatedTokens;
         usageSource = usage.usageSource;
+      } else if (!hasGeneratedOutput && !reservationClosed && !settlementAttempted) {
+        reservationClosed = true;
+        await releaseAiCreditReservationForRequest({
+          userId: wsUser.userId,
+          requestId: idempotency.requestId,
+          reason: wasAborted ? 'aborted_zero_output' : 'zero_output',
+        });
       }
 
       let persistedIds: { userMessageId?: string; assistantMessageId?: string } = {};
@@ -794,6 +980,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
           outputTokens: recordedOutputTokens,
           totalTokens: recordedTotalTokens,
           creditsUsed,
+          unbilledShortfall,
           source: usageSource,
         },
         ...persistedIds,
@@ -809,20 +996,43 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
       if (outputChars > 0 && !usageRecorded) {
         usageRecorded = true;
+        settlementAttempted = true;
         try {
-          const usage = await recordAiUsage({
+          const usage = await settleAiUsageForRequest({
             userId: wsUser.userId,
+            requestId: idempotency.requestId,
+            periodKey: reservation.periodKey ?? null,
             modelId: modelDef.id,
             providerId: modelDef.provider,
             inputChars: promptTrimmed.length,
             outputChars,
             usageSource: 'estimated',
           });
+          reservationClosed = true;
           creditsUsed = usage.creditsDeducted;
           recordedInputTokens = usage.inputTokens;
           recordedOutputTokens = usage.outputTokens;
-        } catch {
-          // Ignore usage metering error while handling upstream failure
+        } catch (settleErr) {
+          console.error('[ProjectForge][Billing] Fail-closed settlement error on partial AI stream', {
+            userId: wsUser.userId,
+            requestId: idempotency.requestId,
+            error: settleErr instanceof Error ? settleErr.message : String(settleErr),
+          });
+        }
+      } else if (!usageRecorded && !reservationClosed && !settlementAttempted) {
+        reservationClosed = true;
+        try {
+          await releaseAiCreditReservationForRequest({
+            userId: wsUser.userId,
+            requestId: idempotency.requestId,
+            reason: abortController.signal.aborted ? 'aborted_error' : 'provider_error',
+          });
+        } catch (releaseErr) {
+          console.error('[ProjectForge][Billing] Failed to release AI credit reservation after error', {
+            userId: wsUser.userId,
+            requestId: idempotency.requestId,
+            error: releaseErr instanceof Error ? releaseErr.message : String(releaseErr),
+          });
         }
       }
 
@@ -863,6 +1073,17 @@ export function createApp(options?: CreateAppOptions): express.Express {
       }
       if (!res.writableEnded && !res.destroyed) {
         res.end();
+      }
+    } finally {
+      heartbeatActive = false;
+      clearInterval(heartbeatTimer);
+      if (!reservationClosed && !settlementAttempted) {
+        reservationClosed = true;
+        await releaseAiCreditReservationForRequest({
+          userId: wsUser.userId,
+          requestId: idempotency.requestId,
+          reason: 'unexpected_exit',
+        }).catch(() => {});
       }
     }
   });
@@ -1392,6 +1613,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
   app.post('/api/database/ai/generate', async (req, res) => {
     if (!requireAllowedOrigin(req, res)) return;
+    const adminUser = req.authUser!;
     const body = req.body as {
       prompt?: string;
       targetSchema?: string;
@@ -1408,15 +1630,220 @@ export function createApp(options?: CreateAppOptions): express.Express {
       return;
     }
 
+    const idempotency = resolveRequestIdempotencyKey(
+      adminUser.userId,
+      req.headers['idempotency-key']
+    );
+    if (!idempotency.ok) {
+      res.status(400).json({
+        ok: false,
+        error: idempotency.message,
+        code: idempotency.code,
+      });
+      return;
+    }
+
+    if (!options?.geminiModelsOverride && !process.env.GEMINI_API_KEY?.trim()) {
+      res.status(503).json({
+        ok: false,
+        error: 'Gemini API key (GEMINI_API_KEY) is not configured on the server.',
+        code: 'MISSING_API_KEY',
+        envVar: 'GEMINI_API_KEY',
+      });
+      return;
+    }
+
+    try {
+      await assertAiPlanAccess(adminUser.userId, DB_SCHEMA_AI_MODEL_ID, DB_SCHEMA_AI_PROVIDER_ID);
+    } catch (limitErr) {
+      const e = limitErr as Error & { status?: number; code?: string };
+      res.status(e.status || 403).json({
+        ok: false,
+        error: e.message,
+        code: e.code || 'USAGE_LIMIT_EXCEEDED',
+      });
+      return;
+    }
+
+    const targetSchema = body.targetSchema || 'public';
+    const scopeName = body.scopeName || 'Workspace Database';
+    const existingTables = Array.isArray(body.existingTables) ? body.existingTables : [];
+    const estimatedInputChars = buildDbSchemaPromptInputChars({
+      prompt: body.prompt,
+      targetSchema,
+      scopeName,
+      existingTables,
+    });
+    const reserveAmount = computeAiReserveCredits(estimatedInputChars);
+    const reservationTtlSeconds = getAiReservationTtlSeconds();
+
+    let reservation;
+    try {
+      reservation = await reserveAiCreditsForRequest({
+        userId: adminUser.userId,
+        requestId: idempotency.requestId,
+        endpoint: 'db_ai_generate',
+        modelId: DB_SCHEMA_AI_MODEL_ID,
+        providerId: DB_SCHEMA_AI_PROVIDER_ID,
+        reserveAmount,
+        ttlSeconds: reservationTtlSeconds,
+      });
+    } catch (reserveErr) {
+      const e = reserveErr as Error & { status?: number; code?: string };
+      res.status(e.status || 500).json({
+        ok: false,
+        error: e.message,
+        code: e.code || 'RESERVATION_FAILED',
+      });
+      return;
+    }
+
+    if (reservation.idempotent) {
+      if (reservation.status === 'reserved') {
+        res.setHeader('Retry-After', '2');
+        res.status(409).json({
+          ok: false,
+          code: 'REQUEST_IN_PROGRESS',
+          requestId: idempotency.requestId,
+          status: 'reserved',
+          retryAfterSeconds: 2,
+        });
+        return;
+      }
+      if (reservation.status === 'settled') {
+        res.status(200).json({
+          ok: true,
+          idempotent: true,
+          requestId: idempotency.requestId,
+          status: 'settled',
+          usage: {
+            inputTokens: reservation.inputTokens ?? 0,
+            outputTokens: reservation.outputTokens ?? 0,
+            totalTokens: reservation.totalTokens ?? 0,
+            creditsUsed: reservation.creditsDeducted ?? 0,
+            unbilledShortfall: reservation.unbilledShortfall ?? 0,
+            source: reservation.usageSource ?? 'estimated',
+          },
+        });
+        return;
+      }
+      res.status(409).json({
+        ok: false,
+        code:
+          reservation.status === 'released' ? 'REQUEST_PREVIOUSLY_RELEASED' : 'REQUEST_EXPIRED',
+        requestId: idempotency.requestId,
+        status: reservation.status,
+        retryWithNewKey: true,
+      });
+      return;
+    }
+
+    const maxOutputTokens = computeAdaptiveMaxOutputTokens(
+      reservation.balanceBeforeReserve ?? 20,
+      estimatedInputChars
+    );
+
+    const heartbeatIntervalMs = Math.max(30, Math.floor(reservationTtlSeconds / 3)) * 1000;
+    let heartbeatActive = true;
+    const heartbeatTimer = setInterval(() => {
+      if (!heartbeatActive) return;
+      void extendAiCreditReservationForRequest({
+        userId: adminUser.userId,
+        requestId: idempotency.requestId,
+        ttlSeconds: reservationTtlSeconds,
+      })
+        .then((ext) => {
+          if (!ext.ok || ext.status !== 'reserved') {
+            heartbeatActive = false;
+            clearInterval(heartbeatTimer);
+          }
+        })
+        .catch(() => {
+          // Transient heartbeat failure; final settle/release reconciles state
+        });
+    }, heartbeatIntervalMs);
+    heartbeatTimer.unref?.();
+
+    let settlementAttempted = false;
+    let reservationClosed = false;
+
     try {
       const result = await generateAiDatabaseSchema({
         prompt: body.prompt,
-        targetSchema: body.targetSchema || 'public',
-        scopeName: body.scopeName || 'Workspace Database',
-        existingTables: Array.isArray(body.existingTables) ? body.existingTables : [],
+        targetSchema,
+        scopeName,
+        existingTables,
+        maxOutputTokens,
+        geminiModelsOverride: options?.geminiModelsOverride,
       });
-      res.json({ ok: true, ...result });
+
+      const hasOutput =
+        result.usage.outputChars > 0 ||
+        result.usage.outputTokens > 0 ||
+        result.sqlMigration.trim().length > 0;
+
+      if (hasOutput) {
+        settlementAttempted = true;
+        const settled = await settleAiUsageForRequest({
+          userId: adminUser.userId,
+          requestId: idempotency.requestId,
+          periodKey: reservation.periodKey ?? null,
+          modelId: DB_SCHEMA_AI_MODEL_ID,
+          providerId: DB_SCHEMA_AI_PROVIDER_ID,
+          inputChars: result.usage.inputChars,
+          outputChars: result.usage.outputChars,
+          actualInputTokens:
+            result.usage.source === 'provider' ? result.usage.inputTokens : undefined,
+          actualOutputTokens:
+            result.usage.source === 'provider' ? result.usage.outputTokens : undefined,
+          actualTotalTokens:
+            result.usage.source === 'provider' ? result.usage.totalTokens : undefined,
+          usageSource: result.usage.source,
+        });
+        reservationClosed = true;
+
+        res.json({
+          ok: true,
+          ...result,
+          usage: {
+            inputTokens: settled.inputTokens,
+            outputTokens: settled.outputTokens,
+            totalTokens: settled.estimatedTokens,
+            creditsUsed: settled.creditsDeducted,
+            unbilledShortfall: settled.unbilledShortfall,
+            source: settled.usageSource,
+          },
+        });
+        return;
+      }
+
+      reservationClosed = true;
+      await releaseAiCreditReservationForRequest({
+        userId: adminUser.userId,
+        requestId: idempotency.requestId,
+        reason: 'zero_output',
+      });
+      res.json({
+        ok: true,
+        ...result,
+        usage: {
+          inputTokens: result.usage.inputTokens,
+          outputTokens: result.usage.outputTokens,
+          totalTokens: result.usage.totalTokens,
+          creditsUsed: 0,
+          unbilledShortfall: 0,
+          source: result.usage.source,
+        },
+      });
     } catch (err) {
+      if (!reservationClosed && !settlementAttempted) {
+        reservationClosed = true;
+        await releaseAiCreditReservationForRequest({
+          userId: adminUser.userId,
+          requestId: idempotency.requestId,
+          reason: 'db_ai_generate_error',
+        }).catch(() => {});
+      }
       const e = err as Error & { status?: number; code?: string; envVar?: string };
       res.status(e.status || 500).json({
         ok: false,
@@ -1424,6 +1851,17 @@ export function createApp(options?: CreateAppOptions): express.Express {
         code: e.code || 'AI_SCHEMA_ERROR',
         envVar: e.envVar,
       });
+    } finally {
+      heartbeatActive = false;
+      clearInterval(heartbeatTimer);
+      if (!reservationClosed && !settlementAttempted) {
+        reservationClosed = true;
+        await releaseAiCreditReservationForRequest({
+          userId: adminUser.userId,
+          requestId: idempotency.requestId,
+          reason: 'unexpected_exit',
+        }).catch(() => {});
+      }
     }
   });
 
