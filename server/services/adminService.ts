@@ -1,3 +1,4 @@
+import { assertBillingWritesAllowed } from '../middleware/billingWriteQuiesce.ts';
 import {
   getBillingRepository,
   getCurrentPeriodKey,
@@ -127,6 +128,7 @@ export async function updateUserAdminRole(params: {
   actorUserId: string;
   actorEmail: string;
 }) {
+  assertBillingWritesAllowed('updateUserAdminRole');
   const repo = getBillingRepository();
   const target = await repo.getAdminRole(params.targetUserId);
   if (!target) {
@@ -175,6 +177,7 @@ export async function updatePlanLimitsByAdmin(
     >
   >
 ): Promise<SubscriptionPlanRecord> {
+  assertBillingWritesAllowed('updatePlanLimitsByAdmin');
   const repo = getBillingRepository();
   const existing = await repo.getPlanById(planId);
   if (!existing) {

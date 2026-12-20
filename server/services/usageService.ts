@@ -1,5 +1,9 @@
 import crypto from 'node:crypto';
 import {
+  assertBillingWritesAllowed,
+  isBillingWriteQuiesceEnabled,
+} from '../middleware/billingWriteQuiesce.ts';
+import {
   getBillingRepository,
   getCurrentPeriodKey,
   type AiCreditReservationEndpoint,
@@ -104,6 +108,23 @@ export async function getOrCreateMonthlyUsage(
   const repo = getBillingRepository();
   const existing = await repo.getUsageRecord(userId, periodKey);
   if (existing) return existing;
+
+  if (isBillingWriteQuiesceEnabled()) {
+    return {
+      id: `readonly-usage-${userId}-${periodKey}`,
+      userId,
+      periodKey,
+      aiTokens: 0,
+      aiGenerations: 0,
+      aiProviderUsage: {},
+      cloudExecutionMinutes: 0,
+      workspaceHours: 0,
+      storageMb: 0,
+      deploymentsCount: 0,
+      projectCount: 0,
+      updatedAt: new Date().toISOString(),
+    };
+  }
 
   return repo.insertOrGetUsageRecord({
     id: crypto.randomUUID(),
@@ -244,6 +265,7 @@ export async function reserveAiCreditsForRequest(params: {
   reserveAmount: number;
   ttlSeconds?: number;
 }): Promise<ReserveAiCreditsResult> {
+  assertBillingWritesAllowed('reserveAiCreditsForRequest');
   const repo = getBillingRepository();
   const balance = await getUserCreditBalance(params.userId);
   const periodKey = balance.periodKey || getCurrentPeriodKey();
@@ -533,6 +555,7 @@ export async function recordCloudUsage(
   minutes: number,
   workspaceHoursDelta = 0
 ): Promise<void> {
+  assertBillingWritesAllowed('recordCloudUsage');
   if (!Number.isFinite(minutes) || !Number.isFinite(workspaceHoursDelta)) {
     throw Object.assign(new Error('Cloud usage delta must be a finite number.'), {
       status: 400,
@@ -554,6 +577,7 @@ export async function recordCloudUsage(
 }
 
 export async function assertCanCreateProject(userId: string, currentCount: number): Promise<void> {
+  assertBillingWritesAllowed('assertCanCreateProject');
   const repo = getBillingRepository();
   const sub = await getActiveSubscription(userId);
   const [plan, usage] = await Promise.all([
@@ -581,6 +605,7 @@ export async function syncProjectMetrics(params: {
   projectCount?: number;
   storageMb?: number;
 }): Promise<UsageRecord> {
+  assertBillingWritesAllowed('syncProjectMetrics');
   const repo = getBillingRepository();
   const usage = await getOrCreateMonthlyUsage(params.userId);
   const patch: Partial<UsageRecord> = {
@@ -596,6 +621,7 @@ export async function syncProjectMetrics(params: {
 }
 
 export async function assertAndRecordDeployment(userId: string): Promise<UsageRecord> {
+  assertBillingWritesAllowed('assertAndRecordDeployment');
   const repo = getBillingRepository();
   const sub = await getActiveSubscription(userId);
   const plan = await getPlanById(sub.planId);

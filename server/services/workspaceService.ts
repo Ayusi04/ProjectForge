@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { isBillingMaintenanceError } from '../middleware/billingWriteQuiesce.ts';
 import type { AdminRoleType, PlanTier } from './billingStore.ts';
 import { getSupabaseAdminClient } from './supabaseService.ts';
 import { assertCanCreateProject } from './usageService.ts';
@@ -2654,6 +2655,9 @@ export function createWorkspaceService(customAdapter?: WorkspaceDbAdapter) {
         try {
           await assertCanCreateProject(authUser.userId, currentCount);
         } catch (quotaErr) {
+          if (isBillingMaintenanceError(quotaErr)) {
+            throw quotaErr;
+          }
           failedProjects.push({
             localId: localId || name,
             name,

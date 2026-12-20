@@ -265,7 +265,7 @@ test('C-1.3: Preliminary gate-only release tracks in-flight legacy writes and bl
 
 test('C-1.4: Cutover runbook and reverse-proxy example stay in sync with billingWriteQuiesce manifest', () => {
   const manifest = getBillingWriteQuiesceManifest();
-  assert.strictEqual(manifest.method, 'POST');
+  assert.deepStrictEqual(manifest.methods, ['POST', 'PATCH']);
   assert.strictEqual(manifest.status, 503);
   assert.strictEqual(manifest.code, 'BILLING_MAINTENANCE');
   assert.strictEqual(manifest.retryAfterSeconds, 30);
@@ -288,17 +288,19 @@ test('C-1.4: Cutover runbook and reverse-proxy example stay in sync with billing
   assert.match(runbook, /NOT.*executed against live Supabase/i);
   assert.match(runbook, /H-1/);
 
-  // Every exact and parameterized route in the manifest appears in both runbook and proxy example
-  for (const exactPath of manifest.exactPaths) {
-    assert.ok(runbook.includes(`POST ${exactPath}`), `Runbook missing ${exactPath}`);
-    const proxyPatternPart = exactPath.replace(/^\//, '').replace(/\//g, '/+');
+  // Every exact and parameterized rule in the manifest appears in both runbook and proxy example
+  for (const rule of manifest.rules) {
+    assert.ok(
+      runbook.includes(`${rule.method} ${rule.path}`),
+      `Runbook missing ${rule.method} ${rule.path}`
+    );
+    const proxyPatternPart = rule.path
+      .replace(/^\//, '')
+      .replace(/\//g, '/+')
+      .replace(/:[^/]+/g, '[^/]+');
     assert.ok(
       proxyConf.includes(proxyPatternPart),
-      `Proxy example missing pattern for ${exactPath}`
+      `Proxy example missing pattern ${proxyPatternPart} for ${rule.method} ${rule.path}`
     );
   }
-  assert.ok(runbook.includes('POST /api/cloud/workspaces/:projectId/exec'));
-  assert.ok(runbook.includes('POST /api/admin/users/:userId/credits'));
-  assert.ok(proxyConf.includes('api/+cloud/+workspaces/+[^/]+/+exec'));
-  assert.ok(proxyConf.includes('api/+admin/+users/+[^/]+/+credits'));
 });

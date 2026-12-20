@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { isServerlessRuntime } from '../config/runtime.ts';
+import { isBillingWriteQuiesceEnabled } from '../middleware/billingWriteQuiesce.ts';
 import {
   getSupabaseAdminClient,
   getSupabaseEnvFlags,
@@ -2961,6 +2962,49 @@ export function getBillingRepository(): BillingRepository {
   return isBillingDbConfigured() ? supabaseBillingRepo : localBillingRepo;
 }
 
+/**
+ * Pure read-only identity resolution against billingStore.
+ * NEVER mutates admin_roles, subscriptions, credit_balances, or usage_records.
+ * Used by requireAuth (and ensureUserBillingAccount fallback) while BILLING_WRITE_QUIESCE=true.
+ */
+export async function resolveUserBillingAccountReadOnly(params: {
+  userId: string;
+  email: string;
+  displayName?: string;
+  emailConfirmed?: boolean;
+  resolvedRole?: AdminRoleType;
+}): Promise<AdminRoleRecord> {
+  const repo = getBillingRepository();
+  const userId = params.userId.trim();
+  const email = params.email.trim().toLowerCase();
+  const configuredAdmins = getConfiguredAdminEmails();
+  const now = new Date().toISOString();
+
+  const defaultRole: AdminRoleType =
+    params.resolvedRole ??
+    (params.emailConfirmed && configuredAdmins.has(email) ? 'admin' : 'user');
+
+  const existingRole = await repo.getAdminRole(userId);
+  if (!existingRole) {
+    return {
+      userId,
+      email,
+      displayName: params.displayName?.trim() || email.split('@')[0] || 'Developer',
+      role: defaultRole,
+      grantedBy: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  return {
+    ...existingRole,
+    email,
+    displayName: params.displayName?.trim() || existingRole.displayName,
+    role: params.resolvedRole ?? existingRole.role,
+  };
+}
+
 export async function ensureUserBillingAccount(params: {
   userId: string;
   email: string;
@@ -2968,6 +3012,10 @@ export async function ensureUserBillingAccount(params: {
   emailConfirmed?: boolean;
   resolvedRole?: AdminRoleType;
 }): Promise<AdminRoleRecord> {
+  if (isBillingWriteQuiesceEnabled()) {
+    return resolveUserBillingAccountReadOnly(params);
+  }
+
   const repo = getBillingRepository();
   const userId = params.userId.trim();
   const email = params.email.trim().toLowerCase();

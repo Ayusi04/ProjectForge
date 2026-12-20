@@ -49,7 +49,11 @@ import {
   getSupabaseAdminClient,
   getSupabaseEnvFlags,
 } from './server/services/supabaseService.ts';
-import { createBillingWriteQuiesceMiddleware } from './server/middleware/billingWriteQuiesce.ts';
+import {
+  createBillingWriteQuiesceMiddleware,
+  isBillingMaintenanceError,
+  sendBillingMaintenanceResponse,
+} from './server/middleware/billingWriteQuiesce.ts';
 import {
   SESSION_COOKIE_NAME,
   STATE_COOKIE_NAME,
@@ -2510,6 +2514,10 @@ export function createApp(options?: CreateAppOptions): express.Express {
   // --- Workspace Persistence Routes (Profile, Projects, Files, Folders, Versions, Settings) ---
 
   const handleWorkspaceError = (res: express.Response, err: unknown, fallbackMessage: string) => {
+    if (isBillingMaintenanceError(err)) {
+      sendBillingMaintenanceResponse(res);
+      return;
+    }
     const e = err as Error & { status?: number; code?: string; message?: string };
     const status = typeof e.status === 'number' && e.status >= 400 && e.status < 600 ? e.status : 500;
     const rawMsg = typeof e.message === 'string' ? e.message : '';
@@ -3156,6 +3164,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       const subscription = await downgradeToFreePlan(wsUser.userId, wsUser.email);
       res.json({ ok: true, subscription });
     } catch (err) {
+      if (isBillingMaintenanceError(err)) { sendBillingMaintenanceResponse(res); return; }
       const e = err as Error & { status?: number };
       res.status(e.status || 500).json({ error: e.message || 'Failed to switch to free plan.' });
     }
@@ -3173,6 +3182,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       });
       res.json({ ok: true, subscription });
     } catch (err) {
+      if (isBillingMaintenanceError(err)) { sendBillingMaintenanceResponse(res); return; }
       const e = err as Error & { status?: number };
       res.status(e.status || 400).json({ error: e.message });
     }
@@ -3185,6 +3195,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       const subscription = await renewUserSubscription(wsUser.userId, wsUser.email);
       res.json({ ok: true, subscription });
     } catch (err) {
+      if (isBillingMaintenanceError(err)) { sendBillingMaintenanceResponse(res); return; }
       const e = err as Error & { status?: number; code?: string };
       res.status(e.status || 400).json({ error: e.message, code: e.code });
     }
@@ -3214,6 +3225,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       });
       res.json({ ok: true, checkout });
     } catch (err) {
+      if (isBillingMaintenanceError(err)) { sendBillingMaintenanceResponse(res); return; }
       const e = err as Error & { status?: number; code?: string; provider?: string; missingEnvVars?: string[] };
       res.status(e.status || 500).json({
         error: e.message,
@@ -3247,6 +3259,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       });
       res.status(result.verified ? 200 : 402).json(result);
     } catch (err) {
+      if (isBillingMaintenanceError(err)) { sendBillingMaintenanceResponse(res); return; }
       const e = err as Error & { status?: number; code?: string };
       res.status(e.status || 500).json({ error: e.message, code: e.code || 'VERIFICATION_ERROR' });
     }
@@ -3287,6 +3300,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       });
       res.json({ ok: true, usage });
     } catch (err) {
+      if (isBillingMaintenanceError(err)) { sendBillingMaintenanceResponse(res); return; }
       const e = err as Error & { status?: number };
       res.status(e.status || 500).json({ error: e.message || 'Failed to sync usage metrics.' });
     }
@@ -3300,6 +3314,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       await assertCanCreateProject(wsUser.userId, Number(body?.currentCount ?? 0));
       res.json({ ok: true, allowed: true });
     } catch (err) {
+      if (isBillingMaintenanceError(err)) { sendBillingMaintenanceResponse(res); return; }
       const e = err as Error & { status?: number; code?: string };
       res.status(e.status || 403).json({ ok: false, error: e.message, code: e.code });
     }
@@ -3312,6 +3327,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       const usage = await assertAndRecordDeployment(wsUser.userId);
       res.json({ ok: true, usage });
     } catch (err) {
+      if (isBillingMaintenanceError(err)) { sendBillingMaintenanceResponse(res); return; }
       const e = err as Error & { status?: number; code?: string };
       res.status(e.status || 403).json({ ok: false, error: e.message, code: e.code });
     }
@@ -3327,6 +3343,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       const result = await handleStripeWebhook(rawBody, sig);
       res.json(result);
     } catch (err) {
+      if (isBillingMaintenanceError(err)) { sendBillingMaintenanceResponse(res); return; }
       const e = err as Error & { status?: number; code?: string };
       res.status(e.status || 400).json({ error: e.message, code: e.code });
     }
@@ -3341,6 +3358,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       const result = await handleRazorpayWebhook(rawBody, sig);
       res.json(result);
     } catch (err) {
+      if (isBillingMaintenanceError(err)) { sendBillingMaintenanceResponse(res); return; }
       const e = err as Error & { status?: number; code?: string };
       res.status(e.status || 400).json({ error: e.message, code: e.code });
     }
@@ -3385,6 +3403,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       });
       res.json({ ok: true, user: updated });
     } catch (err) {
+      if (isBillingMaintenanceError(err)) { sendBillingMaintenanceResponse(res); return; }
       const e = err as Error & { status?: number };
       res.status(e.status || 400).json({ error: e.message });
     }
@@ -3403,6 +3422,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       });
       res.json({ ok: true, balance });
     } catch (err) {
+      if (isBillingMaintenanceError(err)) { sendBillingMaintenanceResponse(res); return; }
       const e = err as Error & { status?: number };
       res.status(e.status || 400).json({ error: e.message });
     }
@@ -3417,6 +3437,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       );
       res.json({ ok: true, plan });
     } catch (err) {
+      if (isBillingMaintenanceError(err)) { sendBillingMaintenanceResponse(res); return; }
       const e = err as Error & { status?: number };
       res.status(e.status || 400).json({ error: e.message });
     }
@@ -3429,6 +3450,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       const payment = await issueRefundForPayment(req.params.paymentId, body?.reason);
       res.json({ ok: true, payment });
     } catch (err) {
+      if (isBillingMaintenanceError(err)) { sendBillingMaintenanceResponse(res); return; }
       const e = err as Error & { status?: number };
       res.status(e.status || 400).json({ error: e.message });
     }

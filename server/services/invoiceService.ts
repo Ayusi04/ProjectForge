@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { assertBillingWritesAllowed } from '../middleware/billingWriteQuiesce.ts';
 import {
   getBillingRepository,
   getCurrentPeriodKey,
@@ -13,6 +14,7 @@ export async function issueInvoiceForPayment(params: {
   subscription: UserSubscriptionRecord;
   plan: SubscriptionPlanRecord;
 }): Promise<InvoiceRecord> {
+  assertBillingWritesAllowed('issueInvoiceForPayment');
   const repo = getBillingRepository();
   const existing = await repo.getInvoiceByPaymentId(params.payment.id);
   if (existing) return existing;
@@ -83,5 +85,6 @@ export async function getInvoiceWithAccessCheck(
 }
 
 export async function markInvoiceRefunded(paymentId: string): Promise<void> {
+  assertBillingWritesAllowed('markInvoiceRefunded');
   await getBillingRepository().markInvoicesRefundedByPaymentId(paymentId);
 }

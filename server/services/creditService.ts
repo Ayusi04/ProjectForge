@@ -1,5 +1,9 @@
 import crypto from 'node:crypto';
 import {
+  assertBillingWritesAllowed,
+  isBillingWriteQuiesceEnabled,
+} from '../middleware/billingWriteQuiesce.ts';
+import {
   getBillingRepository,
   getCurrentPeriodKey,
   getDefaultPlans,
@@ -19,6 +23,19 @@ export async function getUserCreditBalance(userId: string): Promise<CreditBalanc
   const plan =
     plans.find((p) => p.id === (activeSub?.planId ?? 'free')) ?? getDefaultPlans()[0];
   const now = new Date().toISOString();
+
+  // During billing maintenance, read-only balance checks must NEVER initialize balances,
+  // execute monthly rollovers, or append credit_transactions ledger rows.
+  if (isBillingWriteQuiesceEnabled()) {
+    if (existing) return existing;
+    return {
+      userId,
+      balance: 0,
+      monthlyAllowance: plan.monthlyAiCredits,
+      periodKey,
+      updatedAt: now,
+    };
+  }
 
   if (!existing) {
     const initial: CreditBalanceRecord = {
@@ -83,6 +100,7 @@ export async function grantPlanCredits(
   description: string,
   idempotencyKey?: string | null
 ): Promise<CreditBalanceRecord> {
+  assertBillingWritesAllowed('grantPlanCredits');
   const repo = getBillingRepository();
   const periodKey = getCurrentPeriodKey();
   const safeAllowance = Math.max(0, Math.floor(monthlyAllowance));
@@ -128,6 +146,7 @@ export async function consumeCredits(params: {
   referenceId: string | null;
   description: string;
 }): Promise<CreditBalanceRecord> {
+  assertBillingWritesAllowed('consumeCredits');
   const repo = getBillingRepository();
   const current = await getUserCreditBalance(params.userId);
   const amount = Math.max(1, Math.ceil(params.amount));
@@ -174,6 +193,7 @@ export async function adminAdjustCredits(params: {
   reason: string;
   idempotencyKey?: string | null;
 }): Promise<CreditBalanceRecord> {
+  assertBillingWritesAllowed('adminAdjustCredits');
   const repo = getBillingRepository();
   const delta = Math.trunc(params.delta);
   if (!Number.isFinite(delta) || delta === 0) {

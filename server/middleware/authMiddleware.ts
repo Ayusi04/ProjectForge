@@ -5,8 +5,10 @@ import {
   getBillingRepository,
   getConfiguredAdminEmails,
   isValidUuid,
+  resolveUserBillingAccountReadOnly,
   type AdminRoleType,
 } from '../services/billingStore.ts';
+import { isBillingWriteQuiesceEnabled } from './billingWriteQuiesce.ts';
 import { logSecurityEvent } from '../services/securityMiddleware.ts';
 import {
   getSupabaseAdminClient,
@@ -380,13 +382,16 @@ export function createAuthMiddlewares(options?: {
     }
 
     const role = await resolveServerUserRole(claims, customRoleResolver);
-    const account = await ensureUserBillingAccount({
+    const accountParams = {
       userId: claims.userId,
       email: claims.email,
       displayName: claims.displayName,
       emailConfirmed: claims.emailConfirmed,
       resolvedRole: role,
-    });
+    };
+    const account = isBillingWriteQuiesceEnabled()
+      ? await resolveUserBillingAccountReadOnly(accountParams)
+      : await ensureUserBillingAccount(accountParams);
 
     const authUser: AuthUser = {
       userId: account.userId,

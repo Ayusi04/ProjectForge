@@ -1,5 +1,9 @@
 import crypto from 'node:crypto';
 import {
+  assertBillingWritesAllowed,
+  isBillingWriteQuiesceEnabled,
+} from '../middleware/billingWriteQuiesce.ts';
+import {
   getBillingRepository,
   getDefaultPlans,
   type BillingCycle,
@@ -37,6 +41,25 @@ export async function getActiveSubscription(
   const plans = await repo.listPlans();
   const freePlan = plans.find((p) => p.id === 'free') ?? getDefaultPlans()[0];
 
+  if (isBillingWriteQuiesceEnabled()) {
+    return {
+      id: `readonly-free-${userId}`,
+      userId,
+      userEmail: userEmail || 'developer@projectforge.dev',
+      planId: 'free',
+      billingCycle: 'monthly',
+      status: 'active',
+      provider: 'internal',
+      providerSubscriptionId: null,
+      currentPeriodStart: now,
+      currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+      cancelAtPeriodEnd: false,
+      canceledAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
   const freeSub = await repo.insertSubscription({
     id: crypto.randomUUID(),
     userId,
@@ -73,6 +96,7 @@ export async function activatePaidOrVerifiedSubscription(params: {
   provider: PaymentProviderId | 'internal';
   providerSubscriptionId?: string | null;
 }): Promise<UserSubscriptionRecord> {
+  assertBillingWritesAllowed('activatePaidOrVerifiedSubscription');
   const repo = getBillingRepository();
   const plan = await getPlanById(params.planId);
   const now = new Date();
@@ -112,6 +136,7 @@ export async function downgradeToFreePlan(
   userId: string,
   userEmail: string
 ): Promise<UserSubscriptionRecord> {
+  assertBillingWritesAllowed('downgradeToFreePlan');
   return activatePaidOrVerifiedSubscription({
     userId,
     userEmail,
@@ -126,6 +151,7 @@ export async function cancelUserSubscription(params: {
   userEmail: string;
   immediate?: boolean;
 }): Promise<UserSubscriptionRecord> {
+  assertBillingWritesAllowed('cancelUserSubscription');
   const repo = getBillingRepository();
   const active = await getActiveSubscription(params.userId, params.userEmail);
   const nowIso = new Date().toISOString();
@@ -156,6 +182,7 @@ export async function renewUserSubscription(
   userId: string,
   userEmail: string
 ): Promise<UserSubscriptionRecord> {
+  assertBillingWritesAllowed('renewUserSubscription');
   const repo = getBillingRepository();
   const active = await getActiveSubscription(userId, userEmail);
   const nowIso = new Date().toISOString();

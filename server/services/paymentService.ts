@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { assertBillingWritesAllowed } from '../middleware/billingWriteQuiesce.ts';
 import {
   getBillingRepository,
   type BillingCycle,
@@ -437,6 +438,7 @@ export async function initiateCheckout(params: {
   billingCycle: BillingCycle;
   provider: PaymentProviderId;
 }): Promise<CheckoutInitiationResult> {
+  assertBillingWritesAllowed('initiateCheckout');
   const plan = await getPlanById(params.planId);
   if (plan.id === 'free') {
     throw Object.assign(new Error('Free plan does not require checkout. Use switch-to-free instead.'), {
@@ -569,6 +571,7 @@ export async function verifyClientPaymentReturn(params: {
   invoice?: InvoiceRecord;
   reason?: string;
 }> {
+  assertBillingWritesAllowed('verifyClientPaymentReturn');
   const repo = getBillingRepository();
   const payment = await repo.findPaymentByOrderOrSession(params.provider, params.orderOrSessionId);
 
@@ -638,6 +641,7 @@ function verifyStripeWebhookSignature(rawBody: Buffer, sigHeader: string, secret
 }
 
 export async function handleStripeWebhook(rawBody: Buffer, sigHeader: string | undefined) {
+  assertBillingWritesAllowed('handleStripeWebhook');
   const webhookSecret = process.env['STRIPE_WEBHOOK_SECRET']?.trim();
   if (!webhookSecret) {
     throw Object.assign(new Error('STRIPE_WEBHOOK_SECRET is not configured on server.'), {
@@ -724,6 +728,7 @@ export async function handleStripeWebhook(rawBody: Buffer, sigHeader: string | u
 }
 
 export async function handleRazorpayWebhook(rawBody: Buffer, sigHeader: string | undefined) {
+  assertBillingWritesAllowed('handleRazorpayWebhook');
   const webhookSecret = process.env['RAZORPAY_WEBHOOK_SECRET']?.trim();
   if (!webhookSecret) {
     throw Object.assign(new Error('RAZORPAY_WEBHOOK_SECRET is not configured on server.'), {
@@ -801,6 +806,7 @@ export async function issueRefundForPayment(
   paymentId: string,
   reason?: string
 ): Promise<PaymentRecord> {
+  assertBillingWritesAllowed('issueRefundForPayment');
   const repo = getBillingRepository();
   const payment = await repo.getPaymentById(paymentId);
   if (!payment) {
