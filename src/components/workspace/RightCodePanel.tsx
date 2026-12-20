@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import {
@@ -51,6 +51,20 @@ function mapLanguageToMonaco(lang: FileLanguage): string {
   return 'plaintext';
 }
 
+export function registerSaveCommand(
+  editor: { addCommand: (keybinding: number, handler: () => void) => string | null },
+  monaco: { KeyMod: { CtrlCmd: number }; KeyCode: { KeyS: number } },
+  activeFilePathRef: { current: string | null },
+  onSaveFileRef: { current: (path: string) => void }
+): string | null {
+  return editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+    const currentPath = activeFilePathRef.current;
+    if (currentPath) {
+      onSaveFileRef.current(currentPath);
+    }
+  });
+}
+
 export function RightCodePanel({
   files,
   folders,
@@ -98,6 +112,16 @@ export function RightCodePanel({
   }, [files, selectedFilePath]);
 
   const activeFile = files.find((f) => f.path === selectedFilePath) ?? files[0];
+  const activeFilePathRef = useRef<string | null>(activeFile?.path ?? null);
+  const onSaveFileRef = useRef(onSaveFile);
+
+  useEffect(() => {
+    activeFilePathRef.current = activeFile?.path ?? null;
+  }, [activeFile?.path]);
+
+  useEffect(() => {
+    onSaveFileRef.current = onSaveFile;
+  }, [onSaveFile]);
 
   const handleOpenFile = (path: string) => {
     onSelectFile(path);
@@ -179,9 +203,7 @@ export function RightCodePanel({
       noSyntaxValidation: false,
     });
 
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-      if (activeFile) onSaveFile(activeFile.path);
-    });
+    registerSaveCommand(editor, monaco, activeFilePathRef, onSaveFileRef);
   };
 
   const renderTreeNodes = (nodes: FileTreeNode[], depth = 0) => {
