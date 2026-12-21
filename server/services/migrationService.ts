@@ -22,6 +22,15 @@ export interface GeneratedTableSpec {
   columns: GeneratedColumnSpec[];
 }
 
+export interface AiSchemaUsageMetadata {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  source: 'provider' | 'estimated';
+  inputChars: number;
+  outputChars: number;
+}
+
 export interface AiSchemaGenerationResult {
   migrationName: string;
   explanation: string;
@@ -29,18 +38,54 @@ export interface AiSchemaGenerationResult {
   tables: GeneratedTableSpec[];
   isDestructive: boolean;
   destructiveStatements: string[];
-  usage: {
-    inputTokens: number;
-    outputTokens: number;
-    totalTokens: number;
-    source: 'provider' | 'estimated';
-    inputChars: number;
-    outputChars: number;
-  };
+  usage: AiSchemaUsageMetadata;
+}
+
+export class AiSchemaGenerationParseError extends Error {
+  readonly code: 'AI_SCHEMA_TRUNCATED_JSON' | 'AI_SCHEMA_INVALID_JSON';
+  readonly status: number;
+  readonly usage: AiSchemaUsageMetadata;
+  readonly truncated: boolean;
+
+  constructor(params: {
+    message: string;
+    code: 'AI_SCHEMA_TRUNCATED_JSON' | 'AI_SCHEMA_INVALID_JSON';
+    status?: number;
+    usage: AiSchemaUsageMetadata;
+    truncated: boolean;
+    cause?: unknown;
+  }) {
+    super(params.message, params.cause !== undefined ? { cause: params.cause } : undefined);
+    this.name = 'AiSchemaGenerationParseError';
+    this.code = params.code;
+    this.status = params.status ?? 502;
+    this.usage = params.usage;
+    this.truncated = params.truncated;
+  }
 }
 
 export const DB_SCHEMA_AI_MODEL_ID = 'gemini-4-hydrogen';
 export const DB_SCHEMA_AI_PROVIDER_ID = 'gemini';
+
+export function buildDbSchemaSystemInstruction(params: {
+  targetSchema: string;
+  scopeName: string;
+  existingTables: Array<{ name: string; schema: string; columns: Array<{ name: string; type: string }> }>;
+}): string {
+  const existingSummary = params.existingTables
+    .map((t) => `${t.schema}.${t.name}(${t.columns.map((c) => `${c.name}:${c.type}`).join(', ')})`)
+    .join('\n');
+
+  return [
+    'You are the ProjectForge AI Database Architect specializing in PostgreSQL and Supabase schemas.',
+    `Target database scope: "${params.scopeName}" (default schema: "${params.targetSchema}").`,
+    'Design normalized PostgreSQL tables with explicit primary keys (uuid or bigint), foreign key references, unique constraints, sensible defaults, and Row Level Security enabled by default.',
+    'Generate a clean, idempotent PostgreSQL SQL migration using CREATE SCHEMA IF NOT EXISTS, CREATE TABLE IF NOT EXISTS, foreign key REFERENCES, indexes, and ALTER TABLE ... ENABLE ROW LEVEL SECURITY.',
+    'Keep identifiers snake_case and only use standard PostgreSQL types: uuid, text, varchar(255), integer, bigint, numeric, boolean, timestamptz, jsonb.',
+    'If the user explicitly requests dropping/truncating/deleting tables or columns, include those statements in the SQL migration; otherwise prefer additive non-destructive migrations.',
+    existingSummary ? `Existing tables in scope:\n${existingSummary}` : 'No existing tables yet.',
+  ].join('\n');
+}
 
 export function buildDbSchemaPromptInputChars(params: {
   prompt: string;
@@ -48,11 +93,54 @@ export function buildDbSchemaPromptInputChars(params: {
   scopeName: string;
   existingTables: Array<{ name: string; schema: string; columns: Array<{ name: string; type: string }> }>;
 }): number {
-  const existingSummary = params.existingTables
-    .map((t) => `${t.schema}.${t.name}(${t.columns.map((c) => `${c.name}:${c.type}`).join(', ')})`)
-    .join('\n');
-  // Approximate system instruction + existing table summary + user prompt length
-  return 720 + params.scopeName.length + params.targetSchema.length + existingSummary.length + params.prompt.trim().length;
+  const systemInstruction = buildDbSchemaSystemInstruction(params);
+  return systemInstruction.length + params.prompt.trim().length;
+}
+
+function extractDbSchemaUsage(params: {
+  rawMeta?: {
+    promptTokenCount?: number;
+    candidatesTokenCount?: number;
+    totalTokenCount?: number;
+  } | null;
+  inputChars: number;
+  outputChars: number;
+}): AiSchemaUsageMetadata {
+  const { rawMeta, inputChars, outputChars } = params;
+  const hasProviderMeta =
+    rawMeta &&
+    (typeof rawMeta.promptTokenCount === 'number' ||
+      typeof rawMeta.candidatesTokenCount === 'number' ||
+      typeof rawMeta.totalTokenCount === 'number');
+
+  if (hasProviderMeta && rawMeta) {
+    const inputTokens = Math.max(0, Math.floor(rawMeta.promptTokenCount ?? 0));
+    const outputTokens = Math.max(0, Math.floor(rawMeta.candidatesTokenCount ?? 0));
+    const totalTokens = Math.max(
+      1,
+      inputTokens + outputTokens,
+      Math.floor(rawMeta.totalTokenCount ?? 0)
+    );
+    return {
+      inputTokens,
+      outputTokens,
+      totalTokens,
+      source: 'provider',
+      inputChars,
+      outputChars,
+    };
+  }
+
+  const inputTokens = Math.max(1, Math.ceil(inputChars / 4));
+  const outputTokens = Math.max(0, Math.ceil(outputChars / 4));
+  return {
+    inputTokens,
+    outputTokens,
+    totalTokens: Math.max(25, inputTokens + outputTokens),
+    source: 'estimated',
+    inputChars,
+    outputChars,
+  };
 }
 
 export async function generateAiDatabaseSchema(params: {
@@ -61,6 +149,7 @@ export async function generateAiDatabaseSchema(params: {
   scopeName: string;
   existingTables: Array<{ name: string; schema: string; columns: Array<{ name: string; type: string }> }>;
   maxOutputTokens?: number;
+  signal?: AbortSignal;
   geminiModelsOverride?: Pick<GoogleGenAI, 'models'>;
 }): Promise<AiSchemaGenerationResult> {
   if (!params.geminiModelsOverride) {
@@ -74,26 +163,21 @@ export async function generateAiDatabaseSchema(params: {
   }
 
   const ai = params.geminiModelsOverride ?? getSharedGeminiClient();
-
-  const existingSummary = params.existingTables
-    .map((t) => `${t.schema}.${t.name}(${t.columns.map((c) => `${c.name}:${c.type}`).join(', ')})`)
-    .join('\n');
-
-  const systemInstruction = [
-    'You are the ProjectForge AI Database Architect specializing in PostgreSQL and Supabase schemas.',
-    `Target database scope: "${params.scopeName}" (default schema: "${params.targetSchema}").`,
-    'Design normalized PostgreSQL tables with explicit primary keys (uuid or bigint), foreign key references, unique constraints, sensible defaults, and Row Level Security enabled by default.',
-    'Generate a clean, idempotent PostgreSQL SQL migration using CREATE SCHEMA IF NOT EXISTS, CREATE TABLE IF NOT EXISTS, foreign key REFERENCES, indexes, and ALTER TABLE ... ENABLE ROW LEVEL SECURITY.',
-    'Keep identifiers snake_case and only use standard PostgreSQL types: uuid, text, varchar(255), integer, bigint, numeric, boolean, timestamptz, jsonb.',
-    'If the user explicitly requests dropping/truncating/deleting tables or columns, include those statements in the SQL migration; otherwise prefer additive non-destructive migrations.',
-    existingSummary ? `Existing tables in scope:\n${existingSummary}` : 'No existing tables yet.',
-  ].join('\n');
+  const trimmedPrompt = params.prompt.trim();
+  const systemInstruction = buildDbSchemaSystemInstruction({
+    targetSchema: params.targetSchema,
+    scopeName: params.scopeName,
+    existingTables: params.existingTables,
+  });
 
   const response = await ai.models.generateContent({
     model: DB_SCHEMA_AI_MODEL_ID,
-    contents: params.prompt.trim(),
+    contents: trimmedPrompt,
     config: {
       systemInstruction,
+      // Note: @google/genai GenerateContentConfig.abortSignal cancels the client HTTP await only;
+      // server-side model execution in Gemini may still incur token usage if already in flight.
+      ...(params.signal ? { abortSignal: params.signal } : {}),
       ...(typeof params.maxOutputTokens === 'number' && params.maxOutputTokens > 0
         ? { maxOutputTokens: Math.max(256, Math.floor(params.maxOutputTokens)) }
         : {}),
@@ -139,55 +223,52 @@ export async function generateAiDatabaseSchema(params: {
     },
   });
 
+  // Capture provider usage BEFORE JSON parsing so truncated or malformed outputs still settle consumed usage.
   const rawText = (response.text ?? '').trim();
-  const parsed = JSON.parse(rawText || '{}') as {
+  const inputChars = systemInstruction.length + trimmedPrompt.length;
+  const outputChars = rawText.length;
+  const usage = extractDbSchemaUsage({
+    rawMeta: response.usageMetadata,
+    inputChars,
+    outputChars,
+  });
+
+  let parsed: {
     migrationName?: string;
     explanation?: string;
     sqlMigration?: string;
     tables?: GeneratedTableSpec[];
-  };
+  } = {};
+
+  if (rawText.length > 0) {
+    try {
+      const rawParsed: unknown = JSON.parse(rawText);
+      if (!rawParsed || typeof rawParsed !== 'object' || Array.isArray(rawParsed)) {
+        throw new Error('Schema response JSON must be an object.');
+      }
+      parsed = rawParsed as typeof parsed;
+    } catch (parseErr) {
+      const finishReason = String(
+        (response as { candidates?: Array<{ finishReason?: unknown }> }).candidates?.[0]?.finishReason ?? ''
+      ).toUpperCase();
+      const isTruncated =
+        finishReason === 'MAX_TOKENS' ||
+        (rawText.startsWith('{') && !rawText.endsWith('}'));
+      throw new AiSchemaGenerationParseError({
+        message: isTruncated
+          ? 'AI schema generation output was truncated before valid JSON completed. Retry with a narrower prompt.'
+          : 'AI schema generation returned malformed JSON.',
+        code: isTruncated ? 'AI_SCHEMA_TRUNCATED_JSON' : 'AI_SCHEMA_INVALID_JSON',
+        status: 502,
+        usage,
+        truncated: isTruncated,
+        cause: parseErr,
+      });
+    }
+  }
 
   const sqlMigration = parsed.sqlMigration?.trim() || '';
   const safety = analyzeSqlSafety(sqlMigration);
-  const inputChars = systemInstruction.length + params.prompt.trim().length;
-  const outputChars = rawText.length;
-
-  const rawMeta = response.usageMetadata;
-  const hasProviderMeta =
-    rawMeta &&
-    (typeof rawMeta.promptTokenCount === 'number' ||
-      typeof rawMeta.candidatesTokenCount === 'number' ||
-      typeof rawMeta.totalTokenCount === 'number');
-
-  let usage: AiSchemaGenerationResult['usage'];
-  if (hasProviderMeta) {
-    const inputTokens = Math.max(0, Math.floor(rawMeta.promptTokenCount ?? 0));
-    const outputTokens = Math.max(0, Math.floor(rawMeta.candidatesTokenCount ?? 0));
-    const totalTokens = Math.max(
-      1,
-      inputTokens + outputTokens,
-      Math.floor(rawMeta.totalTokenCount ?? 0)
-    );
-    usage = {
-      inputTokens,
-      outputTokens,
-      totalTokens,
-      source: 'provider',
-      inputChars,
-      outputChars,
-    };
-  } else {
-    const inputTokens = Math.max(1, Math.ceil(inputChars / 4));
-    const outputTokens = Math.max(0, Math.ceil(outputChars / 4));
-    usage = {
-      inputTokens,
-      outputTokens,
-      totalTokens: Math.max(25, inputTokens + outputTokens),
-      source: 'estimated',
-      inputChars,
-      outputChars,
-    };
-  }
 
   return {
     migrationName: parsed.migrationName?.trim() || `ai_migration_${Date.now()}`,

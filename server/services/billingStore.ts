@@ -148,7 +148,12 @@ export interface CreditTransactionRecord {
 }
 
 export type AiCreditReservationEndpoint = 'ai_chat' | 'db_ai_generate' | 'legacy';
-export type AiCreditReservationStatus = 'reserved' | 'settled' | 'released' | 'expired';
+export type AiCreditReservationStatus =
+  | 'reserved'
+  | 'settlement_pending'
+  | 'settled'
+  | 'released'
+  | 'expired';
 
 export interface AiCreditReservationRecord {
   id: string;
@@ -168,6 +173,9 @@ export interface AiCreditReservationRecord {
   status: AiCreditReservationStatus;
   wasLateSettlement: boolean;
   releaseReason: string | null;
+  settlementError?: string | null;
+  settlementAttempts?: number;
+  lastSettlementAttemptAt?: string | null;
   expiresAt: string;
   heartbeatAt: string;
   createdAt: string;
@@ -192,6 +200,8 @@ export interface ReserveAiCreditsResult {
   idempotent?: boolean;
   reservationId?: string;
   requestId?: string;
+  modelId?: string;
+  providerId?: string;
   reservedCredits?: number;
   reapedCredits?: number;
   status?: AiCreditReservationStatus;
@@ -256,6 +266,36 @@ export interface ReleaseAiCreditReservationResult {
   status?: AiCreditReservationStatus;
   refundedCredits?: number;
   balanceAfter?: number;
+  code?: string;
+}
+
+export interface MarkAiReservationSettlementPendingInput {
+  userId: string;
+  requestId: string;
+  modelId: string;
+  providerId: string;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  usageSource: 'provider' | 'estimated';
+  errorMessage?: string | null;
+}
+
+export interface MarkAiReservationSettlementPendingResult {
+  ok: boolean;
+  markedPending: boolean;
+  status?: AiCreditReservationStatus;
+  settlementAttempts?: number;
+  lastSettlementAttemptAt?: string;
+  code?: string;
+}
+
+export interface ReconcilePendingAiSettlementsResult {
+  ok: boolean;
+  reconciledCount: number;
+  failedCount: number;
+  skippedCount: number;
+  processedIds: string[];
   code?: string;
 }
 
@@ -412,6 +452,13 @@ export interface BillingRepository {
     requestId: string,
     reason?: string
   ): Promise<ReleaseAiCreditReservationResult>;
+  markAiReservationSettlementPending?(
+    input: MarkAiReservationSettlementPendingInput
+  ): Promise<MarkAiReservationSettlementPendingResult>;
+  reconcilePendingAiSettlements?(
+    userId?: string | null,
+    limit?: number
+  ): Promise<ReconcilePendingAiSettlementsResult>;
   reapExpiredAiReservations(limit?: number): Promise<number>;
   adjustUserCreditsAtomic(
     input: AdjustUserCreditsAtomicInput
@@ -1776,6 +1823,41 @@ function createSupabaseBillingRepository(): BillingRepository {
       return data as ReleaseAiCreditReservationResult;
     },
 
+    async markAiReservationSettlementPending(input) {
+      const client = getSupabaseAdminClient();
+      const { data, error } = await client.rpc('mark_ai_reservation_settlement_pending', {
+        p_user_id: input.userId,
+        p_request_id: input.requestId,
+        p_model_id: input.modelId,
+        p_provider_id: input.providerId,
+        p_input_tokens: input.inputTokens,
+        p_output_tokens: input.outputTokens,
+        p_total_tokens: input.totalTokens,
+        p_usage_source: input.usageSource,
+        p_error_message: input.errorMessage ?? null,
+      });
+      if (error) throwBillingDbError('mark_ai_reservation_settlement_pending', error);
+      if (!data || typeof data !== 'object') {
+        throwBillingDbError('mark_ai_reservation_settlement_pending', {
+          message: 'Empty RPC response',
+        });
+      }
+      return data as MarkAiReservationSettlementPendingResult;
+    },
+
+    async reconcilePendingAiSettlements(userId = null, limit = 50) {
+      const client = getSupabaseAdminClient();
+      const { data, error } = await client.rpc('reconcile_pending_ai_settlements', {
+        p_user_id: userId ?? null,
+        p_limit: limit,
+      });
+      if (error) throwBillingDbError('reconcile_pending_ai_settlements', error);
+      if (!data || typeof data !== 'object') {
+        throwBillingDbError('reconcile_pending_ai_settlements', { message: 'Empty RPC response' });
+      }
+      return data as ReconcilePendingAiSettlementsResult;
+    },
+
     async reapExpiredAiReservations(limit = 100) {
       const client = getSupabaseAdminClient();
       const { data, error } = await client.rpc('reap_expired_ai_reservations', {
@@ -1875,12 +1957,26 @@ export function createInMemoryAtomicBillingMethods(store: InMemoryAtomicBillingB
   | 'extendAiCreditReservation'
   | 'settleAiUsage'
   | 'releaseAiCreditReservation'
+  | 'markAiReservationSettlementPending'
+  | 'reconcilePendingAiSettlements'
   | 'reapExpiredAiReservations'
   | 'adjustUserCreditsAtomic'
   | 'incrementCloudUsageAtomic'
   | 'assertAndRecordDeploymentAtomic'
 > {
-  return {
+  const methods: Pick<
+    BillingRepository,
+    | 'reserveAiCredits'
+    | 'extendAiCreditReservation'
+    | 'settleAiUsage'
+    | 'releaseAiCreditReservation'
+    | 'markAiReservationSettlementPending'
+    | 'reconcilePendingAiSettlements'
+    | 'reapExpiredAiReservations'
+    | 'adjustUserCreditsAtomic'
+    | 'incrementCloudUsageAtomic'
+    | 'assertAndRecordDeploymentAtomic'
+  > = {
     async reserveAiCredits(input) {
       if (!isNonBlankString(input?.userId) || !isNonBlankString(input?.requestId)) {
         return { ok: false, code: 'INVALID_ARGUMENT' };
@@ -1920,6 +2016,8 @@ export function createInMemoryAtomicBillingMethods(store: InMemoryAtomicBillingB
           idempotent: true,
           reservationId: existing.id,
           requestId: existing.requestId,
+          modelId: existing.modelId,
+          providerId: existing.providerId,
           reservedCredits: existing.reservedCredits,
           status: existing.status,
           expiresAt: existing.expiresAt,
@@ -1997,6 +2095,9 @@ export function createInMemoryAtomicBillingMethods(store: InMemoryAtomicBillingB
         status: 'reserved',
         wasLateSettlement: false,
         releaseReason: null,
+        settlementError: null,
+        settlementAttempts: 0,
+        lastSettlementAttemptAt: null,
         expiresAt,
         heartbeatAt: nowIso,
         createdAt: nowIso,
@@ -2010,6 +2111,8 @@ export function createInMemoryAtomicBillingMethods(store: InMemoryAtomicBillingB
         idempotent: false,
         reservationId: resId,
         requestId: input.requestId,
+        modelId: input.modelId,
+        providerId: input.providerId,
         reservedCredits: input.reserveAmount,
         reapedCredits: Number(reapedCredits),
         status: 'reserved',
@@ -2167,8 +2270,9 @@ export function createInMemoryAtomicBillingMethods(store: InMemoryAtomicBillingB
         };
       }
 
-      const wasLate = res.status !== 'reserved';
-      const effectiveReserved = wasLate ? 0 : res.reservedCredits;
+      const hasHeldCredits = res.status === 'reserved' || res.status === 'settlement_pending';
+      const wasLate = !hasHeldCredits;
+      const effectiveReserved = hasHeldCredits ? res.reservedCredits : 0;
       const delta = BigInt(input.creditsCost) - BigInt(effectiveReserved);
       let newBalanceBig: bigint;
       let totalCharged: number;
@@ -2262,6 +2366,7 @@ export function createInMemoryAtomicBillingMethods(store: InMemoryAtomicBillingB
       res.totalTokens = input.totalTokens;
       res.usageSource = input.usageSource;
       res.wasLateSettlement = wasLate;
+      res.settlementError = null;
       res.settledAt = nowIso;
       store.commit?.();
 
@@ -2322,6 +2427,157 @@ export function createInMemoryAtomicBillingMethods(store: InMemoryAtomicBillingB
         status: 'released',
         refundedCredits: res.reservedCredits,
         balanceAfter: Number(nextBig),
+      };
+    },
+
+    async markAiReservationSettlementPending(input) {
+      if (!isNonBlankString(input?.userId) || !isNonBlankString(input?.requestId)) {
+        return { ok: false, markedPending: false, code: 'INVALID_ARGUMENT' };
+      }
+      if (!isStrictInt(input.inputTokens) || input.inputTokens < 0 || input.inputTokens > INT4_MAX) {
+        return { ok: false, markedPending: false, code: 'INVALID_INPUT_TOKENS' };
+      }
+      if (!isStrictInt(input.outputTokens) || input.outputTokens < 0 || input.outputTokens > INT4_MAX) {
+        return { ok: false, markedPending: false, code: 'INVALID_OUTPUT_TOKENS' };
+      }
+      const ioSum = BigInt(input.inputTokens) + BigInt(input.outputTokens);
+      if (
+        !isStrictInt(input.totalTokens) ||
+        input.totalTokens < 1 ||
+        input.totalTokens > INT4_MAX ||
+        BigInt(input.totalTokens) < ioSum
+      ) {
+        return { ok: false, markedPending: false, code: 'INVALID_TOTAL_TOKENS' };
+      }
+      if (!ALLOWED_USAGE_SOURCES.has(input.usageSource)) {
+        return { ok: false, markedPending: false, code: 'INVALID_USAGE_SOURCE' };
+      }
+      if (typeof input.providerId !== 'string' || !ALLOWED_PROVIDERS.has(input.providerId)) {
+        return { ok: false, markedPending: false, code: 'INVALID_PROVIDER_ID' };
+      }
+      if (typeof input.modelId !== 'string' || !MODEL_ID_REGEX.test(input.modelId)) {
+        return { ok: false, markedPending: false, code: 'INVALID_MODEL_ID' };
+      }
+      if (!store.getCreditBalance(input.userId)) {
+        return { ok: false, markedPending: false, code: 'BALANCE_NOT_INITIALIZED' };
+      }
+      const res = store.getReservations().find((r) => r.requestId === input.requestId);
+      if (!res) {
+        return { ok: false, markedPending: false, code: 'RESERVATION_NOT_FOUND' };
+      }
+      if (res.userId !== input.userId) {
+        return { ok: false, markedPending: false, code: 'RESERVATION_OWNERSHIP_MISMATCH' };
+      }
+      if (res.providerId !== input.providerId || res.modelId !== input.modelId) {
+        return { ok: false, markedPending: false, code: 'RESERVATION_METADATA_MISMATCH' };
+      }
+      if (res.status === 'settled') {
+        return {
+          ok: true,
+          markedPending: false,
+          status: 'settled',
+          settlementAttempts: res.settlementAttempts ?? 0,
+        };
+      }
+      if (res.status !== 'reserved' && res.status !== 'settlement_pending') {
+        return {
+          ok: false,
+          markedPending: false,
+          status: res.status,
+          code: 'RESERVATION_NOT_RECOVERABLE',
+        };
+      }
+
+      const nowIso = new Date().toISOString();
+      const safeErr =
+        typeof input.errorMessage === 'string' && input.errorMessage.trim()
+          ? input.errorMessage.trim().slice(0, 500)
+          : res.settlementError ?? 'settlement_failed';
+      res.status = 'settlement_pending';
+      res.tokensInput = input.inputTokens;
+      res.tokensOutput = input.outputTokens;
+      res.totalTokens = input.totalTokens;
+      res.usageSource = input.usageSource;
+      res.settlementError = safeErr;
+      res.settlementAttempts = (res.settlementAttempts ?? 0) + 1;
+      res.lastSettlementAttemptAt = nowIso;
+      store.commit?.();
+
+      return {
+        ok: true,
+        markedPending: true,
+        status: 'settlement_pending',
+        settlementAttempts: res.settlementAttempts,
+        lastSettlementAttemptAt: nowIso,
+      };
+    },
+
+    async reconcilePendingAiSettlements(userId = null, limit = 50) {
+      if (!isStrictInt(limit) || limit < 1 || limit > 500) {
+        return {
+          ok: false,
+          reconciledCount: 0,
+          failedCount: 0,
+          skippedCount: 0,
+          processedIds: [],
+          code: 'INVALID_LIMIT',
+        };
+      }
+      const userFilter = typeof userId === 'string' && userId.trim() ? userId.trim() : null;
+      const pending = store
+        .getReservations()
+        .filter((r) => r.status === 'settlement_pending' && (!userFilter || r.userId === userFilter))
+        .sort((a, b) => {
+          const tA = new Date(a.lastSettlementAttemptAt ?? a.createdAt).getTime();
+          const tB = new Date(b.lastSettlementAttemptAt ?? b.createdAt).getTime();
+          return tA - tB;
+        })
+        .slice(0, limit);
+
+      let reconciledCount = 0;
+      let failedCount = 0;
+      let skippedCount = 0;
+      const processedIds: string[] = [];
+
+      for (const rec of pending) {
+        if (
+          rec.totalTokens < 1 ||
+          BigInt(rec.totalTokens) < BigInt(rec.tokensInput) + BigInt(rec.tokensOutput) ||
+          !rec.usageSource
+        ) {
+          skippedCount += 1;
+          continue;
+        }
+        const expectedCost = Math.min(20, Math.max(1, Math.ceil(rec.totalTokens / 500)));
+        const settled = await methods.settleAiUsage({
+          userId: rec.userId,
+          requestId: rec.requestId,
+          periodKey: rec.periodKey,
+          modelId: rec.modelId,
+          providerId: rec.providerId,
+          inputTokens: rec.tokensInput,
+          outputTokens: rec.tokensOutput,
+          totalTokens: rec.totalTokens,
+          usageSource: rec.usageSource,
+          creditsCost: expectedCost,
+        });
+        if (settled.ok) {
+          reconciledCount += 1;
+          processedIds.push(rec.requestId);
+        } else {
+          failedCount += 1;
+          rec.settlementAttempts = (rec.settlementAttempts ?? 0) + 1;
+          rec.lastSettlementAttemptAt = new Date().toISOString();
+          rec.settlementError = settled.code || rec.settlementError || 'settlement_failed';
+        }
+      }
+      if (reconciledCount > 0 || failedCount > 0) store.commit?.();
+      return {
+        ok: true,
+        reconciledCount,
+        failedCount,
+        skippedCount,
+        processedIds,
       };
     },
 
@@ -2649,6 +2905,7 @@ export function createInMemoryAtomicBillingMethods(store: InMemoryAtomicBillingB
       };
     },
   };
+  return methods;
 }
 
 // --- In-Memory / Local Fallback Repository (Used ONLY when Supabase DB is not configured) ---

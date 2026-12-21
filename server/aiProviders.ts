@@ -253,10 +253,23 @@ export interface StreamAICodingResult {
   provider: AIProviderId;
   modelId: string;
   mode: AIMode;
+  /** Exact input-character count of the built provider request (instructions, manifest, history, prompt, attachments, framing). */
+  inputChars: number;
+  /** Provider-reported input tokens when captured (e.g. Anthropic message_start), even if output fell back to estimated. */
+  providerInputTokens?: number;
   usage: AITokenUsage;
   aborted: boolean;
   interactionId?: string;
   contextBudget: ContextBudgetSummary;
+}
+
+export interface PreparedAICodingRequest {
+  modelDef: ProviderModelDefinition;
+  mode: AIMode;
+  systemInstruction: string;
+  messages: ChatHistoryTurn[];
+  contextBudget: ContextBudgetSummary;
+  inputChars: number;
 }
 
 export type GeminiInteractionsClient = Pick<GoogleGenAI, 'interactions'>;
@@ -924,6 +937,7 @@ function buildEstimatedUsage(inputChars: number, outputChars: number): AITokenUs
 
 interface ProviderStreamOutcome {
   usage?: AITokenUsage;
+  providerInputTokens?: number;
   aborted: boolean;
   interactionId?: string;
   outputChars: number;
@@ -1191,7 +1205,8 @@ async function streamAnthropic(
   signal: AbortSignal,
   onTextChunk: (delta: string) => void,
   fetchFn: typeof fetch = fetch,
-  maxOutputTokens?: number
+  maxOutputTokens?: number,
+  totalInputChars = 0
 ): Promise<ProviderStreamOutcome> {
   if (signal.aborted) {
     return { aborted: true, outputChars: 0 };
@@ -1211,18 +1226,71 @@ async function streamAnthropic(
   }
 
   let outputChars = 0;
-  let inputTokens: number | undefined;
-  let outputTokens: number | undefined;
+  let uncachedInputTokens: number | undefined;
+  let cacheCreationInputTokens: number | undefined;
+  let cacheReadInputTokens: number | undefined;
+  let finalOutputTokens: number | undefined;
+  let hasFinalOutputUsage = false;
 
-  const buildAnthropicUsage = (): AITokenUsage | undefined => {
-    if (inputTokens === undefined && outputTokens === undefined) return undefined;
-    const safeIn = Math.max(0, Math.floor(inputTokens ?? 0));
-    const safeOut = Math.max(0, Math.floor(outputTokens ?? 0));
+  const getReliableInputTokens = (): number | undefined => {
+    if (
+      uncachedInputTokens === undefined &&
+      cacheCreationInputTokens === undefined &&
+      cacheReadInputTokens === undefined
+    ) {
+      return undefined;
+    }
+    return (
+      Math.max(0, Math.floor(uncachedInputTokens ?? 0)) +
+      Math.max(0, Math.floor(cacheCreationInputTokens ?? 0)) +
+      Math.max(0, Math.floor(cacheReadInputTokens ?? 0))
+    );
+  };
+
+  const buildAnthropicOutcomeUsage = (): {
+    usage: AITokenUsage | undefined;
+    providerInputTokens: number | undefined;
+  } => {
+    const providerInputTokens = getReliableInputTokens();
+    const safeCached =
+      typeof cacheReadInputTokens === 'number'
+        ? Math.max(0, Math.floor(cacheReadInputTokens))
+        : undefined;
+
+    if (hasFinalOutputUsage && typeof finalOutputTokens === 'number') {
+      const safeIn =
+        providerInputTokens ?? Math.max(1, Math.ceil(Math.max(0, totalInputChars) / 4));
+      const safeOut = Math.max(0, Math.floor(finalOutputTokens));
+      return {
+        providerInputTokens,
+        usage: {
+          inputTokens: safeIn,
+          outputTokens: safeOut,
+          totalTokens: safeIn + safeOut,
+          ...(safeCached !== undefined ? { cachedTokens: safeCached } : {}),
+          source: 'provider',
+        },
+      };
+    }
+
+    // Stream ended or interrupted before message_delta delivered final output_tokens:
+    // preserve reliable provider input tokens (if available) and estimate output from outputChars.
+    if (providerInputTokens === undefined && outputChars === 0) {
+      return { usage: undefined, providerInputTokens: undefined };
+    }
+
+    const safeIn =
+      providerInputTokens ?? Math.max(1, Math.ceil(Math.max(0, totalInputChars) / 4));
+    const estOut = outputChars > 0 ? Math.max(1, Math.ceil(outputChars / 4)) : 0;
     return {
-      inputTokens: safeIn,
-      outputTokens: safeOut,
-      totalTokens: safeIn + safeOut,
-      source: 'provider',
+      providerInputTokens,
+      usage: {
+        inputTokens: safeIn,
+        outputTokens: estOut,
+        totalTokens: safeIn + estOut,
+        ...(safeCached !== undefined ? { cachedTokens: safeCached } : {}),
+        source: 'estimated',
+      },
     };
   };
 
@@ -1259,7 +1327,13 @@ async function streamAnthropic(
     while (true) {
       if (signal.aborted) {
         await reader.cancel().catch(() => {});
-        return { aborted: true, usage: buildAnthropicUsage(), outputChars };
+        const built = buildAnthropicOutcomeUsage();
+        return {
+          aborted: true,
+          usage: built.usage,
+          providerInputTokens: built.providerInputTokens,
+          outputChars,
+        };
       }
       const { done, value } = await reader.read();
       if (done) break;
@@ -1275,20 +1349,55 @@ async function streamAnthropic(
           const parsed = JSON.parse(payload) as {
             type?: string;
             delta?: { type?: string; text?: string };
-            message?: { usage?: { input_tokens?: number; output_tokens?: number } };
-            usage?: { input_tokens?: number; output_tokens?: number };
+            message?: {
+              usage?: {
+                input_tokens?: number;
+                cache_creation_input_tokens?: number;
+                cache_read_input_tokens?: number;
+                output_tokens?: number;
+              };
+            };
+            usage?: {
+              input_tokens?: number;
+              cache_creation_input_tokens?: number;
+              cache_read_input_tokens?: number;
+              output_tokens?: number;
+            };
             error?: { type?: string; message?: string };
           };
           if (parsed.type === 'message_start') {
-            if (typeof parsed.message?.usage?.input_tokens === 'number') {
-              inputTokens = parsed.message.usage.input_tokens;
+            const msgUsage = parsed.message?.usage;
+            if (typeof msgUsage?.input_tokens === 'number') {
+              uncachedInputTokens = msgUsage.input_tokens;
             }
-            if (typeof parsed.message?.usage?.output_tokens === 'number') {
-              outputTokens = parsed.message.usage.output_tokens;
+            if (typeof msgUsage?.cache_creation_input_tokens === 'number') {
+              cacheCreationInputTokens = msgUsage.cache_creation_input_tokens;
             }
+            if (typeof msgUsage?.cache_read_input_tokens === 'number') {
+              cacheReadInputTokens = msgUsage.cache_read_input_tokens;
+            }
+            // Deliberately ignore message_start.message.usage.output_tokens (initial placeholder, e.g. 1);
+            // final provider output_tokens arrives only in message_delta.
           } else if (parsed.type === 'message_delta') {
-            if (typeof parsed.usage?.output_tokens === 'number') {
-              outputTokens = parsed.usage.output_tokens;
+            const deltaUsage = parsed.usage;
+            if (typeof deltaUsage?.input_tokens === 'number') {
+              uncachedInputTokens = Math.max(uncachedInputTokens ?? 0, deltaUsage.input_tokens);
+            }
+            if (typeof deltaUsage?.cache_creation_input_tokens === 'number') {
+              cacheCreationInputTokens = Math.max(
+                cacheCreationInputTokens ?? 0,
+                deltaUsage.cache_creation_input_tokens
+              );
+            }
+            if (typeof deltaUsage?.cache_read_input_tokens === 'number') {
+              cacheReadInputTokens = Math.max(
+                cacheReadInputTokens ?? 0,
+                deltaUsage.cache_read_input_tokens
+              );
+            }
+            if (typeof deltaUsage?.output_tokens === 'number') {
+              finalOutputTokens = deltaUsage.output_tokens;
+              hasFinalOutputUsage = true;
             }
           } else if (parsed.type === 'content_block_delta' && parsed.delta?.text) {
             outputChars += parsed.delta.text.length;
@@ -1309,21 +1418,36 @@ async function streamAnthropic(
       }
     }
 
-    return { aborted: signal.aborted, usage: buildAnthropicUsage(), outputChars };
+    const built = buildAnthropicOutcomeUsage();
+    return {
+      aborted: signal.aborted,
+      usage: built.usage,
+      providerInputTokens: built.providerInputTokens,
+      outputChars,
+    };
   } catch (err) {
     if (isBillingMaintenanceError(err)) {
       throw err;
     }
     if (isAbortLikeError(err, signal)) {
-      return { aborted: true, usage: buildAnthropicUsage(), outputChars };
+      const built = buildAnthropicOutcomeUsage();
+      return {
+        aborted: true,
+        usage: built.usage,
+        providerInputTokens: built.providerInputTokens,
+        outputChars,
+      };
     }
     throw normalizeProviderError(err, 'anthropic');
   }
 }
 
-export async function streamAICodingResponse(
-  params: StreamChatParams
-): Promise<StreamAICodingResult> {
+export function prepareAICodingRequest(
+  params: Omit<
+    StreamChatParams,
+    'signal' | 'onTextChunk' | 'maxOutputTokens' | 'geminiClientOverride' | 'fetchOverride'
+  >
+): PreparedAICodingRequest {
   const modelDef = findModelDefinition(params.modelId);
   if (!modelDef) {
     throw new AIProviderError({
@@ -1372,8 +1496,25 @@ export async function streamAICodingResponse(
     includedAttachments: sanitizedAttachments.filter((a) => a.content !== null).length,
   };
 
-  const totalInputChars =
-    systemInstruction.length + messages.reduce((acc, m) => acc + m.content.length, 0);
+  // Count full built systemInstruction + built messages + per-turn role/message framing
+  const inputChars =
+    systemInstruction.length +
+    messages.reduce((acc, m) => acc + m.role.length + 4 + m.content.length, 0);
+
+  return {
+    modelDef,
+    mode,
+    systemInstruction,
+    messages,
+    contextBudget,
+    inputChars,
+  };
+}
+
+export async function streamAICodingResponse(
+  params: StreamChatParams
+): Promise<StreamAICodingResult> {
+  const prepared = prepareAICodingRequest(params);
 
   const safeMaxOutputTokens =
     typeof params.maxOutputTokens === 'number' &&
@@ -1383,21 +1524,21 @@ export async function streamAICodingResponse(
       : undefined;
 
   let outcome: ProviderStreamOutcome;
-  if (modelDef.provider === 'gemini') {
+  if (prepared.modelDef.provider === 'gemini') {
     outcome = await streamGemini(
-      modelDef.id,
-      systemInstruction,
-      messages,
+      prepared.modelDef.id,
+      prepared.systemInstruction,
+      prepared.messages,
       params.signal,
       params.onTextChunk,
       params.geminiClientOverride,
       safeMaxOutputTokens
     );
-  } else if (modelDef.provider === 'openai') {
+  } else if (prepared.modelDef.provider === 'openai') {
     outcome = await streamOpenAI(
-      modelDef.id,
-      systemInstruction,
-      messages,
+      prepared.modelDef.id,
+      prepared.systemInstruction,
+      prepared.messages,
       params.signal,
       params.onTextChunk,
       params.fetchOverride,
@@ -1405,23 +1546,30 @@ export async function streamAICodingResponse(
     );
   } else {
     outcome = await streamAnthropic(
-      modelDef.id,
-      systemInstruction,
-      messages,
+      prepared.modelDef.id,
+      prepared.systemInstruction,
+      prepared.messages,
       params.signal,
       params.onTextChunk,
       params.fetchOverride,
-      safeMaxOutputTokens
+      safeMaxOutputTokens,
+      prepared.inputChars
     );
   }
 
+  const providerInputTokens =
+    outcome.providerInputTokens ??
+    (outcome.usage?.source === 'provider' ? outcome.usage.inputTokens : undefined);
+
   return {
-    provider: modelDef.provider,
-    modelId: modelDef.id,
-    mode,
-    usage: outcome.usage ?? buildEstimatedUsage(totalInputChars, outcome.outputChars),
+    provider: prepared.modelDef.provider,
+    modelId: prepared.modelDef.id,
+    mode: prepared.mode,
+    inputChars: prepared.inputChars,
+    ...(providerInputTokens !== undefined ? { providerInputTokens } : {}),
+    usage: outcome.usage ?? buildEstimatedUsage(prepared.inputChars, outcome.outputChars),
     aborted: outcome.aborted,
     ...(outcome.interactionId ? { interactionId: outcome.interactionId } : {}),
-    contextBudget,
+    contextBudget: prepared.contextBudget,
   };
 }

@@ -17,6 +17,7 @@ import {
   getProviderCatalogWithStatus,
   isBlockedSecretFilename,
   normalizeProviderError,
+  prepareAICodingRequest,
   sanitizePromptAttachments,
   streamAICodingResponse,
   validateModelAndProvider,
@@ -113,6 +114,7 @@ import {
   setDefaultBranch,
 } from './server/services/githubService.ts';
 import {
+  AiSchemaGenerationParseError,
   applyLiveMigration,
   buildDbSchemaPromptInputChars,
   DB_SCHEMA_AI_MODEL_ID,
@@ -166,6 +168,7 @@ import {
   computeAiReserveCredits,
   extendAiCreditReservationForRequest,
   getAiReservationTtlSeconds,
+  preserveAiReservationSettlementPendingForRequest,
   recordCloudUsage,
   releaseAiCreditReservationForRequest,
   reserveAiCreditsForRequest,
@@ -717,12 +720,28 @@ export function createApp(options?: CreateAppOptions): express.Express {
       return;
     }
 
-    const estimatedInputChars =
-      promptTrimmed.length +
-      (serverCustomSystemPrompt?.length ?? 0) +
-      validatedFiles.reduce((sum, f) => sum + f.path.length + f.content.length, 0) +
-      validatedHistory.reduce((sum, h) => sum + h.content.length, 0) +
-      validatedAttachments.reduce((sum, a) => sum + (a.content?.length ?? 0), 0);
+    const projectName =
+      typeof body.projectName === 'string' && body.projectName.trim()
+        ? body.projectName.trim().slice(0, 120)
+        : 'Workspace Project';
+    const framework =
+      typeof body.framework === 'string' && body.framework.trim()
+        ? body.framework.trim().slice(0, 80)
+        : 'React + Vite';
+
+    const preparedRequest = prepareAICodingRequest({
+      modelId: modelDef.id,
+      prompt: promptTrimmed,
+      mode: resolvedMode,
+      projectName,
+      framework,
+      files: validatedFiles,
+      history: validatedHistory,
+      activeFilePath,
+      attachments: validatedAttachments,
+      customSystemPrompt: serverCustomSystemPrompt,
+    });
+    const estimatedInputChars = preparedRequest.inputChars;
     const reserveAmount = computeAiReserveCredits(estimatedInputChars);
     const reservationTtlSeconds = getAiReservationTtlSeconds();
 
@@ -762,6 +781,73 @@ export function createApp(options?: CreateAppOptions): express.Express {
           requestId: idempotency.requestId,
           status: 'reserved',
           retryAfterSeconds: 2,
+        });
+        return;
+      }
+      if (reservation.status === 'settlement_pending') {
+        const storedInputTokens = reservation.inputTokens ?? 0;
+        const storedOutputTokens = reservation.outputTokens ?? 0;
+        const storedTotalTokens = reservation.totalTokens ?? 0;
+        if (storedTotalTokens >= 1) {
+          try {
+            const recovered = await settleAiUsageForRequest({
+              userId: wsUser.userId,
+              requestId: idempotency.requestId,
+              periodKey: reservation.periodKey ?? null,
+              modelId: reservation.modelId ?? modelDef.id,
+              providerId: reservation.providerId ?? modelDef.provider,
+              inputChars: estimatedInputChars,
+              outputChars: storedOutputTokens * 4,
+              actualInputTokens: storedInputTokens,
+              actualOutputTokens: storedOutputTokens,
+              actualTotalTokens: storedTotalTokens,
+              usageSource: reservation.usageSource ?? 'estimated',
+              preserveExactTokenCounts: true,
+            });
+            res.status(200).json({
+              ok: true,
+              idempotent: true,
+              recovered: true,
+              requestId: idempotency.requestId,
+              status: 'settled',
+              usage: {
+                inputTokens: recovered.inputTokens,
+                outputTokens: recovered.outputTokens,
+                totalTokens: recovered.estimatedTokens,
+                creditsUsed: recovered.creditsDeducted,
+                unbilledShortfall: recovered.unbilledShortfall,
+                source: recovered.usageSource,
+              },
+            });
+            return;
+          } catch (recoveryErr) {
+            await preserveAiReservationSettlementPendingForRequest({
+              userId: wsUser.userId,
+              requestId: idempotency.requestId,
+              periodKey: reservation.periodKey ?? null,
+              modelId: reservation.modelId ?? modelDef.id,
+              providerId: reservation.providerId ?? modelDef.provider,
+              inputChars: estimatedInputChars,
+              outputChars: storedOutputTokens * 4,
+              actualInputTokens: storedInputTokens,
+              actualOutputTokens: storedOutputTokens,
+              actualTotalTokens: storedTotalTokens,
+              usageSource: reservation.usageSource ?? 'estimated',
+              preserveExactTokenCounts: true,
+              error: recoveryErr,
+            });
+          }
+        }
+        res.setHeader('Retry-After', '2');
+        res.status(503).json({
+          ok: false,
+          code: 'BILLING_SETTLEMENT_PENDING',
+          error:
+            'Previous generation is awaiting credit settlement reconciliation. Please retry shortly.',
+          requestId: idempotency.requestId,
+          status: 'settlement_pending',
+          retryAfterSeconds: 2,
+          retryable: true,
         });
         return;
       }
@@ -857,16 +943,9 @@ export function createApp(options?: CreateAppOptions): express.Express {
     let rawOutput = '';
     let usageRecorded = false;
     let settlementAttempted = false;
+    let settlementCompleted = false;
+    let settlementPending = false;
     let reservationClosed = false;
-
-    const projectName =
-      typeof body.projectName === 'string' && body.projectName.trim()
-        ? body.projectName.trim().slice(0, 120)
-        : 'Workspace Project';
-    const framework =
-      typeof body.framework === 'string' && body.framework.trim()
-        ? body.framework.trim().slice(0, 80)
-        : 'React + Vite';
 
     try {
       const streamResult = await streamAICodingResponse({
@@ -891,6 +970,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
         },
       });
 
+      const settledInputChars = streamResult.inputChars || estimatedInputChars;
       const wasAborted = streamResult.aborted || abortController.signal.aborted;
       const hasGeneratedOutput = outputChars > 0 || streamResult.usage.outputTokens > 0;
       let creditsUsed = 0;
@@ -903,29 +983,116 @@ export function createApp(options?: CreateAppOptions): express.Express {
       if (hasGeneratedOutput && !usageRecorded) {
         usageRecorded = true;
         settlementAttempted = true;
-        const usage = await settleAiUsageForRequest({
-          userId: wsUser.userId,
-          requestId: idempotency.requestId,
-          periodKey: reservation.periodKey ?? null,
-          modelId: modelDef.id,
-          providerId: modelDef.provider,
-          inputChars: promptTrimmed.length,
-          outputChars,
-          actualInputTokens:
-            streamResult.usage.source === 'provider' ? streamResult.usage.inputTokens : undefined,
-          actualOutputTokens:
-            streamResult.usage.source === 'provider' ? streamResult.usage.outputTokens : undefined,
-          actualTotalTokens:
-            streamResult.usage.source === 'provider' ? streamResult.usage.totalTokens : undefined,
-          usageSource: streamResult.usage.source,
-        });
-        reservationClosed = true;
-        creditsUsed = usage.creditsDeducted;
-        unbilledShortfall = usage.unbilledShortfall;
-        recordedInputTokens = usage.inputTokens;
-        recordedOutputTokens = usage.outputTokens;
-        recordedTotalTokens = usage.estimatedTokens;
-        usageSource = usage.usageSource;
+        const actualInputTokens =
+          streamResult.usage.source === 'provider'
+            ? streamResult.usage.inputTokens
+            : streamResult.providerInputTokens;
+        const actualOutputTokens =
+          streamResult.usage.source === 'provider' ? streamResult.usage.outputTokens : undefined;
+        const actualTotalTokens =
+          streamResult.usage.source === 'provider' ? streamResult.usage.totalTokens : undefined;
+
+        try {
+          const usage = await settleAiUsageForRequest({
+            userId: wsUser.userId,
+            requestId: idempotency.requestId,
+            periodKey: reservation.periodKey ?? null,
+            modelId: modelDef.id,
+            providerId: modelDef.provider,
+            inputChars: settledInputChars,
+            outputChars,
+            actualInputTokens,
+            actualOutputTokens,
+            actualTotalTokens,
+            usageSource: streamResult.usage.source,
+          });
+          settlementCompleted = true;
+          reservationClosed = true;
+          creditsUsed = usage.creditsDeducted;
+          unbilledShortfall = usage.unbilledShortfall;
+          recordedInputTokens = usage.inputTokens;
+          recordedOutputTokens = usage.outputTokens;
+          recordedTotalTokens = usage.estimatedTokens;
+          usageSource = usage.usageSource;
+        } catch (settleErr) {
+          const recovery = await preserveAiReservationSettlementPendingForRequest({
+            userId: wsUser.userId,
+            requestId: idempotency.requestId,
+            periodKey: reservation.periodKey ?? null,
+            modelId: modelDef.id,
+            providerId: modelDef.provider,
+            inputChars: settledInputChars,
+            outputChars,
+            actualInputTokens,
+            actualOutputTokens,
+            actualTotalTokens,
+            usageSource: streamResult.usage.source,
+            error: settleErr,
+          });
+          settlementPending = true;
+
+          let persistedIds: { userMessageId?: string; assistantMessageId?: string } = {};
+          if (verifiedProjectId && (!wasAborted || hasGeneratedOutput)) {
+            const shouldParseChanges = resolvedMode !== 'ask' && !wasAborted;
+            const parsedChanges = shouldParseChanges
+              ? parseAiChangesBlockServer(rawOutput)
+              : {
+                  displayContent: rawOutput.trim(),
+                  changedFiles: [] as string[],
+                  pendingChanges: null,
+                };
+            try {
+              const savedTurn = await platformOps.recordAiChatTurn({
+                projectId: verifiedProjectId,
+                userId: wsUser.userId,
+                prompt: promptTrimmed,
+                providerId: modelDef.provider,
+                modelId: modelDef.id,
+                responseContent: parsedChanges.displayContent || rawOutput.trim(),
+                changedFiles: parsedChanges.changedFiles,
+                pendingChanges: parsedChanges.pendingChanges,
+                attachments: sanitizedAttachmentMeta,
+                tokensInput: recovery.inputTokens,
+                tokensOutput: recovery.outputTokens,
+                creditsUsed: 0,
+                aborted: wasAborted,
+                errorMessage:
+                  'AI generation completed, but credit settlement is pending reconciliation.',
+                errorCode: 'BILLING_SETTLEMENT_PENDING',
+              });
+              persistedIds = {
+                userMessageId: savedTurn.userMessage.id,
+                assistantMessageId: savedTurn.assistantMessage.id,
+              };
+            } catch {
+              // Non-fatal
+            }
+          }
+
+          sendEvent('error', {
+            ok: false,
+            code: 'BILLING_SETTLEMENT_PENDING',
+            message:
+              'Response generated, but credit settlement failed and is queued for reconciliation.',
+            requestId: idempotency.requestId,
+            status: recovery.status,
+            settlementPending: true,
+            retryable: true,
+            usage: {
+              inputTokens: recovery.inputTokens,
+              outputTokens: recovery.outputTokens,
+              totalTokens: recovery.totalTokens,
+              creditsUsed: 0,
+              unbilledShortfall: 0,
+              source: recovery.usageSource,
+            },
+            ...persistedIds,
+          });
+          if (!res.writableEnded && !res.destroyed) {
+            res.end();
+          }
+          return;
+        }
       } else if (!hasGeneratedOutput && !reservationClosed && !settlementAttempted) {
         reservationClosed = true;
         await releaseAiCreditReservationForRequest({
@@ -989,7 +1156,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
     } catch (err) {
       const normalized = normalizeProviderError(err, modelDef.provider);
       let creditsUsed = 0;
-      let recordedInputTokens = Math.max(1, Math.ceil(promptTrimmed.length / 4));
+      let recordedInputTokens = Math.max(1, Math.ceil(estimatedInputChars / 4));
       let recordedOutputTokens = Math.ceil(outputChars / 4);
 
       if (outputChars > 0 && !usageRecorded) {
@@ -1002,20 +1169,30 @@ export function createApp(options?: CreateAppOptions): express.Express {
             periodKey: reservation.periodKey ?? null,
             modelId: modelDef.id,
             providerId: modelDef.provider,
-            inputChars: promptTrimmed.length,
+            inputChars: estimatedInputChars,
             outputChars,
             usageSource: 'estimated',
           });
+          settlementCompleted = true;
           reservationClosed = true;
           creditsUsed = usage.creditsDeducted;
           recordedInputTokens = usage.inputTokens;
           recordedOutputTokens = usage.outputTokens;
         } catch (settleErr) {
-          console.error('[ProjectForge][Billing] Fail-closed settlement error on partial AI stream', {
+          const recovery = await preserveAiReservationSettlementPendingForRequest({
             userId: wsUser.userId,
             requestId: idempotency.requestId,
-            error: settleErr instanceof Error ? settleErr.message : String(settleErr),
+            periodKey: reservation.periodKey ?? null,
+            modelId: modelDef.id,
+            providerId: modelDef.provider,
+            inputChars: estimatedInputChars,
+            outputChars,
+            usageSource: 'estimated',
+            error: settleErr,
           });
+          settlementPending = true;
+          recordedInputTokens = recovery.inputTokens;
+          recordedOutputTokens = recovery.outputTokens;
         }
       } else if (!usageRecorded && !reservationClosed && !settlementAttempted) {
         reservationClosed = true;
@@ -1049,7 +1226,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
             tokensOutput: recordedOutputTokens,
             creditsUsed,
             errorMessage: normalized.message,
-            errorCode: normalized.code,
+            errorCode: settlementPending ? 'BILLING_SETTLEMENT_PENDING' : normalized.code,
           });
           persistedIds = {
             userMessageId: savedTurn.userMessage.id,
@@ -1075,6 +1252,13 @@ export function createApp(options?: CreateAppOptions): express.Express {
             provider: normalized.provider,
             envVar: normalized.envVar,
             retryable: normalized.retryable,
+            ...(settlementPending
+              ? {
+                  settlementPending: true,
+                  settlementCode: 'BILLING_SETTLEMENT_PENDING',
+                  requestId: idempotency.requestId,
+                }
+              : {}),
             ...persistedIds,
           });
         }
@@ -1085,16 +1269,16 @@ export function createApp(options?: CreateAppOptions): express.Express {
     } finally {
       heartbeatActive = false;
       clearInterval(heartbeatTimer);
-      if (!reservationClosed && !settlementAttempted) {
+      if (inFlightHeartbeats.size > 0) {
+        await Promise.allSettled(Array.from(inFlightHeartbeats));
+      }
+      if (!reservationClosed && !settlementAttempted && !settlementCompleted) {
         reservationClosed = true;
         await releaseAiCreditReservationForRequest({
           userId: wsUser.userId,
           requestId: idempotency.requestId,
           reason: 'unexpected_exit',
         }).catch(() => {});
-      }
-      if (inFlightHeartbeats.size > 0) {
-        await Promise.allSettled(Array.from(inFlightHeartbeats));
       }
     }
     });
@@ -1692,10 +1876,10 @@ export function createApp(options?: CreateAppOptions): express.Express {
       return;
     }
 
-    let clientDisconnected = false;
+    const abortController = new AbortController();
     res.on('close', () => {
       if (!res.writableEnded) {
-        clientDisconnected = true;
+        abortController.abort();
       }
     });
 
@@ -1761,6 +1945,73 @@ export function createApp(options?: CreateAppOptions): express.Express {
         });
         return;
       }
+      if (reservation.status === 'settlement_pending') {
+        const storedInputTokens = reservation.inputTokens ?? 0;
+        const storedOutputTokens = reservation.outputTokens ?? 0;
+        const storedTotalTokens = reservation.totalTokens ?? 0;
+        if (storedTotalTokens >= 1) {
+          try {
+            const recovered = await settleAiUsageForRequest({
+              userId: adminUser.userId,
+              requestId: idempotency.requestId,
+              periodKey: reservation.periodKey ?? null,
+              modelId: reservation.modelId ?? DB_SCHEMA_AI_MODEL_ID,
+              providerId: reservation.providerId ?? DB_SCHEMA_AI_PROVIDER_ID,
+              inputChars: estimatedInputChars,
+              outputChars: storedOutputTokens * 4,
+              actualInputTokens: storedInputTokens,
+              actualOutputTokens: storedOutputTokens,
+              actualTotalTokens: storedTotalTokens,
+              usageSource: reservation.usageSource ?? 'estimated',
+              preserveExactTokenCounts: true,
+            });
+            res.status(200).json({
+              ok: true,
+              idempotent: true,
+              recovered: true,
+              requestId: idempotency.requestId,
+              status: 'settled',
+              usage: {
+                inputTokens: recovered.inputTokens,
+                outputTokens: recovered.outputTokens,
+                totalTokens: recovered.estimatedTokens,
+                creditsUsed: recovered.creditsDeducted,
+                unbilledShortfall: recovered.unbilledShortfall,
+                source: recovered.usageSource,
+              },
+            });
+            return;
+          } catch (recoveryErr) {
+            await preserveAiReservationSettlementPendingForRequest({
+              userId: adminUser.userId,
+              requestId: idempotency.requestId,
+              periodKey: reservation.periodKey ?? null,
+              modelId: reservation.modelId ?? DB_SCHEMA_AI_MODEL_ID,
+              providerId: reservation.providerId ?? DB_SCHEMA_AI_PROVIDER_ID,
+              inputChars: estimatedInputChars,
+              outputChars: storedOutputTokens * 4,
+              actualInputTokens: storedInputTokens,
+              actualOutputTokens: storedOutputTokens,
+              actualTotalTokens: storedTotalTokens,
+              usageSource: reservation.usageSource ?? 'estimated',
+              preserveExactTokenCounts: true,
+              error: recoveryErr,
+            });
+          }
+        }
+        res.setHeader('Retry-After', '2');
+        res.status(503).json({
+          ok: false,
+          code: 'BILLING_SETTLEMENT_PENDING',
+          error:
+            'Previous schema generation is awaiting credit settlement reconciliation. Please retry shortly.',
+          requestId: idempotency.requestId,
+          status: 'settlement_pending',
+          retryAfterSeconds: 2,
+          retryable: true,
+        });
+        return;
+      }
       if (reservation.status === 'settled') {
         res.status(200).json({
           ok: true,
@@ -1789,7 +2040,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       return;
     }
 
-    if (clientDisconnected) {
+    if (abortController.signal.aborted) {
       await releaseAiCreditReservationForRequest({
         userId: adminUser.userId,
         requestId: idempotency.requestId,
@@ -1830,7 +2081,53 @@ export function createApp(options?: CreateAppOptions): express.Express {
     heartbeatTimer.unref?.();
 
     let settlementAttempted = false;
+    let settlementCompleted = false;
     let reservationClosed = false;
+
+    const settleOrPreserveDbUsage = async (usageMeta: {
+      inputChars: number;
+      outputChars: number;
+      inputTokens: number;
+      outputTokens: number;
+      totalTokens: number;
+      source: 'provider' | 'estimated';
+    }) => {
+      settlementAttempted = true;
+      try {
+        const settled = await settleAiUsageForRequest({
+          userId: adminUser.userId,
+          requestId: idempotency.requestId,
+          periodKey: reservation.periodKey ?? null,
+          modelId: DB_SCHEMA_AI_MODEL_ID,
+          providerId: DB_SCHEMA_AI_PROVIDER_ID,
+          inputChars: usageMeta.inputChars,
+          outputChars: usageMeta.outputChars,
+          actualInputTokens: usageMeta.source === 'provider' ? usageMeta.inputTokens : undefined,
+          actualOutputTokens: usageMeta.source === 'provider' ? usageMeta.outputTokens : undefined,
+          actualTotalTokens: usageMeta.source === 'provider' ? usageMeta.totalTokens : undefined,
+          usageSource: usageMeta.source,
+        });
+        settlementCompleted = true;
+        reservationClosed = true;
+        return { settled: true as const, data: settled };
+      } catch (settleErr) {
+        const recovery = await preserveAiReservationSettlementPendingForRequest({
+          userId: adminUser.userId,
+          requestId: idempotency.requestId,
+          periodKey: reservation.periodKey ?? null,
+          modelId: DB_SCHEMA_AI_MODEL_ID,
+          providerId: DB_SCHEMA_AI_PROVIDER_ID,
+          inputChars: usageMeta.inputChars,
+          outputChars: usageMeta.outputChars,
+          actualInputTokens: usageMeta.source === 'provider' ? usageMeta.inputTokens : undefined,
+          actualOutputTokens: usageMeta.source === 'provider' ? usageMeta.outputTokens : undefined,
+          actualTotalTokens: usageMeta.source === 'provider' ? usageMeta.totalTokens : undefined,
+          usageSource: usageMeta.source,
+          error: settleErr,
+        });
+        return { settled: false as const, recovery };
+      }
+    };
 
     try {
       const result = await generateAiDatabaseSchema({
@@ -1839,6 +2136,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
         scopeName,
         existingTables,
         maxOutputTokens,
+        signal: abortController.signal,
         geminiModelsOverride: options?.geminiModelsOverride,
       });
 
@@ -1848,37 +2146,45 @@ export function createApp(options?: CreateAppOptions): express.Express {
         result.sqlMigration.trim().length > 0;
 
       if (hasOutput) {
-        settlementAttempted = true;
-        const settled = await settleAiUsageForRequest({
-          userId: adminUser.userId,
-          requestId: idempotency.requestId,
-          periodKey: reservation.periodKey ?? null,
-          modelId: DB_SCHEMA_AI_MODEL_ID,
-          providerId: DB_SCHEMA_AI_PROVIDER_ID,
-          inputChars: result.usage.inputChars,
-          outputChars: result.usage.outputChars,
-          actualInputTokens:
-            result.usage.source === 'provider' ? result.usage.inputTokens : undefined,
-          actualOutputTokens:
-            result.usage.source === 'provider' ? result.usage.outputTokens : undefined,
-          actualTotalTokens:
-            result.usage.source === 'provider' ? result.usage.totalTokens : undefined,
-          usageSource: result.usage.source,
-        });
-        reservationClosed = true;
+        const settleOutcome = await settleOrPreserveDbUsage(result.usage);
+        if (!settleOutcome.settled) {
+          if (!res.writableEnded && !res.destroyed) {
+            res.status(503).json({
+              ok: false,
+              code: 'BILLING_SETTLEMENT_PENDING',
+              error:
+                'Database schema generated, but credit settlement failed and is queued for reconciliation.',
+              requestId: idempotency.requestId,
+              status: settleOutcome.recovery.status,
+              settlementPending: true,
+              retryable: true,
+              usage: {
+                inputTokens: settleOutcome.recovery.inputTokens,
+                outputTokens: settleOutcome.recovery.outputTokens,
+                totalTokens: settleOutcome.recovery.totalTokens,
+                creditsUsed: 0,
+                unbilledShortfall: 0,
+                source: settleOutcome.recovery.usageSource,
+              },
+            });
+          }
+          return;
+        }
 
-        res.json({
-          ok: true,
-          ...result,
-          usage: {
-            inputTokens: settled.inputTokens,
-            outputTokens: settled.outputTokens,
-            totalTokens: settled.estimatedTokens,
-            creditsUsed: settled.creditsDeducted,
-            unbilledShortfall: settled.unbilledShortfall,
-            source: settled.usageSource,
-          },
-        });
+        if (!res.writableEnded && !res.destroyed) {
+          res.json({
+            ok: true,
+            ...result,
+            usage: {
+              inputTokens: settleOutcome.data.inputTokens,
+              outputTokens: settleOutcome.data.outputTokens,
+              totalTokens: settleOutcome.data.estimatedTokens,
+              creditsUsed: settleOutcome.data.creditsDeducted,
+              unbilledShortfall: settleOutcome.data.unbilledShortfall,
+              source: settleOutcome.data.usageSource,
+            },
+          });
+        }
         return;
       }
 
@@ -1888,26 +2194,80 @@ export function createApp(options?: CreateAppOptions): express.Express {
         requestId: idempotency.requestId,
         reason: 'zero_output',
       });
-      res.json({
-        ok: true,
-        ...result,
-        usage: {
-          inputTokens: result.usage.inputTokens,
-          outputTokens: result.usage.outputTokens,
-          totalTokens: result.usage.totalTokens,
-          creditsUsed: 0,
-          unbilledShortfall: 0,
-          source: result.usage.source,
-        },
-      });
+      if (!res.writableEnded && !res.destroyed) {
+        res.json({
+          ok: true,
+          ...result,
+          usage: {
+            inputTokens: result.usage.inputTokens,
+            outputTokens: result.usage.outputTokens,
+            totalTokens: result.usage.totalTokens,
+            creditsUsed: 0,
+            unbilledShortfall: 0,
+            source: result.usage.source,
+          },
+        });
+      }
     } catch (err) {
-      if (!reservationClosed && !settlementAttempted) {
+      if (err instanceof AiSchemaGenerationParseError) {
+        const settleOutcome = await settleOrPreserveDbUsage(err.usage);
+        if (!settleOutcome.settled) {
+          if (!res.writableEnded && !res.destroyed) {
+            res.status(503).json({
+              ok: false,
+              code: 'BILLING_SETTLEMENT_PENDING',
+              error:
+                'AI schema generation produced output that could not be parsed, and credit settlement is queued for reconciliation.',
+              parseErrorCode: err.code,
+              truncated: err.truncated,
+              requestId: idempotency.requestId,
+              status: settleOutcome.recovery.status,
+              settlementPending: true,
+              retryable: true,
+              usage: {
+                inputTokens: settleOutcome.recovery.inputTokens,
+                outputTokens: settleOutcome.recovery.outputTokens,
+                totalTokens: settleOutcome.recovery.totalTokens,
+                creditsUsed: 0,
+                unbilledShortfall: 0,
+                source: settleOutcome.recovery.usageSource,
+              },
+            });
+          }
+          return;
+        }
+
+        if (!res.writableEnded && !res.destroyed) {
+          res.status(err.status || 502).json({
+            ok: false,
+            error: err.message,
+            code: err.code,
+            truncated: err.truncated,
+            usage: {
+              inputTokens: settleOutcome.data.inputTokens,
+              outputTokens: settleOutcome.data.outputTokens,
+              totalTokens: settleOutcome.data.estimatedTokens,
+              creditsUsed: settleOutcome.data.creditsDeducted,
+              unbilledShortfall: settleOutcome.data.unbilledShortfall,
+              source: settleOutcome.data.usageSource,
+            },
+          });
+        }
+        return;
+      }
+
+      if (!reservationClosed && !settlementAttempted && !settlementCompleted) {
         reservationClosed = true;
         await releaseAiCreditReservationForRequest({
           userId: adminUser.userId,
           requestId: idempotency.requestId,
-          reason: 'db_ai_generate_error',
+          reason: abortController.signal.aborted
+            ? 'client_aborted_db_ai_generate'
+            : 'db_ai_generate_error',
         }).catch(() => {});
+      }
+      if (res.writableEnded || res.destroyed) {
+        return;
       }
       if (isBillingMaintenanceError(err) && !res.headersSent) {
         sendBillingMaintenanceResponse(res);
@@ -1923,16 +2283,16 @@ export function createApp(options?: CreateAppOptions): express.Express {
     } finally {
       heartbeatActive = false;
       clearInterval(heartbeatTimer);
-      if (!reservationClosed && !settlementAttempted) {
+      if (inFlightHeartbeats.size > 0) {
+        await Promise.allSettled(Array.from(inFlightHeartbeats));
+      }
+      if (!reservationClosed && !settlementAttempted && !settlementCompleted) {
         reservationClosed = true;
         await releaseAiCreditReservationForRequest({
           userId: adminUser.userId,
           requestId: idempotency.requestId,
           reason: 'unexpected_exit',
         }).catch(() => {});
-      }
-      if (inFlightHeartbeats.size > 0) {
-        await Promise.allSettled(Array.from(inFlightHeartbeats));
       }
     }
     });

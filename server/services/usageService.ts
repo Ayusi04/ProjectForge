@@ -1,14 +1,17 @@
 import crypto from 'node:crypto';
+import { redactSensitiveTokens } from '../aiProviders.ts';
 import {
   assertBillingWritesAllowed,
   shouldEnforceBillingReadOnly,
   trackBillingOperation,
+  withBillingWriteAdmission,
 } from '../middleware/billingWriteQuiesce.ts';
 import {
   getBillingRepository,
   getCurrentPeriodKey,
   type AiCreditReservationEndpoint,
   type ExtendAiCreditReservationResult,
+  type ReconcilePendingAiSettlementsResult,
   type ReleaseAiCreditReservationResult,
   type ReserveAiCreditsResult,
   type SettleAiUsageResult,
@@ -333,6 +336,7 @@ export function normalizeAiTokenUsage(params: {
   actualOutputTokens?: number;
   actualTotalTokens?: number;
   usageSource?: 'provider' | 'estimated';
+  preserveExactTokenCounts?: boolean;
 }): {
   inputTokens: number;
   outputTokens: number;
@@ -340,11 +344,34 @@ export function normalizeAiTokenUsage(params: {
   creditsCost: number;
   usageSource: 'provider' | 'estimated';
 } {
+  if (
+    params.preserveExactTokenCounts &&
+    typeof params.actualInputTokens === 'number' &&
+    typeof params.actualOutputTokens === 'number' &&
+    typeof params.actualTotalTokens === 'number'
+  ) {
+    const inputTokens = Math.max(0, Math.floor(params.actualInputTokens));
+    const outputTokens = Math.max(0, Math.floor(params.actualOutputTokens));
+    const totalTokens = Math.max(1, inputTokens + outputTokens, Math.floor(params.actualTotalTokens));
+    const usageSource: 'provider' | 'estimated' =
+      params.usageSource === 'provider' ? 'provider' : 'estimated';
+    return {
+      inputTokens,
+      outputTokens,
+      totalTokens,
+      creditsCost: computeAiCreditsCost(totalTokens),
+      usageSource,
+    };
+  }
+
   const hasProviderUsage =
     params.usageSource === 'provider' &&
     (typeof params.actualInputTokens === 'number' ||
       typeof params.actualOutputTokens === 'number' ||
       typeof params.actualTotalTokens === 'number');
+
+  const safeInputChars = Math.max(0, Number.isFinite(params.inputChars) ? params.inputChars : 0);
+  const safeOutputChars = Math.max(0, Number.isFinite(params.outputChars) ? params.outputChars : 0);
 
   let inputTokens: number;
   let outputTokens: number;
@@ -363,12 +390,18 @@ export function normalizeAiTokenUsage(params: {
     );
     usageSource = 'provider';
   } else {
-    inputTokens = Math.max(1, Math.ceil(Math.max(0, params.inputChars) / 4));
-    outputTokens = Math.max(0, Math.ceil(Math.max(0, params.outputChars) / 4));
+    const hasReliableInputTokens =
+      typeof params.actualInputTokens === 'number' &&
+      Number.isFinite(params.actualInputTokens) &&
+      params.actualInputTokens >= 0;
+    inputTokens = hasReliableInputTokens
+      ? Math.max(1, Math.floor(params.actualInputTokens!))
+      : Math.max(1, Math.ceil(safeInputChars / 4));
+    outputTokens = Math.max(0, Math.ceil(safeOutputChars / 4));
     totalTokens = Math.max(
       25,
       inputTokens + outputTokens,
-      Math.ceil((Math.max(0, params.inputChars) + Math.max(0, params.outputChars)) / 4)
+      ...(hasReliableInputTokens ? [] : [Math.ceil((safeInputChars + safeOutputChars) / 4)])
     );
     usageSource = 'estimated';
   }
@@ -394,6 +427,7 @@ export async function settleAiUsageForRequest(params: {
   actualOutputTokens?: number;
   actualTotalTokens?: number;
   usageSource?: 'provider' | 'estimated';
+  preserveExactTokenCounts?: boolean;
 }): Promise<{
   inputTokens: number;
   outputTokens: number;
@@ -462,6 +496,133 @@ export async function settleAiUsageForRequest(params: {
       usageSource: res.usageSource ?? normalized.usageSource,
       settlement: res,
     };
+  });
+}
+
+export async function preserveAiReservationSettlementPendingForRequest(params: {
+  userId: string;
+  requestId: string;
+  periodKey: string | null;
+  modelId: string;
+  providerId: string;
+  inputChars: number;
+  outputChars: number;
+  actualInputTokens?: number;
+  actualOutputTokens?: number;
+  actualTotalTokens?: number;
+  usageSource?: 'provider' | 'estimated';
+  preserveExactTokenCounts?: boolean;
+  error: unknown;
+}): Promise<{
+  markedPending: boolean;
+  status: string;
+  creditsCost: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  usageSource: 'provider' | 'estimated';
+  errorMessage: string;
+}> {
+  return trackBillingOperation('ai_settlement_recovery', async () => {
+    const repo = getBillingRepository();
+    const normalized = normalizeAiTokenUsage(params);
+    const rawMsg =
+      params.error instanceof Error
+        ? params.error.message
+        : typeof params.error === 'string'
+          ? params.error
+          : 'AI usage settlement failed.';
+    const safeErrorMessage = redactSensitiveTokens(rawMsg).slice(0, 500) || 'settlement_failed';
+
+    let markedPending = false;
+    let status = 'reserved';
+
+    if (typeof repo.markAiReservationSettlementPending === 'function') {
+      try {
+        const res = await repo.markAiReservationSettlementPending({
+          userId: params.userId,
+          requestId: params.requestId,
+          modelId: params.modelId,
+          providerId: params.providerId,
+          inputTokens: normalized.inputTokens,
+          outputTokens: normalized.outputTokens,
+          totalTokens: normalized.totalTokens,
+          usageSource: normalized.usageSource,
+          errorMessage: safeErrorMessage,
+        });
+        markedPending = Boolean(res.markedPending);
+        status = res.status ?? (markedPending ? 'settlement_pending' : 'reserved');
+      } catch (markErr) {
+        console.error(
+          '[ProjectForge][Billing] Failed to mark AI reservation settlement_pending; keeping reservation held',
+          {
+            userId: params.userId,
+            requestId: params.requestId,
+            error: redactSensitiveTokens(
+              markErr instanceof Error ? markErr.message : String(markErr)
+            ),
+          }
+        );
+      }
+    }
+
+    if (!markedPending && status === 'reserved') {
+      try {
+        const ext = await repo.extendAiCreditReservation(params.userId, params.requestId, 1800);
+        if (ext.status) {
+          status = ext.status;
+        }
+      } catch {
+        // Best-effort TTL extension on pre-migration DB; never release when generation occurred.
+      }
+    }
+
+    console.error('[ProjectForge][Billing] AI credit settlement failed — reservation preserved for reconciliation', {
+      userId: params.userId,
+      requestId: params.requestId,
+      periodKey: params.periodKey,
+      modelId: params.modelId,
+      providerId: params.providerId,
+      inputTokens: normalized.inputTokens,
+      outputTokens: normalized.outputTokens,
+      totalTokens: normalized.totalTokens,
+      usageSource: normalized.usageSource,
+      creditsCost: normalized.creditsCost,
+      markedPending,
+      reservationStatus: status,
+      error: safeErrorMessage,
+    });
+
+    return {
+      markedPending,
+      status,
+      creditsCost: normalized.creditsCost,
+      inputTokens: normalized.inputTokens,
+      outputTokens: normalized.outputTokens,
+      totalTokens: normalized.totalTokens,
+      usageSource: normalized.usageSource,
+      errorMessage: safeErrorMessage,
+    };
+  });
+}
+
+export async function reconcilePendingAiSettlements(params?: {
+  userId?: string | null;
+  limit?: number;
+}): Promise<ReconcilePendingAiSettlementsResult> {
+  return withBillingWriteAdmission('ai_settlement_reconciliation', async () => {
+    const repo = getBillingRepository();
+    if (typeof repo.reconcilePendingAiSettlements !== 'function') {
+      return {
+        ok: false,
+        reconciledCount: 0,
+        failedCount: 0,
+        skippedCount: 0,
+        processedIds: [],
+        code: 'RECONCILIATION_NOT_SUPPORTED',
+      };
+    }
+    return repo.reconcilePendingAiSettlements(params?.userId ?? null, params?.limit ?? 50);
   });
 }
 
