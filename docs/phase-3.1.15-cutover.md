@@ -21,8 +21,16 @@ In addition to blocking all 21 direct HTTP mutation routes at the middleware/pro
 - **`getUserCreditBalance` (`server/services/creditService.ts`)**: Returns the stored balance (or a non-persisted zeroed snapshot if missing) during maintenance without initializing balances, executing monthly rollovers, or inserting `credit_transactions` ledger rows.
 - **`getActiveSubscription` (`server/services/subscriptionService.ts`)**: Returns a non-persisted free-tier subscription view if none exists during maintenance without calling `insertSubscription` or `grantPlanCredits`.
 - **`getOrCreateMonthlyUsage` (`server/services/usageService.ts`)**: Returns a non-persisted zeroed usage record if none exists during maintenance without calling `insertOrGetUsageRecord`.
-- **Service-level defense-in-depth (`assertBillingWritesAllowed`)**: Mutation entry points across `creditService.ts`, `subscriptionService.ts`, `usageService.ts`, `adminService.ts`, `paymentService.ts`, and `invoiceService.ts` fail closed with `503 BILLING_MAINTENANCE` (including `Retry-After: 30`, `Cache-Control: no-store`, `X-Billing-Maintenance: 1`) if invoked directly or through alternate code paths while maintenance is enabled.
-- **In-flight AI drain safety**: `settleAiUsageForRequest`, `releaseAiCreditReservationForRequest`, and `extendAiCreditReservationForRequest` intentionally remain unguarded at the service layer so requests already admitted *before* the gate flipped can cleanly settle or release their credit hold during drain, while no *new* request can pass the HTTP gate or call `reserveAiCreditsForRequest`.
+- **Service-level defense-in-depth (`assertBillingWritesAllowed`) & admission model (H-1A)**:
+  - Multi-step mutation boundaries (`withBillingWriteAdmission` in `billingWriteQuiesce.ts`) evaluate maintenance state **once at entry** via `AsyncLocalStorage`, rather than failing midway after external refunds, payment updates, subscription changes, or sandbox starts.
+  - Newly admitted requests/operations fail closed with `503 BILLING_MAINTENANCE` (including `Content-Type: application/json`, `Retry-After: 30`, `Cache-Control: no-store`, `X-Billing-Maintenance: 1`). Already-admitted operations complete cleanly to a consistent state while keeping read-only helpers (`shouldEnforceBillingReadOnly()`) from switching mid-transaction to synthetic snapshots.
+  - Deploying an immutable build with `BILLING_WRITE_QUIESCE` or enforcing platform-level ingress blocking remains strongly preferred over hot-toggling `BILLING_WRITE_QUIESCE` inside a live running process.
+- **Drain tracking & HTTP vs server-side operation completion (H-1B)**:
+  - `createBillingWriteQuiesceMiddleware` tracks `inFlightHttpBillingRequests` (closed on `res` `finish`/`close`, exactly once) separately from `inFlightBillingOperations` (held open via `trackBillingOperation` until `finally`, covering AI streaming, reservation settlement, release, heartbeat promises, and cloud execution usage recording).
+  - `inFlightBillingWrites` stays `> 0` until **both** the HTTP response ends **and** all server-side operations complete, so an early streaming client disconnect cannot prematurely drop the drain counter to `0`.
+  - **Per-process limitation**: `inFlightBillingWrites`, `inFlightHttpBillingRequests`, and `inFlightBillingOperations` are strictly **per-process in-memory counters**. A single `GET /api/health` response behind a load balancer does **NOT** prove fleet-wide draining.
+- **In-flight AI drain safety**: `settleAiUsageForRequest`, `releaseAiCreditReservationForRequest`, and `extendAiCreditReservationForRequest` intentionally remain unguarded at the service layer and run under `trackBillingOperation` so requests already admitted *before* the gate flipped can cleanly settle, extend, or release their credit hold during drain, while no *new* request can pass the HTTP gate or call `reserveAiCreditsForRequest`.
+- **Startup schema sync guard (M-3)**: Both `startServer` (`server.ts`) and `syncBillingToPostgresIfConfigured` (`server/services/billingStore.ts`) skip optional Postgres schema synchronization while `BILLING_WRITE_QUIESCE=true`, preserving normal behavior outside maintenance.
 - **Local project import error propagation (`server/services/workspaceService.ts`)**: `importLocalProjects` re-throws `BILLING_MAINTENANCE` errors rather than absorbing them into per-project failure lists.
 
 ---
@@ -46,22 +54,26 @@ In addition to blocking all 21 direct HTTP mutation routes at the middleware/pro
 
 Blocks billing and usage mutations **at ingress/CDN/reverse-proxy/edge** *before* traffic reaches any old application instance. Works on both Node/container deployments and serverless deployments (e.g., Vercel Edge/Routing rules).
 
-1. **Enable the platform-level maintenance rule** (see `docs/billing-maintenance-proxy.example.conf` for an Nginx example, or apply equivalent edge/LB rules matching `getBillingWriteQuiesceManifest()`):
-   - Return HTTP `503` with `Retry-After: 30`, `Cache-Control: no-store`, `X-Billing-Maintenance: 1`, and JSON body:
+1. **Enable the platform-level maintenance rule** (see `docs/billing-maintenance-proxy.example.conf` for an Nginx example with an active `location @billing_maintenance` block, or apply equivalent ingress/reverse-proxy rules matching `getBillingWriteQuiesceManifest()`):
+   - Return HTTP `503` with `Content-Type: application/json`, `Retry-After: 30`, `Cache-Control: no-store`, `X-Billing-Maintenance: 1`, and JSON body:
      `{"ok":false,"error":"Billing maintenance in progress. Please retry shortly.","code":"BILLING_MAINTENANCE","retryAfterSeconds":30}`.
-   - Keep `GET /api/health` and read-only `GET` routes open.
-   - **Important for old instances**: Old builds without H-1 read-only auth protection can still trigger `ensureUserBillingAccount` / rollover writes on `GET` traffic; if old instances have not yet received H-1, either briefly block authenticated non-health traffic at ingress during the drain step OR deploy via Track B Stage 1 first (which includes read-only auth/balance/sub/usage protection).
+   - Keep `GET /api/health` open for instance readiness/drain verification where safe.
+   - **Critical old-instance `GET` safety (M-2)**: Application-level middleware does **NOT** protect older instances lacking H-1. Pre-H-1 instances can still execute indirect billing/usage writes on **authenticated `GET` requests** (e.g., `ensureUserBillingAccount`, monthly credit rollover, free-tier subscription creation, monthly usage row creation). Therefore:
+     - **Do NOT** rely on read-only authenticated `GET` behavior until **all** pre-H-1 instances are completely drained and replaced.
+     - While any pre-H-1 instance may still serve traffic during Track A drain, **block authenticated non-health `GET` requests under `/api/` at ingress as well** (returning the same `503` response while keeping `GET /api/health` open), **OR** deploy Track B Stage 1 (which includes H-1 read-only `GET`/auth behavior) to 100% of instances first.
 2. **Verify external blocking** (before draining or deploying):
-   - Confirm `POST /api/ai/chat`, `POST /api/billing/checkout`, `POST /api/billing/webhooks/stripe`, `POST /api/projects`, `POST /api/usage/sync-metrics`, `POST /api/admin/payments/test/refund`, and `PATCH /api/admin/plans/pro` return `503` with `Retry-After: 30` and `code: 'BILLING_MAINTENANCE'` from the edge/proxy (even with case variations, duplicate slashes, or trailing slashes).
+   - Confirm `POST /api/ai/chat`, `POST /api/billing/checkout`, `POST /api/billing/webhooks/stripe`, `POST /api/projects`, `POST /api/usage/sync-metrics`, `POST /api/admin/payments/test/refund`, and `PATCH /api/admin/plans/pro` return `503` with `Content-Type: application/json`, `Retry-After: 30`, `Cache-Control: no-store`, `X-Billing-Maintenance: 1`, and `code: 'BILLING_MAINTENANCE'` from the edge/proxy (even with case variations, duplicate slashes, or trailing slashes).
+   - If pre-H-1 instances are still alive, confirm authenticated non-health `/api/` `GET` routes are also blocked at ingress while `GET /api/health` returns `200`.
 3. **Drain old instances to zero active requests**:
-   - Wait at least `max_request_duration` (recommended `90–120s`) and confirm active request/stream count reaches `0`.
-   - Confirm **zero** old instances remain serving traffic.
+   - Wait at least `max_request_duration` (recommended `90–120s`) and confirm active request/stream count reaches `0` across **every** old instance (do not assume a single `GET /api/health` response through a load balancer proves fleet-wide draining).
+   - Confirm **zero** pre-H-1 / old instances remain serving traffic.
 4. **Deploy & route 100% traffic to the new atomic RPC build** (keep platform maintenance rule ON).
    - Optionally configure `AI_CREDIT_RESERVATION_TTL_SECONDS` (default `600`, allowed range `60–1800`).
    - Do **NOT** enable any legacy billing fallback (new code fails closed on RPC error).
-5. **Verify all serving instances report gate readiness**:
-   - Query `GET /api/health` and verify every running instance returns `billingWriteQuiesceGate: true` and `inFlightBillingWrites: 0`.
-6. **Lift the platform-level maintenance rule** and execute post-deploy smoke checks (including authenticated AI request, credit debit, project creation, usage sync, and idempotent retry check).
+5. **Verify fleet-wide gate readiness (multi-instance draining)**:
+   - Remember: `inFlightBillingWrites`, `inFlightHttpBillingRequests`, and `inFlightBillingOperations` are **per-process in-memory counters**. A single `GET /api/health` response does **NOT** establish fleet-wide draining.
+   - Verify **every** running instance individually (e.g., per-pod/per-instance health probes or orchestrator/platform deployment drain checks) reports `billingWriteQuiesceGate: true`, `inFlightBillingWrites: 0`, `inFlightHttpBillingRequests: 0`, and `inFlightBillingOperations: 0`.
+6. **Lift the platform-level maintenance rule** (including any temporary authenticated-`GET` ingress block) only after step 5 succeeds on every instance, and execute post-deploy smoke checks (including authenticated AI request, credit debit, project creation, usage sync, and idempotent retry check).
    - Overlap between old unconditional writes and new atomic RPC writes is strictly `0`.
 
 ---
@@ -74,23 +86,27 @@ Use this track when you cannot place a maintenance rule at the load balancer/edg
 1. Branch from the currently deployed **legacy** commit and add **only**:
    - `server/middleware/billingWriteQuiesce.ts` mounted before body parsers in `server.ts`
    - Read-only maintenance handling for `requireAuth`/`ensureUserBillingAccount`, `getUserCreditBalance`, `getActiveSubscription`, and `getOrCreateMonthlyUsage`
-   - Defense-in-depth `assertBillingWritesAllowed` guards on billing/usage mutation services
-   - Readiness fields on `GET /api/health` (`billingWriteQuiesceGate: true`, `billingWriteQuiesceActive`, `inFlightBillingWrites`)
+   - Admission-scoped `withBillingWriteAdmission`, `trackBillingOperation`, and defense-in-depth `assertBillingWritesAllowed` guards on billing/usage mutation services
+   - Startup sync maintenance guard on `startServer` and `syncBillingToPostgresIfConfigured`
+   - Readiness fields on `GET /api/health` (`billingWriteQuiesceGate: true`, `billingWriteQuiesceActive`, `inFlightBillingWrites`, `inFlightHttpBillingRequests`, `inFlightBillingOperations`)
    - Do **NOT** include any atomic RPC calls in Stage 1.
 2. Deploy Stage 1 with `BILLING_WRITE_QUIESCE=false`.
-3. **Hard Stop-Gate #1 (No Ungated Instances Left)**:
-   - Wait until 100% of serving instances return `billingWriteQuiesceGate: true` on `GET /api/health` and confirm zero pre-gate instances remain active.
+   - **Old-instance `GET` warning (M-2)**: Until Hard Stop-Gate #1 passes, surviving pre-H-1 instances can still write billing/usage rows on authenticated `GET` traffic; application middleware in Stage 1 cannot protect older instances. Do **NOT** rely on read-only `GET` behavior until zero pre-H-1 instances remain.
+3. **Hard Stop-Gate #1 (No Ungated / Pre-H-1 Instances Left)**:
+   - Confirm via your orchestrator/deployment inventory AND per-instance `GET /api/health` checks (not a single load-balanced probe) that 100% of serving instances are Stage 1 (`billingWriteQuiesceGate: true`) and **zero** pre-gate/pre-H-1 instances remain active or draining.
 4. **Enable the gate on Stage 1**:
-   - Set `BILLING_WRITE_QUIESCE=true` and confirm all Stage 1 instances report `billingWriteQuiesceActive: true`.
-5. **Hard Stop-Gate #2 (Zero In-Flight Legacy Writes)**:
-   - Wait at least `max_request_duration` (`90–120s`) and confirm **every** Stage 1 instance reports `inFlightBillingWrites: 0`.
+   - Set `BILLING_WRITE_QUIESCE=true` (prefer rolling/restarting Stage 1 instances with the new env value rather than mutating live processes where possible) and confirm **every** Stage 1 instance reports `billingWriteQuiesceActive: true`.
+5. **Hard Stop-Gate #2 (Zero In-Flight Legacy Writes Across Fleet)**:
+   - Wait at least `max_request_duration` (`90–120s`).
+   - Verify **every** Stage 1 instance individually (not just one load-balanced `GET /api/health` response) reports `inFlightBillingWrites: 0`, `inFlightHttpBillingRequests: 0`, and `inFlightBillingOperations: 0`. If per-instance polling is unavailable, verify active-connection/deployment termination via your platform/orchestrator before proceeding.
 
 ### Stage 2 — Atomic RPC Release
 6. Deploy the Phase 3.1.15 atomic RPC build with `BILLING_WRITE_QUIESCE=true`.
+   - Startup `syncBillingToPostgresIfConfigured` is skipped while `BILLING_WRITE_QUIESCE=true`.
 7. **Hard Stop-Gate #3 (Zero Stage 1 Instances Left)**:
    - Confirm 100% of traffic routes to Stage 2 instances and zero Stage 1 instances remain alive.
 8. **Lift the gate**:
-   - Set `BILLING_WRITE_QUIESCE=false`, confirm `billingWriteQuiesceActive: false`, and execute post-deploy smoke checks.
+   - Set `BILLING_WRITE_QUIESCE=false`, confirm **every** Stage 2 instance reports `billingWriteQuiesceActive: false`, and execute post-deploy smoke checks.
    - Overlap between Stage 1 legacy writes and Stage 2 atomic RPC writes is strictly `0`.
 
 ---

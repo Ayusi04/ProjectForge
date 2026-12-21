@@ -50,9 +50,15 @@ import {
   getSupabaseEnvFlags,
 } from './server/services/supabaseService.ts';
 import {
+  BILLING_MAINTENANCE_CODE,
+  BILLING_MAINTENANCE_MESSAGE,
+  BILLING_MAINTENANCE_RETRY_AFTER_SECONDS,
   createBillingWriteQuiesceMiddleware,
   isBillingMaintenanceError,
+  isBillingWriteQuiesceEnabled,
   sendBillingMaintenanceResponse,
+  trackBillingOperation,
+  withBillingWriteAdmission,
 } from './server/middleware/billingWriteQuiesce.ts';
 import {
   SESSION_COOKIE_NAME,
@@ -369,6 +375,8 @@ export function createApp(options?: CreateAppOptions): express.Express {
       billingWriteQuiesceGate: quiesce.gateInstalled,
       billingWriteQuiesceActive: quiesce.active,
       inFlightBillingWrites: quiesce.inFlightCount,
+      inFlightHttpBillingRequests: quiesce.httpInFlightCount,
+      inFlightBillingOperations: quiesce.activeOperationCount,
     });
   });
 
@@ -722,6 +730,10 @@ export function createApp(options?: CreateAppOptions): express.Express {
         ttlSeconds: reservationTtlSeconds,
       });
     } catch (reserveErr) {
+      if (isBillingMaintenanceError(reserveErr)) {
+        sendBillingMaintenanceResponse(res);
+        return;
+      }
       const e = reserveErr as Error & { status?: number; code?: string };
       const mappedCode =
         e.code === 'INSUFFICIENT_CREDITS' ? 'USAGE_LIMIT_EXCEEDED' : e.code || 'RESERVATION_FAILED';
@@ -807,9 +819,10 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
     const heartbeatIntervalMs = Math.max(30, Math.floor(reservationTtlSeconds / 3)) * 1000;
     let heartbeatActive = true;
+    const inFlightHeartbeats = new Set<Promise<unknown>>();
     const heartbeatTimer = setInterval(() => {
       if (!heartbeatActive) return;
-      void extendAiCreditReservationForRequest({
+      const hb = extendAiCreditReservationForRequest({
         userId: wsUser.userId,
         requestId: idempotency.requestId,
         ttlSeconds: reservationTtlSeconds,
@@ -822,7 +835,11 @@ export function createApp(options?: CreateAppOptions): express.Express {
         })
         .catch(() => {
           // Transient heartbeat failure; final settle/release reconciles reservation state
+        })
+        .finally(() => {
+          inFlightHeartbeats.delete(hb);
         });
+      inFlightHeartbeats.add(hb);
     }, heartbeatIntervalMs);
     heartbeatTimer.unref?.();
 
@@ -841,6 +858,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
         ? body.framework.trim().slice(0, 80)
         : 'React + Vite';
 
+    await trackBillingOperation('ai_chat_stream', async () => {
     try {
       const streamResult = await streamAICodingResponse({
         modelId: modelDef.id,
@@ -1033,14 +1051,24 @@ export function createApp(options?: CreateAppOptions): express.Express {
         }
       }
       if (!abortController.signal.aborted) {
-        sendEvent('error', {
-          message: normalized.message,
-          code: normalized.code,
-          provider: normalized.provider,
-          envVar: normalized.envVar,
-          retryable: normalized.retryable,
-          ...persistedIds,
-        });
+        if (isBillingMaintenanceError(err)) {
+          sendEvent('error', {
+            ok: false,
+            message: BILLING_MAINTENANCE_MESSAGE,
+            code: BILLING_MAINTENANCE_CODE,
+            retryAfterSeconds: BILLING_MAINTENANCE_RETRY_AFTER_SECONDS,
+            retryable: true,
+          });
+        } else {
+          sendEvent('error', {
+            message: normalized.message,
+            code: normalized.code,
+            provider: normalized.provider,
+            envVar: normalized.envVar,
+            retryable: normalized.retryable,
+            ...persistedIds,
+          });
+        }
       }
       if (!res.writableEnded && !res.destroyed) {
         res.end();
@@ -1056,7 +1084,11 @@ export function createApp(options?: CreateAppOptions): express.Express {
           reason: 'unexpected_exit',
         }).catch(() => {});
       }
+      if (inFlightHeartbeats.size > 0) {
+        await Promise.allSettled(Array.from(inFlightHeartbeats));
+      }
     }
+    });
   });
 
   app.post('/api/preview/bundle', requireAuth, async (req, res) => {
@@ -1112,19 +1144,26 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
     const wsUser = req.authUser!;
     try {
-      await assertCanUseCloud(wsUser.userId);
-      const { startCloudWorkspace } = await loadCloudProviders();
-      const workspace = await startCloudWorkspace({
-        projectId: body.projectId,
-        ownerUserId: wsUser.userId,
-        projectName: body.projectName || 'Workspace',
-        framework: body.framework || 'React + Vite',
-        providerId: body.providerId === 'daytona' ? 'daytona' : 'e2b',
-        files: body.files,
+      const workspace = await withBillingWriteAdmission('cloud_workspace_start', async () => {
+        await assertCanUseCloud(wsUser.userId);
+        const { startCloudWorkspace } = await loadCloudProviders();
+        const started = await startCloudWorkspace({
+          projectId: body.projectId!,
+          ownerUserId: wsUser.userId,
+          projectName: body.projectName || 'Workspace',
+          framework: body.framework || 'React + Vite',
+          providerId: body.providerId === 'daytona' ? 'daytona' : 'e2b',
+          files: body.files!,
+        });
+        await recordCloudUsage(wsUser.userId, 1);
+        return started;
       });
-      await recordCloudUsage(wsUser.userId, 1);
       res.json({ workspace });
     } catch (err) {
+      if (isBillingMaintenanceError(err)) {
+        sendBillingMaintenanceResponse(res);
+        return;
+      }
       const errObj = err as Error & { code?: string; status?: number; provider?: string; envVar?: string };
       res.status(errObj.status || 500).json({
         error: errObj.message,
@@ -1188,6 +1227,10 @@ export function createApp(options?: CreateAppOptions): express.Express {
       getWorkspaceSnapshot(req.params.projectId, wsUser.userId);
       await assertCanUseCloud(wsUser.userId);
     } catch (limitErr) {
+      if (isBillingMaintenanceError(limitErr)) {
+        sendBillingMaintenanceResponse(res);
+        return;
+      }
       const e = limitErr as Error & { status?: number; code?: string };
       res.status(e.status || 402).json({ error: e.message, code: e.code || 'CLOUD_LIMIT_EXCEEDED' });
       return;
@@ -1204,29 +1247,44 @@ export function createApp(options?: CreateAppOptions): express.Express {
     };
 
     const startedAt = Date.now();
-    try {
-      const result = await runCloudCommandStream({
-        projectId: req.params.projectId,
-        ownerUserId: wsUser.userId,
-        command: body.command.trim(),
-        background: Boolean(body.background),
-        onLog: (stream, line) => {
-          sendEvent('log', { stream, line });
-        },
-      });
-      const elapsedMinutes = Math.max(0.1, (Date.now() - startedAt) / 60000);
-      await recordCloudUsage(wsUser.userId, elapsedMinutes);
-      sendEvent('done', { exitCode: result.exitCode });
-      res.end();
-    } catch (err) {
-      const errObj = err as Error & { code?: string; envVar?: string };
-      sendEvent('error', {
-        message: errObj.message || 'Command execution failed.',
-        code: errObj.code || 'EXEC_ERROR',
-        envVar: errObj.envVar,
-      });
-      res.end();
-    }
+    await trackBillingOperation('cloud_workspace_exec', async () => {
+      try {
+        const result = await runCloudCommandStream({
+          projectId: req.params.projectId,
+          ownerUserId: wsUser.userId,
+          command: body.command!.trim(),
+          background: Boolean(body.background),
+          onLog: (stream, line) => {
+            sendEvent('log', { stream, line });
+          },
+        });
+        const elapsedMinutes = Math.max(0.1, (Date.now() - startedAt) / 60000);
+        await recordCloudUsage(wsUser.userId, elapsedMinutes);
+        sendEvent('done', { exitCode: result.exitCode });
+        if (!res.writableEnded && !res.destroyed) {
+          res.end();
+        }
+      } catch (err) {
+        if (isBillingMaintenanceError(err)) {
+          sendEvent('error', {
+            ok: false,
+            message: BILLING_MAINTENANCE_MESSAGE,
+            code: BILLING_MAINTENANCE_CODE,
+            retryAfterSeconds: BILLING_MAINTENANCE_RETRY_AFTER_SECONDS,
+          });
+        } else {
+          const errObj = err as Error & { code?: string; envVar?: string };
+          sendEvent('error', {
+            message: errObj.message || 'Command execution failed.',
+            code: errObj.code || 'EXEC_ERROR',
+            envVar: errObj.envVar,
+          });
+        }
+        if (!res.writableEnded && !res.destroyed) {
+          res.end();
+        }
+      }
+    });
   });
 
   app.post('/api/cloud/workspaces/:projectId/dev-server', requireAuth, async (req, res) => {
@@ -1660,6 +1718,10 @@ export function createApp(options?: CreateAppOptions): express.Express {
         ttlSeconds: reservationTtlSeconds,
       });
     } catch (reserveErr) {
+      if (isBillingMaintenanceError(reserveErr)) {
+        sendBillingMaintenanceResponse(res);
+        return;
+      }
       const e = reserveErr as Error & { status?: number; code?: string };
       res.status(e.status || 500).json({
         ok: false,
@@ -1716,9 +1778,10 @@ export function createApp(options?: CreateAppOptions): express.Express {
 
     const heartbeatIntervalMs = Math.max(30, Math.floor(reservationTtlSeconds / 3)) * 1000;
     let heartbeatActive = true;
+    const inFlightHeartbeats = new Set<Promise<unknown>>();
     const heartbeatTimer = setInterval(() => {
       if (!heartbeatActive) return;
-      void extendAiCreditReservationForRequest({
+      const hb = extendAiCreditReservationForRequest({
         userId: adminUser.userId,
         requestId: idempotency.requestId,
         ttlSeconds: reservationTtlSeconds,
@@ -1731,16 +1794,21 @@ export function createApp(options?: CreateAppOptions): express.Express {
         })
         .catch(() => {
           // Transient heartbeat failure; final settle/release reconciles state
+        })
+        .finally(() => {
+          inFlightHeartbeats.delete(hb);
         });
+      inFlightHeartbeats.add(hb);
     }, heartbeatIntervalMs);
     heartbeatTimer.unref?.();
 
     let settlementAttempted = false;
     let reservationClosed = false;
 
+    await trackBillingOperation('db_ai_generate', async () => {
     try {
       const result = await generateAiDatabaseSchema({
-        prompt: body.prompt,
+        prompt: body.prompt!,
         targetSchema,
         scopeName,
         existingTables,
@@ -1815,6 +1883,10 @@ export function createApp(options?: CreateAppOptions): express.Express {
           reason: 'db_ai_generate_error',
         }).catch(() => {});
       }
+      if (isBillingMaintenanceError(err) && !res.headersSent) {
+        sendBillingMaintenanceResponse(res);
+        return;
+      }
       const e = err as Error & { status?: number; code?: string; envVar?: string };
       res.status(e.status || 500).json({
         ok: false,
@@ -1833,7 +1905,11 @@ export function createApp(options?: CreateAppOptions): express.Express {
           reason: 'unexpected_exit',
         }).catch(() => {});
       }
+      if (inFlightHeartbeats.size > 0) {
+        await Promise.allSettled(Array.from(inFlightHeartbeats));
+      }
     }
+    });
   });
 
   app.post('/api/database/migrations/apply', async (req, res) => {
@@ -3467,7 +3543,9 @@ export async function startServer(options?: { port?: number }) {
   const port = options?.port ?? Number(process.env.PORT || 3000);
   const isProd = isProductionRuntime();
   const app = createApp();
-  void syncBillingToPostgresIfConfigured();
+  if (!isBillingWriteQuiesceEnabled()) {
+    void syncBillingToPostgresIfConfigured();
+  }
 
   if (!isProd && !isServerlessRuntime()) {
     const { createServer: createViteServer } = await import('vite');

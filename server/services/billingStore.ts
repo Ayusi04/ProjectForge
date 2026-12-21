@@ -2,7 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { isServerlessRuntime } from '../config/runtime.ts';
-import { isBillingWriteQuiesceEnabled } from '../middleware/billingWriteQuiesce.ts';
+import {
+  isBillingWriteQuiesceEnabled,
+  shouldEnforceBillingReadOnly,
+} from '../middleware/billingWriteQuiesce.ts';
 import {
   getSupabaseAdminClient,
   getSupabaseEnvFlags,
@@ -3012,7 +3015,7 @@ export async function ensureUserBillingAccount(params: {
   emailConfirmed?: boolean;
   resolvedRole?: AdminRoleType;
 }): Promise<AdminRoleRecord> {
-  if (isBillingWriteQuiesceEnabled()) {
+  if (shouldEnforceBillingReadOnly()) {
     return resolveUserBillingAccountReadOnly(params);
   }
 
@@ -3118,6 +3121,9 @@ export async function ensureUserBillingAccount(params: {
  * Runs non-blockingly and mirrors core plan/payment/invoice/usage tables if connected.
  */
 export async function syncBillingToPostgresIfConfigured(): Promise<void> {
+  if (isBillingWriteQuiesceEnabled()) {
+    return;
+  }
   const { dbUrlConfigured } = getSupabaseEnvFlags();
   if (!dbUrlConfigured || globalState.__pfPgSchemaReady) return;
   try {

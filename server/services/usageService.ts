@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import {
   assertBillingWritesAllowed,
-  isBillingWriteQuiesceEnabled,
+  shouldEnforceBillingReadOnly,
+  trackBillingOperation,
 } from '../middleware/billingWriteQuiesce.ts';
 import {
   getBillingRepository,
@@ -109,7 +110,7 @@ export async function getOrCreateMonthlyUsage(
   const existing = await repo.getUsageRecord(userId, periodKey);
   if (existing) return existing;
 
-  if (isBillingWriteQuiesceEnabled()) {
+  if (shouldEnforceBillingReadOnly()) {
     return {
       id: `readonly-usage-${userId}-${periodKey}`,
       userId,
@@ -311,12 +312,14 @@ export async function extendAiCreditReservationForRequest(params: {
   requestId: string;
   ttlSeconds?: number;
 }): Promise<ExtendAiCreditReservationResult> {
-  const repo = getBillingRepository();
-  return repo.extendAiCreditReservation(
-    params.userId,
-    params.requestId,
-    params.ttlSeconds ?? getAiReservationTtlSeconds()
-  );
+  return trackBillingOperation('ai_reservation_heartbeat', () => {
+    const repo = getBillingRepository();
+    return repo.extendAiCreditReservation(
+      params.userId,
+      params.requestId,
+      params.ttlSeconds ?? getAiReservationTtlSeconds()
+    );
+  });
 }
 
 export function normalizeAiTokenUsage(params: {
@@ -397,63 +400,65 @@ export async function settleAiUsageForRequest(params: {
   usageSource: 'provider' | 'estimated';
   settlement: SettleAiUsageResult;
 }> {
-  const repo = getBillingRepository();
-  const normalized = normalizeAiTokenUsage(params);
+  return trackBillingOperation('ai_usage_settlement', async () => {
+    const repo = getBillingRepository();
+    const normalized = normalizeAiTokenUsage(params);
 
-  const res = await repo.settleAiUsage({
-    userId: params.userId,
-    requestId: params.requestId,
-    periodKey: params.periodKey,
-    modelId: params.modelId,
-    providerId: params.providerId,
-    inputTokens: normalized.inputTokens,
-    outputTokens: normalized.outputTokens,
-    totalTokens: normalized.totalTokens,
-    usageSource: normalized.usageSource,
-    creditsCost: normalized.creditsCost,
-  });
-
-  if (!res.ok) {
-    const conflictCodes = new Set([
-      'SETTLEMENT_PAYLOAD_MISMATCH',
-      'LEDGER_IDEMPOTENCY_CONFLICT',
-      'LEDGER_IDEMPOTENCY_OWNERSHIP_MISMATCH',
-      'RESERVATION_OWNERSHIP_MISMATCH',
-      'RESERVATION_METADATA_MISMATCH',
-      'RESERVATION_PERIOD_MISMATCH',
-    ]);
-    throw Object.assign(
-      new Error(`AI usage settlement failed (${res.code || 'BILLING_ERROR'}).`),
-      {
-        status: conflictCodes.has(res.code || '') ? 409 : 500,
-        code: res.code || 'SETTLEMENT_FAILED',
-      }
-    );
-  }
-
-  if ((res.unbilledShortfall ?? 0) > 0 || res.wasLateSettlement) {
-    console.warn('[ProjectForge][Billing] Non-standard AI credit settlement recorded', {
+    const res = await repo.settleAiUsage({
       userId: params.userId,
       requestId: params.requestId,
+      periodKey: params.periodKey,
       modelId: params.modelId,
       providerId: params.providerId,
+      inputTokens: normalized.inputTokens,
+      outputTokens: normalized.outputTokens,
+      totalTokens: normalized.totalTokens,
+      usageSource: normalized.usageSource,
+      creditsCost: normalized.creditsCost,
+    });
+
+    if (!res.ok) {
+      const conflictCodes = new Set([
+        'SETTLEMENT_PAYLOAD_MISMATCH',
+        'LEDGER_IDEMPOTENCY_CONFLICT',
+        'LEDGER_IDEMPOTENCY_OWNERSHIP_MISMATCH',
+        'RESERVATION_OWNERSHIP_MISMATCH',
+        'RESERVATION_METADATA_MISMATCH',
+        'RESERVATION_PERIOD_MISMATCH',
+      ]);
+      throw Object.assign(
+        new Error(`AI usage settlement failed (${res.code || 'BILLING_ERROR'}).`),
+        {
+          status: conflictCodes.has(res.code || '') ? 409 : 500,
+          code: res.code || 'SETTLEMENT_FAILED',
+        }
+      );
+    }
+
+    if ((res.unbilledShortfall ?? 0) > 0 || res.wasLateSettlement) {
+      console.warn('[ProjectForge][Billing] Non-standard AI credit settlement recorded', {
+        userId: params.userId,
+        requestId: params.requestId,
+        modelId: params.modelId,
+        providerId: params.providerId,
+        creditsDeducted: res.creditsDeducted ?? 0,
+        unbilledShortfall: res.unbilledShortfall ?? 0,
+        wasLateSettlement: Boolean(res.wasLateSettlement),
+        idempotent: Boolean(res.idempotent),
+      });
+    }
+
+    return {
+      inputTokens: res.inputTokens ?? normalized.inputTokens,
+      outputTokens: res.outputTokens ?? normalized.outputTokens,
+      estimatedTokens: res.totalTokens ?? normalized.totalTokens,
       creditsDeducted: res.creditsDeducted ?? 0,
       unbilledShortfall: res.unbilledShortfall ?? 0,
       wasLateSettlement: Boolean(res.wasLateSettlement),
-      idempotent: Boolean(res.idempotent),
-    });
-  }
-
-  return {
-    inputTokens: res.inputTokens ?? normalized.inputTokens,
-    outputTokens: res.outputTokens ?? normalized.outputTokens,
-    estimatedTokens: res.totalTokens ?? normalized.totalTokens,
-    creditsDeducted: res.creditsDeducted ?? 0,
-    unbilledShortfall: res.unbilledShortfall ?? 0,
-    wasLateSettlement: Boolean(res.wasLateSettlement),
-    usageSource: res.usageSource ?? normalized.usageSource,
-    settlement: res,
-  };
+      usageSource: res.usageSource ?? normalized.usageSource,
+      settlement: res,
+    };
+  });
 }
 
 export async function releaseAiCreditReservationForRequest(params: {
@@ -461,22 +466,24 @@ export async function releaseAiCreditReservationForRequest(params: {
   requestId: string;
   reason: string;
 }): Promise<ReleaseAiCreditReservationResult> {
-  const repo = getBillingRepository();
-  const res = await repo.releaseAiCreditReservation(
-    params.userId,
-    params.requestId,
-    params.reason
-  );
-  if (!res.ok) {
-    throw Object.assign(
-      new Error(`Failed to release AI credit reservation (${res.code || 'BILLING_ERROR'}).`),
-      {
-        status: res.code === 'RESERVATION_OWNERSHIP_MISMATCH' ? 409 : 500,
-        code: res.code || 'RELEASE_FAILED',
-      }
+  return trackBillingOperation('ai_reservation_release', async () => {
+    const repo = getBillingRepository();
+    const res = await repo.releaseAiCreditReservation(
+      params.userId,
+      params.requestId,
+      params.reason
     );
-  }
-  return res;
+    if (!res.ok) {
+      throw Object.assign(
+        new Error(`Failed to release AI credit reservation (${res.code || 'BILLING_ERROR'}).`),
+        {
+          status: res.code === 'RESERVATION_OWNERSHIP_MISMATCH' ? 409 : 500,
+          code: res.code || 'RELEASE_FAILED',
+        }
+      );
+    }
+    return res;
+  });
 }
 
 /**
@@ -562,18 +569,20 @@ export async function recordCloudUsage(
       code: 'INVALID_CLOUD_USAGE_DELTA',
     });
   }
-  const repo = getBillingRepository();
-  const periodKey = getCurrentPeriodKey();
-  const res = await repo.incrementCloudUsageAtomic(userId, periodKey, minutes, workspaceHoursDelta);
-  if (!res.ok) {
-    throw Object.assign(
-      new Error(`Cloud usage update failed (${res.code || 'BILLING_ERROR'}).`),
-      {
-        status: res.code === 'INVALID_CLOUD_USAGE_DELTA' ? 400 : 500,
-        code: res.code || 'CLOUD_USAGE_FAILED',
-      }
-    );
-  }
+  return trackBillingOperation('cloud_usage_record', async () => {
+    const repo = getBillingRepository();
+    const periodKey = getCurrentPeriodKey();
+    const res = await repo.incrementCloudUsageAtomic(userId, periodKey, minutes, workspaceHoursDelta);
+    if (!res.ok) {
+      throw Object.assign(
+        new Error(`Cloud usage update failed (${res.code || 'BILLING_ERROR'}).`),
+        {
+          status: res.code === 'INVALID_CLOUD_USAGE_DELTA' ? 400 : 500,
+          code: res.code || 'CLOUD_USAGE_FAILED',
+        }
+      );
+    }
+  });
 }
 
 export async function assertCanCreateProject(userId: string, currentCount: number): Promise<void> {

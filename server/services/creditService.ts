@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import {
   assertBillingWritesAllowed,
-  isBillingWriteQuiesceEnabled,
+  shouldEnforceBillingReadOnly,
 } from '../middleware/billingWriteQuiesce.ts';
 import {
   getBillingRepository,
@@ -26,7 +26,7 @@ export async function getUserCreditBalance(userId: string): Promise<CreditBalanc
 
   // During billing maintenance, read-only balance checks must NEVER initialize balances,
   // execute monthly rollovers, or append credit_transactions ledger rows.
-  if (isBillingWriteQuiesceEnabled()) {
+  if (shouldEnforceBillingReadOnly()) {
     if (existing) return existing;
     return {
       userId,

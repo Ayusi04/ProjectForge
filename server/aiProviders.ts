@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { GoogleGenAI } from '@google/genai';
+import { isBillingMaintenanceError } from './middleware/billingWriteQuiesce.ts';
 import { assertSafeFilePath } from './services/securityMiddleware.ts';
 
 export type AIProviderId = 'gemini' | 'openai' | 'anthropic';
@@ -1052,6 +1053,9 @@ async function streamGemini(
       outputChars,
     };
   } catch (err) {
+    if (isBillingMaintenanceError(err)) {
+      throw err;
+    }
     if (isAbortLikeError(err, signal)) {
       return { aborted: true, interactionId, usage, outputChars };
     }
@@ -1170,6 +1174,9 @@ async function streamOpenAI(
 
     return { aborted: signal.aborted, usage, outputChars };
   } catch (err) {
+    if (isBillingMaintenanceError(err)) {
+      throw err;
+    }
     if (isAbortLikeError(err, signal)) {
       return { aborted: true, usage, outputChars };
     }
@@ -1304,6 +1311,9 @@ async function streamAnthropic(
 
     return { aborted: signal.aborted, usage: buildAnthropicUsage(), outputChars };
   } catch (err) {
+    if (isBillingMaintenanceError(err)) {
+      throw err;
+    }
     if (isAbortLikeError(err, signal)) {
       return { aborted: true, usage: buildAnthropicUsage(), outputChars };
     }

@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
-import { assertBillingWritesAllowed } from '../middleware/billingWriteQuiesce.ts';
+import {
+  withBillingWriteAdmission,
+} from '../middleware/billingWriteQuiesce.ts';
 import {
   getBillingRepository,
   type BillingCycle,
@@ -438,58 +440,59 @@ export async function initiateCheckout(params: {
   billingCycle: BillingCycle;
   provider: PaymentProviderId;
 }): Promise<CheckoutInitiationResult> {
-  assertBillingWritesAllowed('initiateCheckout');
-  const plan = await getPlanById(params.planId);
-  if (plan.id === 'free') {
-    throw Object.assign(new Error('Free plan does not require checkout. Use switch-to-free instead.'), {
-      status: 400,
+  return withBillingWriteAdmission('initiateCheckout', async () => {
+    const plan = await getPlanById(params.planId);
+    if (plan.id === 'free') {
+      throw Object.assign(new Error('Free plan does not require checkout. Use switch-to-free instead.'), {
+        status: 400,
+      });
+    }
+
+    const amountCents =
+      params.billingCycle === 'yearly' ? plan.yearlyPriceCents : plan.monthlyPriceCents;
+    if (amountCents <= 0) {
+      throw Object.assign(new Error('Selected plan requires custom enterprise billing agreement.'), {
+        status: 400,
+      });
+    }
+
+    assertProviderConfigured(params.provider);
+
+    const paymentRecordId = crypto.randomUUID();
+    const adapter = ADAPTERS[params.provider];
+    const result = await adapter.createCheckout({
+      userId: params.userId,
+      userEmail: params.userEmail,
+      planId: plan.id,
+      planName: plan.name,
+      billingCycle: params.billingCycle,
+      amountCents,
+      currency: plan.currency,
+      paymentRecordId,
     });
-  }
 
-  const amountCents =
-    params.billingCycle === 'yearly' ? plan.yearlyPriceCents : plan.monthlyPriceCents;
-  if (amountCents <= 0) {
-    throw Object.assign(new Error('Selected plan requires custom enterprise billing agreement.'), {
-      status: 400,
+    await getBillingRepository().insertPayment({
+      id: paymentRecordId,
+      userId: params.userId,
+      userEmail: params.userEmail,
+      subscriptionId: null,
+      planId: plan.id,
+      billingCycle: params.billingCycle,
+      provider: params.provider,
+      providerOrderOrSessionId: result.sessionId || result.orderId || paymentRecordId,
+      providerPaymentId: null,
+      amountCents,
+      currency: plan.currency,
+      status: 'created',
+      failureReason: null,
+      refundedAmountCents: 0,
+      refundedAt: null,
+      verifiedAt: null,
+      createdAt: new Date().toISOString(),
     });
-  }
 
-  assertProviderConfigured(params.provider);
-
-  const paymentRecordId = crypto.randomUUID();
-  const adapter = ADAPTERS[params.provider];
-  const result = await adapter.createCheckout({
-    userId: params.userId,
-    userEmail: params.userEmail,
-    planId: plan.id,
-    planName: plan.name,
-    billingCycle: params.billingCycle,
-    amountCents,
-    currency: plan.currency,
-    paymentRecordId,
+    return result;
   });
-
-  await getBillingRepository().insertPayment({
-    id: paymentRecordId,
-    userId: params.userId,
-    userEmail: params.userEmail,
-    subscriptionId: null,
-    planId: plan.id,
-    billingCycle: params.billingCycle,
-    provider: params.provider,
-    providerOrderOrSessionId: result.sessionId || result.orderId || paymentRecordId,
-    providerPaymentId: null,
-    amountCents,
-    currency: plan.currency,
-    status: 'created',
-    failureReason: null,
-    refundedAmountCents: 0,
-    refundedAt: null,
-    verifiedAt: null,
-    createdAt: new Date().toISOString(),
-  });
-
-  return result;
 }
 
 /**
@@ -500,63 +503,65 @@ async function fulfillVerifiedPayment(params: {
   providerPaymentId: string;
   eventId?: string;
 }): Promise<{ payment: PaymentRecord; subscription: UserSubscriptionRecord; invoice: InvoiceRecord }> {
-  const repo = getBillingRepository();
-  const plan = await getPlanById(params.payment.planId);
+  return withBillingWriteAdmission('fulfillVerifiedPayment', async () => {
+    const repo = getBillingRepository();
+    const plan = await getPlanById(params.payment.planId);
 
-  // Idempotency guard: if already succeeded, return existing subscription & invoice
-  if (params.payment.status === 'succeeded' && params.payment.subscriptionId) {
-    const existingSub = await repo.getSubscriptionById(params.payment.subscriptionId);
-    if (existingSub) {
-      const existingInv = await issueInvoiceForPayment({
-        payment: params.payment,
-        subscription: existingSub,
-        plan,
-      });
-      return { payment: params.payment, subscription: existingSub, invoice: existingInv };
+    // Idempotency guard: if already succeeded, return existing subscription & invoice
+    if (params.payment.status === 'succeeded' && params.payment.subscriptionId) {
+      const existingSub = await repo.getSubscriptionById(params.payment.subscriptionId);
+      if (existingSub) {
+        const existingInv = await issueInvoiceForPayment({
+          payment: params.payment,
+          subscription: existingSub,
+          plan,
+        });
+        return { payment: params.payment, subscription: existingSub, invoice: existingInv };
+      }
     }
-  }
 
-  const nowIso = new Date().toISOString();
-  const sub = await activatePaidOrVerifiedSubscription({
-    userId: params.payment.userId,
-    userEmail: params.payment.userEmail,
-    planId: params.payment.planId,
-    billingCycle: params.payment.billingCycle,
-    provider: params.payment.provider,
-    providerSubscriptionId: params.providerPaymentId,
-  });
-
-  const updatedPayment = await repo.updatePayment(params.payment.id, {
-    status: 'succeeded',
-    providerPaymentId: params.providerPaymentId,
-    verifiedAt: nowIso,
-    failureReason: null,
-    subscriptionId: sub.id,
-  });
-
-  const invoice = await issueInvoiceForPayment({
-    payment: updatedPayment,
-    subscription: sub,
-    plan,
-  });
-
-  if (params.eventId) {
-    await repo.insertBillingEventIdempotent({
-      id: crypto.randomUUID(),
-      provider: updatedPayment.provider,
-      eventId: params.eventId,
-      eventType: 'payment.verified',
-      userId: updatedPayment.userId,
-      payload: {
-        paymentId: updatedPayment.id,
-        invoiceNumber: invoice.invoiceNumber,
-        planId: plan.id,
-      },
-      processedAt: nowIso,
+    const nowIso = new Date().toISOString();
+    const sub = await activatePaidOrVerifiedSubscription({
+      userId: params.payment.userId,
+      userEmail: params.payment.userEmail,
+      planId: params.payment.planId,
+      billingCycle: params.payment.billingCycle,
+      provider: params.payment.provider,
+      providerSubscriptionId: params.providerPaymentId,
     });
-  }
 
-  return { payment: updatedPayment, subscription: sub, invoice };
+    const updatedPayment = await repo.updatePayment(params.payment.id, {
+      status: 'succeeded',
+      providerPaymentId: params.providerPaymentId,
+      verifiedAt: nowIso,
+      failureReason: null,
+      subscriptionId: sub.id,
+    });
+
+    const invoice = await issueInvoiceForPayment({
+      payment: updatedPayment,
+      subscription: sub,
+      plan,
+    });
+
+    if (params.eventId) {
+      await repo.insertBillingEventIdempotent({
+        id: crypto.randomUUID(),
+        provider: updatedPayment.provider,
+        eventId: params.eventId,
+        eventType: 'payment.verified',
+        userId: updatedPayment.userId,
+        payload: {
+          paymentId: updatedPayment.id,
+          invoiceNumber: invoice.invoiceNumber,
+          planId: plan.id,
+        },
+        processedAt: nowIso,
+      });
+    }
+
+    return { payment: updatedPayment, subscription: sub, invoice };
+  });
 }
 
 export async function verifyClientPaymentReturn(params: {
@@ -571,47 +576,48 @@ export async function verifyClientPaymentReturn(params: {
   invoice?: InvoiceRecord;
   reason?: string;
 }> {
-  assertBillingWritesAllowed('verifyClientPaymentReturn');
-  const repo = getBillingRepository();
-  const payment = await repo.findPaymentByOrderOrSession(params.provider, params.orderOrSessionId);
+  return withBillingWriteAdmission('verifyClientPaymentReturn', async () => {
+    const repo = getBillingRepository();
+    const payment = await repo.findPaymentByOrderOrSession(params.provider, params.orderOrSessionId);
 
-  if (!payment) {
-    throw Object.assign(new Error('Payment session or order not found on server.'), {
-      status: 404,
-      code: 'PAYMENT_NOT_FOUND',
-    });
-  }
+    if (!payment) {
+      throw Object.assign(new Error('Payment session or order not found on server.'), {
+        status: 404,
+        code: 'PAYMENT_NOT_FOUND',
+      });
+    }
 
-  if (payment.userId !== params.userId) {
-    throw Object.assign(new Error('Forbidden: payment does not belong to signed-in user.'), {
-      status: 403,
-    });
-  }
+    if (payment.userId !== params.userId) {
+      throw Object.assign(new Error('Forbidden: payment does not belong to signed-in user.'), {
+        status: 403,
+      });
+    }
 
-  if (payment.status === 'succeeded') {
+    if (payment.status === 'succeeded') {
+      const fulfilled = await fulfillVerifiedPayment({
+        payment,
+        providerPaymentId: payment.providerPaymentId || payment.providerOrderOrSessionId,
+      });
+      return { verified: true, ...fulfilled };
+    }
+
+    const adapter = ADAPTERS[params.provider];
+    const check = await adapter.verifyReturnPayment({ payment, payload: params.payload });
+
+    if (!check.verified) {
+      const failedPayment = await repo.updatePayment(payment.id, {
+        status: 'failed',
+        failureReason: check.reason || 'Payment verification failed.',
+      });
+      return { verified: false, payment: failedPayment, reason: failedPayment.failureReason || undefined };
+    }
+
     const fulfilled = await fulfillVerifiedPayment({
       payment,
-      providerPaymentId: payment.providerPaymentId || payment.providerOrderOrSessionId,
+      providerPaymentId: check.providerPaymentId,
     });
     return { verified: true, ...fulfilled };
-  }
-
-  const adapter = ADAPTERS[params.provider];
-  const check = await adapter.verifyReturnPayment({ payment, payload: params.payload });
-
-  if (!check.verified) {
-    const failedPayment = await repo.updatePayment(payment.id, {
-      status: 'failed',
-      failureReason: check.reason || 'Payment verification failed.',
-    });
-    return { verified: false, payment: failedPayment, reason: failedPayment.failureReason || undefined };
-  }
-
-  const fulfilled = await fulfillVerifiedPayment({
-    payment,
-    providerPaymentId: check.providerPaymentId,
   });
-  return { verified: true, ...fulfilled };
 }
 
 function verifyStripeWebhookSignature(rawBody: Buffer, sigHeader: string, secret: string): boolean {
@@ -641,69 +647,146 @@ function verifyStripeWebhookSignature(rawBody: Buffer, sigHeader: string, secret
 }
 
 export async function handleStripeWebhook(rawBody: Buffer, sigHeader: string | undefined) {
-  assertBillingWritesAllowed('handleStripeWebhook');
-  const webhookSecret = process.env['STRIPE_WEBHOOK_SECRET']?.trim();
-  if (!webhookSecret) {
-    throw Object.assign(new Error('STRIPE_WEBHOOK_SECRET is not configured on server.'), {
-      status: 503,
-      code: 'PAYMENT_PROVIDER_NOT_CONFIGURED',
-    });
-  }
-
-  if (!sigHeader || !verifyStripeWebhookSignature(rawBody, sigHeader, webhookSecret)) {
-    throw Object.assign(new Error('Invalid Stripe webhook signature.'), {
-      status: 400,
-      code: 'INVALID_WEBHOOK_SIGNATURE',
-    });
-  }
-
-  const event = JSON.parse(rawBody.toString('utf8')) as {
-    id: string;
-    type: string;
-    data?: { object?: Record<string, unknown> };
-  };
-
-  const repo = getBillingRepository();
-  const existingEvent = await repo.getBillingEventByEventId(event.id);
-  if (existingEvent) {
-    return { ok: true, idempotent: true, eventId: event.id };
-  }
-
-  const obj = event.data?.object ?? {};
-  const sessionId = typeof obj['id'] === 'string' ? obj['id'] : '';
-  const paymentIntent =
-    typeof obj['payment_intent'] === 'string' ? obj['payment_intent'] : sessionId;
-
-  let affectedUserId: string | null = null;
-
-  if (event.type === 'checkout.session.completed') {
-    const payment = await repo.findPaymentByOrderOrSession('stripe', sessionId);
-    if (payment) {
-      affectedUserId = payment.userId;
-      await fulfillVerifiedPayment({
-        payment,
-        providerPaymentId: paymentIntent,
-        eventId: event.id,
+  return withBillingWriteAdmission('handleStripeWebhook', async () => {
+    const webhookSecret = process.env['STRIPE_WEBHOOK_SECRET']?.trim();
+    if (!webhookSecret) {
+      throw Object.assign(new Error('STRIPE_WEBHOOK_SECRET is not configured on server.'), {
+        status: 503,
+        code: 'PAYMENT_PROVIDER_NOT_CONFIGURED',
       });
     }
-  } else if (
-    event.type === 'checkout.session.expired' ||
-    event.type === 'payment_intent.payment_failed'
-  ) {
-    const payment =
-      (sessionId ? await repo.findPaymentByOrderOrSession('stripe', sessionId) : null) ??
-      (paymentIntent ? await repo.findPaymentByProviderPaymentId('stripe', paymentIntent) : null);
-    if (payment && payment.status !== 'succeeded') {
-      affectedUserId = payment.userId;
+
+    if (!sigHeader || !verifyStripeWebhookSignature(rawBody, sigHeader, webhookSecret)) {
+      throw Object.assign(new Error('Invalid Stripe webhook signature.'), {
+        status: 400,
+        code: 'INVALID_WEBHOOK_SIGNATURE',
+      });
+    }
+
+    const event = JSON.parse(rawBody.toString('utf8')) as {
+      id: string;
+      type: string;
+      data?: { object?: Record<string, unknown> };
+    };
+
+    const repo = getBillingRepository();
+    const existingEvent = await repo.getBillingEventByEventId(event.id);
+    if (existingEvent) {
+      return { ok: true, idempotent: true, eventId: event.id };
+    }
+
+    const obj = event.data?.object ?? {};
+    const sessionId = typeof obj['id'] === 'string' ? obj['id'] : '';
+    const paymentIntent =
+      typeof obj['payment_intent'] === 'string' ? obj['payment_intent'] : sessionId;
+
+    let affectedUserId: string | null = null;
+
+    if (event.type === 'checkout.session.completed') {
+      const payment = await repo.findPaymentByOrderOrSession('stripe', sessionId);
+      if (payment) {
+        affectedUserId = payment.userId;
+        await fulfillVerifiedPayment({
+          payment,
+          providerPaymentId: paymentIntent,
+          eventId: event.id,
+        });
+      }
+    } else if (
+      event.type === 'checkout.session.expired' ||
+      event.type === 'payment_intent.payment_failed'
+    ) {
+      const payment =
+        (sessionId ? await repo.findPaymentByOrderOrSession('stripe', sessionId) : null) ??
+        (paymentIntent ? await repo.findPaymentByProviderPaymentId('stripe', paymentIntent) : null);
+      if (payment && payment.status !== 'succeeded') {
+        affectedUserId = payment.userId;
+        await repo.updatePayment(payment.id, {
+          status: 'failed',
+          failureReason: `Stripe event: ${event.type}`,
+        });
+      }
+    } else if (event.type === 'charge.refunded') {
+      const payment = await repo.findPaymentByProviderPaymentId('stripe', paymentIntent);
+      if (payment) {
+        affectedUserId = payment.userId;
+        await repo.updatePayment(payment.id, {
+          status: 'refunded',
+          refundedAmountCents: payment.amountCents,
+          refundedAt: new Date().toISOString(),
+        });
+        await markInvoiceRefunded(payment.id);
+        await downgradeToFreePlan(payment.userId, payment.userEmail);
+      }
+    }
+
+    await repo.insertBillingEventIdempotent({
+      id: crypto.randomUUID(),
+      provider: 'stripe',
+      eventId: event.id,
+      eventType: event.type,
+      userId: affectedUserId,
+      payload: { objectId: sessionId },
+      processedAt: new Date().toISOString(),
+    });
+
+    return { ok: true, idempotent: false, eventId: event.id, type: event.type };
+  });
+}
+
+export async function handleRazorpayWebhook(rawBody: Buffer, sigHeader: string | undefined) {
+  return withBillingWriteAdmission('handleRazorpayWebhook', async () => {
+    const webhookSecret = process.env['RAZORPAY_WEBHOOK_SECRET']?.trim();
+    if (!webhookSecret) {
+      throw Object.assign(new Error('RAZORPAY_WEBHOOK_SECRET is not configured on server.'), {
+        status: 503,
+        code: 'PAYMENT_PROVIDER_NOT_CONFIGURED',
+      });
+    }
+
+    const expected = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
+    const sigBuf = Buffer.from(sigHeader || '', 'utf8');
+    const expBuf = Buffer.from(expected, 'utf8');
+    if (!sigHeader || sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      throw Object.assign(new Error('Invalid Razorpay webhook signature.'), {
+        status: 400,
+        code: 'INVALID_WEBHOOK_SIGNATURE',
+      });
+    }
+
+    const payload = JSON.parse(rawBody.toString('utf8')) as {
+      event: string;
+      payload?: {
+        payment?: { entity?: { id?: string; order_id?: string; error_description?: string } };
+        order?: { entity?: { id?: string } };
+      };
+    };
+
+    const paymentEntity = payload.payload?.payment?.entity;
+    const orderId = paymentEntity?.order_id || payload.payload?.order?.entity?.id || '';
+    const paymentId = paymentEntity?.id || '';
+    const eventId = `rzp_${payload.event}_${paymentId || orderId}`;
+
+    const repo = getBillingRepository();
+    const existingEvent = await repo.getBillingEventByEventId(eventId);
+    if (existingEvent) {
+      return { ok: true, idempotent: true, eventId };
+    }
+
+    const payment = orderId ? await repo.findPaymentByOrderOrSession('razorpay', orderId) : null;
+
+    if (
+      (payload.event === 'payment.captured' || payload.event === 'order.paid') &&
+      payment &&
+      paymentId
+    ) {
+      await fulfillVerifiedPayment({ payment, providerPaymentId: paymentId, eventId });
+    } else if (payload.event === 'payment.failed' && payment && payment.status !== 'succeeded') {
       await repo.updatePayment(payment.id, {
         status: 'failed',
-        failureReason: `Stripe event: ${event.type}`,
+        failureReason: paymentEntity?.error_description || 'Razorpay payment failed.',
       });
-    }
-  } else if (event.type === 'charge.refunded') {
-    const payment = await repo.findPaymentByProviderPaymentId('stripe', paymentIntent);
-    if (payment) {
-      affectedUserId = payment.userId;
+    } else if (payload.event === 'refund.processed' && payment) {
       await repo.updatePayment(payment.id, {
         status: 'refunded',
         refundedAmountCents: payment.amountCents,
@@ -712,123 +795,49 @@ export async function handleStripeWebhook(rawBody: Buffer, sigHeader: string | u
       await markInvoiceRefunded(payment.id);
       await downgradeToFreePlan(payment.userId, payment.userEmail);
     }
-  }
 
-  await repo.insertBillingEventIdempotent({
-    id: crypto.randomUUID(),
-    provider: 'stripe',
-    eventId: event.id,
-    eventType: event.type,
-    userId: affectedUserId,
-    payload: { objectId: sessionId },
-    processedAt: new Date().toISOString(),
+    await repo.insertBillingEventIdempotent({
+      id: crypto.randomUUID(),
+      provider: 'razorpay',
+      eventId,
+      eventType: payload.event,
+      userId: payment?.userId ?? null,
+      payload: { orderId, paymentId },
+      processedAt: new Date().toISOString(),
+    });
+
+    return { ok: true, idempotent: false, eventId, type: payload.event };
   });
-
-  return { ok: true, idempotent: false, eventId: event.id, type: event.type };
-}
-
-export async function handleRazorpayWebhook(rawBody: Buffer, sigHeader: string | undefined) {
-  assertBillingWritesAllowed('handleRazorpayWebhook');
-  const webhookSecret = process.env['RAZORPAY_WEBHOOK_SECRET']?.trim();
-  if (!webhookSecret) {
-    throw Object.assign(new Error('RAZORPAY_WEBHOOK_SECRET is not configured on server.'), {
-      status: 503,
-      code: 'PAYMENT_PROVIDER_NOT_CONFIGURED',
-    });
-  }
-
-  const expected = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
-  const sigBuf = Buffer.from(sigHeader || '', 'utf8');
-  const expBuf = Buffer.from(expected, 'utf8');
-  if (!sigHeader || sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    throw Object.assign(new Error('Invalid Razorpay webhook signature.'), {
-      status: 400,
-      code: 'INVALID_WEBHOOK_SIGNATURE',
-    });
-  }
-
-  const payload = JSON.parse(rawBody.toString('utf8')) as {
-    event: string;
-    payload?: {
-      payment?: { entity?: { id?: string; order_id?: string; error_description?: string } };
-      order?: { entity?: { id?: string } };
-    };
-  };
-
-  const paymentEntity = payload.payload?.payment?.entity;
-  const orderId = paymentEntity?.order_id || payload.payload?.order?.entity?.id || '';
-  const paymentId = paymentEntity?.id || '';
-  const eventId = `rzp_${payload.event}_${paymentId || orderId}`;
-
-  const repo = getBillingRepository();
-  const existingEvent = await repo.getBillingEventByEventId(eventId);
-  if (existingEvent) {
-    return { ok: true, idempotent: true, eventId };
-  }
-
-  const payment = orderId ? await repo.findPaymentByOrderOrSession('razorpay', orderId) : null;
-
-  if (
-    (payload.event === 'payment.captured' || payload.event === 'order.paid') &&
-    payment &&
-    paymentId
-  ) {
-    await fulfillVerifiedPayment({ payment, providerPaymentId: paymentId, eventId });
-  } else if (payload.event === 'payment.failed' && payment && payment.status !== 'succeeded') {
-    await repo.updatePayment(payment.id, {
-      status: 'failed',
-      failureReason: paymentEntity?.error_description || 'Razorpay payment failed.',
-    });
-  } else if (payload.event === 'refund.processed' && payment) {
-    await repo.updatePayment(payment.id, {
-      status: 'refunded',
-      refundedAmountCents: payment.amountCents,
-      refundedAt: new Date().toISOString(),
-    });
-    await markInvoiceRefunded(payment.id);
-    await downgradeToFreePlan(payment.userId, payment.userEmail);
-  }
-
-  await repo.insertBillingEventIdempotent({
-    id: crypto.randomUUID(),
-    provider: 'razorpay',
-    eventId,
-    eventType: payload.event,
-    userId: payment?.userId ?? null,
-    payload: { orderId, paymentId },
-    processedAt: new Date().toISOString(),
-  });
-
-  return { ok: true, idempotent: false, eventId, type: payload.event };
 }
 
 export async function issueRefundForPayment(
   paymentId: string,
   reason?: string
 ): Promise<PaymentRecord> {
-  assertBillingWritesAllowed('issueRefundForPayment');
-  const repo = getBillingRepository();
-  const payment = await repo.getPaymentById(paymentId);
-  if (!payment) {
-    throw Object.assign(new Error('Payment record not found.'), { status: 404 });
-  }
-  if (payment.status !== 'succeeded') {
-    throw Object.assign(new Error('Only succeeded verified payments can be refunded.'), {
-      status: 400,
+  return withBillingWriteAdmission('issueRefundForPayment', async () => {
+    const repo = getBillingRepository();
+    const payment = await repo.getPaymentById(paymentId);
+    if (!payment) {
+      throw Object.assign(new Error('Payment record not found.'), { status: 404 });
+    }
+    if (payment.status !== 'succeeded') {
+      throw Object.assign(new Error('Only succeeded verified payments can be refunded.'), {
+        status: 400,
+      });
+    }
+
+    const adapter = ADAPTERS[payment.provider];
+    await adapter.refundPayment({ payment, reason });
+
+    const refunded = await repo.updatePayment(payment.id, {
+      status: 'refunded',
+      refundedAmountCents: payment.amountCents,
+      refundedAt: new Date().toISOString(),
     });
-  }
-
-  const adapter = ADAPTERS[payment.provider];
-  await adapter.refundPayment({ payment, reason });
-
-  const refunded = await repo.updatePayment(payment.id, {
-    status: 'refunded',
-    refundedAmountCents: payment.amountCents,
-    refundedAt: new Date().toISOString(),
+    await markInvoiceRefunded(refunded.id);
+    await downgradeToFreePlan(refunded.userId, refunded.userEmail);
+    return refunded;
   });
-  await markInvoiceRefunded(refunded.id);
-  await downgradeToFreePlan(refunded.userId, refunded.userEmail);
-  return refunded;
 }
 
 export async function getUserPayments(userId: string): Promise<PaymentRecord[]> {

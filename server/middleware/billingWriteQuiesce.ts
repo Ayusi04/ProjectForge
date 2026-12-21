@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { RequestHandler, Response } from 'express';
 
 export const BILLING_MAINTENANCE_CODE = 'BILLING_MAINTENANCE';
@@ -119,9 +120,63 @@ export interface BillingWriteQuiesceState {
   gateInstalled: true;
   /** True when BILLING_WRITE_QUIESCE is currently active on this instance. */
   active: boolean;
-  /** Count of currently executing requests targeting gated routes on this instance. */
+  /**
+   * Conservative per-process in-flight drain count. Remains > 0 until BOTH
+   * open gated HTTP responses AND all tracked server-side billing/usage
+   * operations finish. Per-process in memory; cannot prove fleet-wide draining.
+   */
   inFlightCount: number;
+  /** Per-process count of currently open HTTP responses on gated routes. */
+  httpInFlightCount: number;
+  /** Per-process count of currently executing server-side billing/usage operations. */
+  activeOperationCount: number;
 }
+
+export interface BillingOperationTracker {
+  /**
+   * Hold the drain counter open for a server-side billing/usage operation until
+   * the returned idempotent release callback is invoked.
+   */
+  beginOperation(label?: string): () => void;
+  /**
+   * Execute an async server-side operation while holding the drain counter open
+   * strictly until completion (resolve, reject, or abort).
+   */
+  track<T>(label: string, fn: () => Promise<T>): Promise<T>;
+}
+
+interface BillingAdmissionContext {
+  admitted: true;
+  operation: string;
+  admittedAt: string;
+  tracker: BillingOperationTracker;
+}
+
+const admissionStorage = new AsyncLocalStorage<BillingAdmissionContext>();
+
+// Process-level tracker for admitted service operations or background billing writes
+// invoked outside an Express request's middleware scope.
+let standaloneOperationCount = 0;
+
+const standaloneTracker: BillingOperationTracker = {
+  beginOperation() {
+    standaloneOperationCount += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      standaloneOperationCount = Math.max(0, standaloneOperationCount - 1);
+    };
+  },
+  async track<T>(label: string, fn: () => Promise<T>): Promise<T> {
+    const done = standaloneTracker.beginOperation(label);
+    try {
+      return await fn();
+    } finally {
+      done();
+    }
+  },
+};
 
 export interface BillingWriteQuiesceManifestRule {
   method: BillingWriteQuiesceMethod;
@@ -158,6 +213,97 @@ export function isBillingWriteQuiesceEnabled(
   return env['BILLING_WRITE_QUIESCE'] === 'true';
 }
 
+/**
+ * Returns true when executing inside an operation/request that was already
+ * validly admitted before billing maintenance became active.
+ */
+export function isBillingOperationAdmitted(): boolean {
+  return Boolean(admissionStorage.getStore()?.admitted);
+}
+
+/**
+ * Read-only fallback check for auth/balance/subscription/usage read helpers.
+ * Enforces read-only behavior during maintenance for newly admitted reads,
+ * without flipping an already-admitted multi-step mutation into synthetic
+ * read-only snapshots mid-flight.
+ */
+export function shouldEnforceBillingReadOnly(
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  return isBillingWriteQuiesceEnabled(env) && !isBillingOperationAdmitted();
+}
+
+/**
+ * Acquire an idempotent server-side operation hold on the current request's
+ * drain tracker (or the process-level standalone tracker if called outside
+ * middleware). Calling the returned callback more than once is a safe no-op.
+ */
+export function beginBillingOperation(label = 'billing_operation'): () => void {
+  const ctx = admissionStorage.getStore();
+  if (ctx) {
+    return ctx.tracker.beginOperation(label);
+  }
+  return standaloneTracker.beginOperation(label);
+}
+
+/**
+ * Track an async server-side billing/usage operation strictly until `finally`,
+ * independent of HTTP response `close`/`finish` events.
+ */
+export async function trackBillingOperation<T>(
+  label: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  const ctx = admissionStorage.getStore();
+  if (ctx) {
+    return ctx.tracker.track(label, fn);
+  }
+  return standaloneTracker.track(label, fn);
+}
+
+/**
+ * Explicit admission boundary for multi-step billing/usage mutations (H-1A).
+ *
+ * - Evaluates maintenance state once at entry (rather than failing midway after
+ *   external refunds, payment updates, subscription changes, or sandbox starts).
+ * - Rejects newly admitted operations immediately with 503 BILLING_MAINTENANCE.
+ * - Already-admitted operations complete cleanly to a consistent state while
+ *   keeping the in-flight drain counter active until `finally`.
+ * - Nested calls inherit the parent admission context without double counting.
+ *
+ * Note: Deploying a new immutable revision or enforcing ingress-level blocking
+ * remains preferred over hot-toggling BILLING_WRITE_QUIESCE inside a live process.
+ */
+export async function withBillingWriteAdmission<T>(
+  operation: string,
+  fn: () => Promise<T>,
+  isEnabledOverride?: () => boolean
+): Promise<T> {
+  const existing = admissionStorage.getStore();
+  if (existing?.admitted) {
+    return existing.tracker.track(operation, fn);
+  }
+
+  const maintenanceActive = isEnabledOverride
+    ? isEnabledOverride()
+    : isBillingWriteQuiesceEnabled();
+  if (maintenanceActive) {
+    throw createBillingMaintenanceError(operation);
+  }
+
+  const ctx: BillingAdmissionContext = {
+    admitted: true,
+    operation,
+    admittedAt: new Date().toISOString(),
+    tracker: standaloneTracker,
+  };
+  return admissionStorage.run(ctx, () => standaloneTracker.track(operation, fn));
+}
+
+export function getStandaloneBillingOperationCount(): number {
+  return standaloneOperationCount;
+}
+
 export function createBillingMaintenanceError(operation?: string): BillingMaintenanceError {
   const err = new Error(BILLING_MAINTENANCE_MESSAGE) as BillingMaintenanceError;
   err.status = 503;
@@ -176,10 +322,14 @@ export function isBillingMaintenanceError(err: unknown): err is BillingMaintenan
 
 /**
  * Defense-in-depth guard for billing and usage service mutation entry points.
- * Prevents indirect or alternate code paths from mutating billing state while
- * BILLING_WRITE_QUIESCE=true is active.
+ * Prevents newly admitted indirect or alternate code paths from mutating billing
+ * state while BILLING_WRITE_QUIESCE=true is active, while allowing already-admitted
+ * operations to complete consistently to avoid partial mutations (H-1A).
  */
 export function assertBillingWritesAllowed(operation?: string): void {
+  if (isBillingOperationAdmitted()) {
+    return;
+  }
   if (isBillingWriteQuiesceEnabled()) {
     throw createBillingMaintenanceError(operation);
   }
@@ -245,13 +395,23 @@ export function getBillingWriteQuiesceManifest(): BillingWriteQuiesceManifest {
  * Reusable billing write-quiesce middleware designed for both:
  * 1) Preliminary gate-only releases deployed in front of legacy billing handlers, and
  * 2) The atomic RPC build (server.ts), mounted BEFORE body parsers and route handlers.
+ *
+ * Drain semantics (H-1B):
+ * - HTTP response completion (`finish`/`close`) decrements `httpInFlightCount` exactly once.
+ * - Tracked server-side operations (`trackBillingOperation` / `beginBillingOperation`)
+ *   hold the request's drain slot open even after an early client disconnect triggers `close`.
+ * - `inFlightCount` only drops when BOTH HTTP response completion AND all tracked
+ *   server-side operations for that request have completed (plus any standalone process ops).
+ * - All counters are strictly per-process in memory and cannot prove fleet-wide draining.
  */
 export function createBillingWriteQuiesceMiddleware(options?: BillingWriteQuiesceOptions): {
   middleware: RequestHandler;
   getState: () => BillingWriteQuiesceState;
 } {
   const checkEnabled = options?.isEnabled ?? (() => isBillingWriteQuiesceEnabled());
-  let inFlightCount = 0;
+  let activeRequestHolds = 0;
+  let httpInFlightCount = 0;
+  let requestOperationCount = 0;
 
   const middleware: RequestHandler = (req, res, next) => {
     if (!isBillingWriteQuiesceRoute(req.method, req.path)) {
@@ -264,24 +424,79 @@ export function createBillingWriteQuiesceMiddleware(options?: BillingWriteQuiesc
       return;
     }
 
-    inFlightCount += 1;
-    let decremented = false;
-    const release = () => {
-      if (decremented) return;
-      decremented = true;
-      inFlightCount = Math.max(0, inFlightCount - 1);
+    activeRequestHolds += 1;
+    httpInFlightCount += 1;
+
+    let httpOpen = true;
+    let httpReleased = false;
+    let pendingOps = 0;
+    let requestHoldReleased = false;
+
+    const maybeReleaseRequestHold = () => {
+      if (requestHoldReleased) return;
+      if (!httpOpen && pendingOps === 0) {
+        requestHoldReleased = true;
+        activeRequestHolds = Math.max(0, activeRequestHolds - 1);
+      }
     };
-    res.once('finish', release);
-    res.once('close', release);
-    next();
+
+    const releaseHttp = () => {
+      if (httpReleased) return;
+      httpReleased = true;
+      httpOpen = false;
+      httpInFlightCount = Math.max(0, httpInFlightCount - 1);
+      maybeReleaseRequestHold();
+    };
+
+    const tracker: BillingOperationTracker = {
+      beginOperation() {
+        pendingOps += 1;
+        requestOperationCount += 1;
+        let opReleased = false;
+        return () => {
+          if (opReleased) return;
+          opReleased = true;
+          pendingOps = Math.max(0, pendingOps - 1);
+          requestOperationCount = Math.max(0, requestOperationCount - 1);
+          maybeReleaseRequestHold();
+        };
+      },
+      async track<T>(label: string, fn: () => Promise<T>): Promise<T> {
+        const done = tracker.beginOperation(label);
+        try {
+          return await fn();
+        } finally {
+          done();
+        }
+      },
+    };
+
+    res.once('finish', releaseHttp);
+    res.once('close', releaseHttp);
+
+    const ctx: BillingAdmissionContext = {
+      admitted: true,
+      operation: `${req.method.toUpperCase()} ${req.path}`,
+      admittedAt: new Date().toISOString(),
+      tracker,
+    };
+
+    admissionStorage.run(ctx, () => {
+      next();
+    });
   };
 
   return {
     middleware,
-    getState: () => ({
-      gateInstalled: true,
-      active: checkEnabled(),
-      inFlightCount,
-    }),
+    getState: () => {
+      const standalone = standaloneOperationCount;
+      return {
+        gateInstalled: true,
+        active: checkEnabled(),
+        inFlightCount: activeRequestHolds + standalone,
+        httpInFlightCount,
+        activeOperationCount: requestOperationCount + standalone,
+      };
+    },
   };
 }
