@@ -5,6 +5,7 @@ import { isServerlessRuntime } from '../config/runtime.ts';
 import {
   isBillingWriteQuiesceEnabled,
   shouldEnforceBillingReadOnly,
+  trackBillingOperation,
 } from '../middleware/billingWriteQuiesce.ts';
 import {
   getSupabaseAdminClient,
@@ -3019,101 +3020,103 @@ export async function ensureUserBillingAccount(params: {
     return resolveUserBillingAccountReadOnly(params);
   }
 
-  const repo = getBillingRepository();
-  const userId = params.userId.trim();
-  const email = params.email.trim().toLowerCase();
-  const configuredAdmins = getConfiguredAdminEmails();
-  const now = new Date().toISOString();
-  const periodKey = getCurrentPeriodKey();
+  return trackBillingOperation('ensure_user_billing_account', async () => {
+    const repo = getBillingRepository();
+    const userId = params.userId.trim();
+    const email = params.email.trim().toLowerCase();
+    const configuredAdmins = getConfiguredAdminEmails();
+    const now = new Date().toISOString();
+    const periodKey = getCurrentPeriodKey();
 
-  const defaultRole: AdminRoleType =
-    params.resolvedRole ??
-    (params.emailConfirmed && configuredAdmins.has(email) ? 'admin' : 'user');
+    const defaultRole: AdminRoleType =
+      params.resolvedRole ??
+      (params.emailConfirmed && configuredAdmins.has(email) ? 'admin' : 'user');
 
-  const existingRole = await repo.getAdminRole(userId);
-  let userRole: AdminRoleRecord;
+    const existingRole = await repo.getAdminRole(userId);
+    let userRole: AdminRoleRecord;
 
-  if (!existingRole) {
-    userRole = await repo.upsertAdminRole({
-      userId,
-      email,
-      displayName: params.displayName?.trim() || email.split('@')[0] || 'Developer',
-      role: defaultRole,
-      grantedBy: defaultRole !== 'user' ? 'system' : null,
-      createdAt: now,
-      updatedAt: now,
-    });
-  } else {
-    const nextDisplayName = params.displayName?.trim() || existingRole.displayName;
-    const nextRole = params.resolvedRole ?? existingRole.role;
-    const changed =
-      nextDisplayName !== existingRole.displayName ||
-      email !== existingRole.email ||
-      nextRole !== existingRole.role;
-
-    if (changed) {
+    if (!existingRole) {
       userRole = await repo.upsertAdminRole({
-        ...existingRole,
+        userId,
         email,
-        displayName: nextDisplayName,
-        role: nextRole,
+        displayName: params.displayName?.trim() || email.split('@')[0] || 'Developer',
+        role: defaultRole,
+        grantedBy: defaultRole !== 'user' ? 'system' : null,
+        createdAt: now,
         updatedAt: now,
       });
     } else {
-      userRole = existingRole;
+      const nextDisplayName = params.displayName?.trim() || existingRole.displayName;
+      const nextRole = params.resolvedRole ?? existingRole.role;
+      const changed =
+        nextDisplayName !== existingRole.displayName ||
+        email !== existingRole.email ||
+        nextRole !== existingRole.role;
+
+      if (changed) {
+        userRole = await repo.upsertAdminRole({
+          ...existingRole,
+          email,
+          displayName: nextDisplayName,
+          role: nextRole,
+          updatedAt: now,
+        });
+      } else {
+        userRole = existingRole;
+      }
     }
-  }
 
-  const activeSub = await repo.getActiveSubscription(userRole.userId);
-  if (!activeSub) {
-    const plans = await repo.listPlans();
-    const freePlan = plans.find((p) => p.id === 'free') ?? getDefaultPlans()[0];
+    const activeSub = await repo.getActiveSubscription(userRole.userId);
+    if (!activeSub) {
+      const plans = await repo.listPlans();
+      const freePlan = plans.find((p) => p.id === 'free') ?? getDefaultPlans()[0];
 
-    await repo.insertSubscription({
-      id: crypto.randomUUID(),
-      userId: userRole.userId,
-      userEmail: userRole.email,
-      planId: 'free',
-      billingCycle: 'monthly',
-      status: 'active',
-      provider: 'internal',
-      providerSubscriptionId: null,
-      currentPeriodStart: now,
-      currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-      cancelAtPeriodEnd: false,
-      canceledAt: null,
-      createdAt: now,
-      updatedAt: now,
-    });
+      await repo.insertSubscription({
+        id: crypto.randomUUID(),
+        userId: userRole.userId,
+        userEmail: userRole.email,
+        planId: 'free',
+        billingCycle: 'monthly',
+        status: 'active',
+        provider: 'internal',
+        providerSubscriptionId: null,
+        currentPeriodStart: now,
+        currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+        cancelAtPeriodEnd: false,
+        canceledAt: null,
+        createdAt: now,
+        updatedAt: now,
+      });
 
-    await repo.insertCreditBalanceIfMissing({
-      userId: userRole.userId,
-      balance: freePlan.monthlyAiCredits,
-      monthlyAllowance: freePlan.monthlyAiCredits,
-      periodKey,
-      updatedAt: now,
-    });
-  }
+      await repo.insertCreditBalanceIfMissing({
+        userId: userRole.userId,
+        balance: freePlan.monthlyAiCredits,
+        monthlyAllowance: freePlan.monthlyAiCredits,
+        periodKey,
+        updatedAt: now,
+      });
+    }
 
-  const existingUsage = await repo.getUsageRecord(userRole.userId, periodKey);
-  if (!existingUsage) {
-    await repo.insertOrGetUsageRecord({
-      id: crypto.randomUUID(),
-      userId: userRole.userId,
-      periodKey,
-      aiTokens: 0,
-      aiGenerations: 0,
-      aiProviderUsage: {},
-      cloudExecutionMinutes: 0,
-      workspaceHours: 0,
-      storageMb: 0,
-      deploymentsCount: 0,
-      projectCount: 0,
-      updatedAt: now,
-    });
-  }
+    const existingUsage = await repo.getUsageRecord(userRole.userId, periodKey);
+    if (!existingUsage) {
+      await repo.insertOrGetUsageRecord({
+        id: crypto.randomUUID(),
+        userId: userRole.userId,
+        periodKey,
+        aiTokens: 0,
+        aiGenerations: 0,
+        aiProviderUsage: {},
+        cloudExecutionMinutes: 0,
+        workspaceHours: 0,
+        storageMb: 0,
+        deploymentsCount: 0,
+        projectCount: 0,
+        updatedAt: now,
+      });
+    }
 
-  return userRole;
+    return userRole;
+  });
 }
 
 /**

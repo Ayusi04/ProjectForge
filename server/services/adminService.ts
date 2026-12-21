@@ -1,4 +1,7 @@
-import { assertBillingWritesAllowed } from '../middleware/billingWriteQuiesce.ts';
+import {
+  assertBillingWritesAllowed,
+  trackBillingOperation,
+} from '../middleware/billingWriteQuiesce.ts';
 import {
   getBillingRepository,
   getCurrentPeriodKey,
@@ -129,23 +132,25 @@ export async function updateUserAdminRole(params: {
   actorEmail: string;
 }) {
   assertBillingWritesAllowed('updateUserAdminRole');
-  const repo = getBillingRepository();
-  const target = await repo.getAdminRole(params.targetUserId);
-  if (!target) {
-    throw Object.assign(new Error('Target user not found.'), { status: 404 });
-  }
+  return trackBillingOperation('update_user_admin_role', async () => {
+    const repo = getBillingRepository();
+    const target = await repo.getAdminRole(params.targetUserId);
+    if (!target) {
+      throw Object.assign(new Error('Target user not found.'), { status: 404 });
+    }
 
-  if (target.userId === params.actorUserId && params.nextRole === 'user') {
-    throw Object.assign(new Error('Administrators cannot revoke their own admin role.'), {
-      status: 400,
+    if (target.userId === params.actorUserId && params.nextRole === 'user') {
+      throw Object.assign(new Error('Administrators cannot revoke their own admin role.'), {
+        status: 400,
+      });
+    }
+
+    return repo.upsertAdminRole({
+      ...target,
+      role: params.nextRole,
+      grantedBy: params.actorEmail,
+      updatedAt: new Date().toISOString(),
     });
-  }
-
-  return repo.upsertAdminRole({
-    ...target,
-    role: params.nextRole,
-    grantedBy: params.actorEmail,
-    updatedAt: new Date().toISOString(),
   });
 }
 
@@ -178,63 +183,65 @@ export async function updatePlanLimitsByAdmin(
   >
 ): Promise<SubscriptionPlanRecord> {
   assertBillingWritesAllowed('updatePlanLimitsByAdmin');
-  const repo = getBillingRepository();
-  const existing = await repo.getPlanById(planId);
-  if (!existing) {
-    throw Object.assign(new Error(`Plan "${planId}" not found.`), { status: 404 });
-  }
-
-  const plan: SubscriptionPlanRecord = { ...existing };
-
-  if (typeof patch.name === 'string' && patch.name.trim()) plan.name = patch.name.trim();
-  if (typeof patch.tagline === 'string') plan.tagline = patch.tagline.trim();
-  if (typeof patch.monthlyPriceCents === 'number' && patch.monthlyPriceCents >= 0) {
-    plan.monthlyPriceCents = Math.round(patch.monthlyPriceCents);
-  }
-  if (typeof patch.yearlyPriceCents === 'number' && patch.yearlyPriceCents >= 0) {
-    plan.yearlyPriceCents = Math.round(patch.yearlyPriceCents);
-  }
-  if (typeof patch.monthlyAiCredits === 'number' && patch.monthlyAiCredits >= 0) {
-    plan.monthlyAiCredits = Math.round(patch.monthlyAiCredits);
-  }
-  if (typeof patch.maxProjects === 'number' && patch.maxProjects >= 1) {
-    plan.maxProjects = Math.round(patch.maxProjects);
-  }
-  if (typeof patch.cloudExecutionMinutes === 'number' && patch.cloudExecutionMinutes >= 0) {
-    plan.cloudExecutionMinutes = Math.round(patch.cloudExecutionMinutes);
-  }
-  if (typeof patch.storageLimitMb === 'number' && patch.storageLimitMb >= 0) {
-    plan.storageLimitMb = Math.round(patch.storageLimitMb);
-  }
-  if (typeof patch.maxDeploymentsPerMonth === 'number' && patch.maxDeploymentsPerMonth >= 0) {
-    plan.maxDeploymentsPerMonth = Math.round(patch.maxDeploymentsPerMonth);
-  }
-  if (Array.isArray(patch.allowedAiProviders) && patch.allowedAiProviders.length > 0) {
-    plan.allowedAiProviders = patch.allowedAiProviders;
-  }
-  if (Array.isArray(patch.allowedAiModels) && patch.allowedAiModels.length > 0) {
-    plan.allowedAiModels = patch.allowedAiModels;
-  }
-
-  const boolKeys = [
-    'githubIntegration',
-    'customDomains',
-    'priorityProcessing',
-    'teamCollaboration',
-    'advancedPermissions',
-    'customInfrastructure',
-    'prioritySupport',
-    'isCustomPricing',
-    'isActive',
-  ] as const;
-  for (const key of boolKeys) {
-    if (typeof patch[key] === 'boolean') {
-      plan[key] = patch[key];
+  return trackBillingOperation('update_plan_limits', async () => {
+    const repo = getBillingRepository();
+    const existing = await repo.getPlanById(planId);
+    if (!existing) {
+      throw Object.assign(new Error(`Plan "${planId}" not found.`), { status: 404 });
     }
-  }
 
-  plan.updatedAt = new Date().toISOString();
-  return repo.updatePlan(planId, plan);
+    const plan: SubscriptionPlanRecord = { ...existing };
+
+    if (typeof patch.name === 'string' && patch.name.trim()) plan.name = patch.name.trim();
+    if (typeof patch.tagline === 'string') plan.tagline = patch.tagline.trim();
+    if (typeof patch.monthlyPriceCents === 'number' && patch.monthlyPriceCents >= 0) {
+      plan.monthlyPriceCents = Math.round(patch.monthlyPriceCents);
+    }
+    if (typeof patch.yearlyPriceCents === 'number' && patch.yearlyPriceCents >= 0) {
+      plan.yearlyPriceCents = Math.round(patch.yearlyPriceCents);
+    }
+    if (typeof patch.monthlyAiCredits === 'number' && patch.monthlyAiCredits >= 0) {
+      plan.monthlyAiCredits = Math.round(patch.monthlyAiCredits);
+    }
+    if (typeof patch.maxProjects === 'number' && patch.maxProjects >= 1) {
+      plan.maxProjects = Math.round(patch.maxProjects);
+    }
+    if (typeof patch.cloudExecutionMinutes === 'number' && patch.cloudExecutionMinutes >= 0) {
+      plan.cloudExecutionMinutes = Math.round(patch.cloudExecutionMinutes);
+    }
+    if (typeof patch.storageLimitMb === 'number' && patch.storageLimitMb >= 0) {
+      plan.storageLimitMb = Math.round(patch.storageLimitMb);
+    }
+    if (typeof patch.maxDeploymentsPerMonth === 'number' && patch.maxDeploymentsPerMonth >= 0) {
+      plan.maxDeploymentsPerMonth = Math.round(patch.maxDeploymentsPerMonth);
+    }
+    if (Array.isArray(patch.allowedAiProviders) && patch.allowedAiProviders.length > 0) {
+      plan.allowedAiProviders = patch.allowedAiProviders;
+    }
+    if (Array.isArray(patch.allowedAiModels) && patch.allowedAiModels.length > 0) {
+      plan.allowedAiModels = patch.allowedAiModels;
+    }
+
+    const boolKeys = [
+      'githubIntegration',
+      'customDomains',
+      'priorityProcessing',
+      'teamCollaboration',
+      'advancedPermissions',
+      'customInfrastructure',
+      'prioritySupport',
+      'isCustomPricing',
+      'isActive',
+    ] as const;
+    for (const key of boolKeys) {
+      if (typeof patch[key] === 'boolean') {
+        plan[key] = patch[key];
+      }
+    }
+
+    plan.updatedAt = new Date().toISOString();
+    return repo.updatePlan(planId, plan);
+  });
 }
 
 export async function adjustCreditsByAdmin(params: {

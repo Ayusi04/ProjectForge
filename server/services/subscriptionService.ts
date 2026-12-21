@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {
   shouldEnforceBillingReadOnly,
+  trackBillingOperation,
   withBillingWriteAdmission,
 } from '../middleware/billingWriteQuiesce.ts';
 import {
@@ -60,25 +61,27 @@ export async function getActiveSubscription(
     };
   }
 
-  const freeSub = await repo.insertSubscription({
-    id: crypto.randomUUID(),
-    userId,
-    userEmail: userEmail || 'developer@projectforge.dev',
-    planId: 'free',
-    billingCycle: 'monthly',
-    status: 'active',
-    provider: 'internal',
-    providerSubscriptionId: null,
-    currentPeriodStart: now,
-    currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-    cancelAtPeriodEnd: false,
-    canceledAt: null,
-    createdAt: now,
-    updatedAt: now,
-  });
+  return trackBillingOperation('free_subscription_init', async () => {
+    const freeSub = await repo.insertSubscription({
+      id: crypto.randomUUID(),
+      userId,
+      userEmail: userEmail || 'developer@projectforge.dev',
+      planId: 'free',
+      billingCycle: 'monthly',
+      status: 'active',
+      provider: 'internal',
+      providerSubscriptionId: null,
+      currentPeriodStart: now,
+      currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+      cancelAtPeriodEnd: false,
+      canceledAt: null,
+      createdAt: now,
+      updatedAt: now,
+    });
 
-  await grantPlanCredits(userId, freePlan.monthlyAiCredits, freeSub.id, 'Free plan activation');
-  return freeSub;
+    await grantPlanCredits(userId, freePlan.monthlyAiCredits, freeSub.id, 'Free plan activation');
+    return freeSub;
+  });
 }
 
 export async function getSubscriptionHistory(userId: string): Promise<UserSubscriptionRecord[]> {

@@ -127,20 +127,22 @@ export async function getOrCreateMonthlyUsage(
     };
   }
 
-  return repo.insertOrGetUsageRecord({
-    id: crypto.randomUUID(),
-    userId,
-    periodKey,
-    aiTokens: 0,
-    aiGenerations: 0,
-    aiProviderUsage: {},
-    cloudExecutionMinutes: 0,
-    workspaceHours: 0,
-    storageMb: 0,
-    deploymentsCount: 0,
-    projectCount: 0,
-    updatedAt: new Date().toISOString(),
-  });
+  return trackBillingOperation('monthly_usage_init', () =>
+    repo.insertOrGetUsageRecord({
+      id: crypto.randomUUID(),
+      userId,
+      periodKey,
+      aiTokens: 0,
+      aiGenerations: 0,
+      aiProviderUsage: {},
+      cloudExecutionMinutes: 0,
+      workspaceHours: 0,
+      storageMb: 0,
+      deploymentsCount: 0,
+      projectCount: 0,
+      updatedAt: new Date().toISOString(),
+    })
+  );
 }
 
 export async function getUsageHistory(userId: string): Promise<UsageRecord[]> {
@@ -267,44 +269,46 @@ export async function reserveAiCreditsForRequest(params: {
   ttlSeconds?: number;
 }): Promise<ReserveAiCreditsResult> {
   assertBillingWritesAllowed('reserveAiCreditsForRequest');
-  const repo = getBillingRepository();
-  const balance = await getUserCreditBalance(params.userId);
-  const periodKey = balance.periodKey || getCurrentPeriodKey();
-  const ttlSeconds = params.ttlSeconds ?? getAiReservationTtlSeconds();
+  return trackBillingOperation('ai_credit_reserve', async () => {
+    const repo = getBillingRepository();
+    const balance = await getUserCreditBalance(params.userId);
+    const periodKey = balance.periodKey || getCurrentPeriodKey();
+    const ttlSeconds = params.ttlSeconds ?? getAiReservationTtlSeconds();
 
-  const res = await repo.reserveAiCredits({
-    userId: params.userId,
-    requestId: params.requestId,
-    endpoint: params.endpoint,
-    periodKey,
-    modelId: params.modelId,
-    providerId: params.providerId,
-    reserveAmount: Math.max(1, Math.min(20, Math.floor(params.reserveAmount))),
-    ttlSeconds,
-  });
+    const res = await repo.reserveAiCredits({
+      userId: params.userId,
+      requestId: params.requestId,
+      endpoint: params.endpoint,
+      periodKey,
+      modelId: params.modelId,
+      providerId: params.providerId,
+      reserveAmount: Math.max(1, Math.min(20, Math.floor(params.reserveAmount))),
+      ttlSeconds,
+    });
 
-  if (!res.ok) {
-    if (res.code === 'INSUFFICIENT_CREDITS') {
+    if (!res.ok) {
+      if (res.code === 'INSUFFICIENT_CREDITS') {
+        throw Object.assign(
+          new Error(
+            `Insufficient AI credits (${res.balance ?? 0} remaining, ${res.requiredCredits ?? params.reserveAmount} required). Upgrade your plan on the Pricing page to continue.`
+          ),
+          { status: 402, code: 'INSUFFICIENT_CREDITS' }
+        );
+      }
+      if (res.code === 'RESERVATION_OWNERSHIP_MISMATCH') {
+        throw Object.assign(new Error('Reservation ownership mismatch.'), {
+          status: 409,
+          code: res.code,
+        });
+      }
       throw Object.assign(
-        new Error(
-          `Insufficient AI credits (${res.balance ?? 0} remaining, ${res.requiredCredits ?? params.reserveAmount} required). Upgrade your plan on the Pricing page to continue.`
-        ),
-        { status: 402, code: 'INSUFFICIENT_CREDITS' }
+        new Error(`Unable to reserve AI credits (${res.code || 'BILLING_ERROR'}).`),
+        { status: 500, code: res.code || 'RESERVATION_FAILED' }
       );
     }
-    if (res.code === 'RESERVATION_OWNERSHIP_MISMATCH') {
-      throw Object.assign(new Error('Reservation ownership mismatch.'), {
-        status: 409,
-        code: res.code,
-      });
-    }
-    throw Object.assign(
-      new Error(`Unable to reserve AI credits (${res.code || 'BILLING_ERROR'}).`),
-      { status: 500, code: res.code || 'RESERVATION_FAILED' }
-    );
-  }
 
-  return res;
+    return res;
+  });
 }
 
 export async function extendAiCreditReservationForRequest(params: {
@@ -587,26 +591,28 @@ export async function recordCloudUsage(
 
 export async function assertCanCreateProject(userId: string, currentCount: number): Promise<void> {
   assertBillingWritesAllowed('assertCanCreateProject');
-  const repo = getBillingRepository();
-  const sub = await getActiveSubscription(userId);
-  const [plan, usage] = await Promise.all([
-    getPlanById(sub.planId),
-    getOrCreateMonthlyUsage(userId),
-  ]);
+  return trackBillingOperation('check_project_quota', async () => {
+    const repo = getBillingRepository();
+    const sub = await getActiveSubscription(userId);
+    const [plan, usage] = await Promise.all([
+      getPlanById(sub.planId),
+      getOrCreateMonthlyUsage(userId),
+    ]);
 
-  await repo.updateUsageRecord(usage.id, {
-    projectCount: Math.max(0, Math.floor(currentCount)),
-    updatedAt: new Date().toISOString(),
+    await repo.updateUsageRecord(usage.id, {
+      projectCount: Math.max(0, Math.floor(currentCount)),
+      updatedAt: new Date().toISOString(),
+    });
+
+    if (currentCount >= plan.maxProjects) {
+      throw Object.assign(
+        new Error(
+          `Your ${plan.name} plan allows up to ${plan.maxProjects} active projects. Upgrade to create more workspaces.`
+        ),
+        { status: 403, code: 'PROJECT_LIMIT_EXCEEDED' }
+      );
+    }
   });
-
-  if (currentCount >= plan.maxProjects) {
-    throw Object.assign(
-      new Error(
-        `Your ${plan.name} plan allows up to ${plan.maxProjects} active projects. Upgrade to create more workspaces.`
-      ),
-      { status: 403, code: 'PROJECT_LIMIT_EXCEEDED' }
-    );
-  }
 }
 
 export async function syncProjectMetrics(params: {
@@ -615,62 +621,66 @@ export async function syncProjectMetrics(params: {
   storageMb?: number;
 }): Promise<UsageRecord> {
   assertBillingWritesAllowed('syncProjectMetrics');
-  const repo = getBillingRepository();
-  const usage = await getOrCreateMonthlyUsage(params.userId);
-  const patch: Partial<UsageRecord> = {
-    updatedAt: new Date().toISOString(),
-  };
-  if (typeof params.projectCount === 'number' && Number.isFinite(params.projectCount)) {
-    patch.projectCount = Math.max(0, Math.floor(params.projectCount));
-  }
-  if (typeof params.storageMb === 'number' && Number.isFinite(params.storageMb)) {
-    patch.storageMb = Math.max(0, Number(params.storageMb.toFixed(2)));
-  }
-  return repo.updateUsageRecord(usage.id, patch);
+  return trackBillingOperation('sync_project_metrics', async () => {
+    const repo = getBillingRepository();
+    const usage = await getOrCreateMonthlyUsage(params.userId);
+    const patch: Partial<UsageRecord> = {
+      updatedAt: new Date().toISOString(),
+    };
+    if (typeof params.projectCount === 'number' && Number.isFinite(params.projectCount)) {
+      patch.projectCount = Math.max(0, Math.floor(params.projectCount));
+    }
+    if (typeof params.storageMb === 'number' && Number.isFinite(params.storageMb)) {
+      patch.storageMb = Math.max(0, Number(params.storageMb.toFixed(2)));
+    }
+    return repo.updateUsageRecord(usage.id, patch);
+  });
 }
 
 export async function assertAndRecordDeployment(userId: string): Promise<UsageRecord> {
   assertBillingWritesAllowed('assertAndRecordDeployment');
-  const repo = getBillingRepository();
-  const sub = await getActiveSubscription(userId);
-  const plan = await getPlanById(sub.planId);
-  const periodKey = getCurrentPeriodKey();
+  return trackBillingOperation('record_deployment', async () => {
+    const repo = getBillingRepository();
+    const sub = await getActiveSubscription(userId);
+    const plan = await getPlanById(sub.planId);
+    const periodKey = getCurrentPeriodKey();
 
-  const res = await repo.assertAndRecordDeploymentAtomic(
-    userId,
-    periodKey,
-    plan.maxDeploymentsPerMonth
-  );
-  if (!res.ok) {
-    if (res.code === 'DEPLOYMENT_LIMIT_EXCEEDED') {
-      throw Object.assign(
-        new Error(
-          `Monthly deployment limit (${plan.maxDeploymentsPerMonth} on ${plan.name} plan) reached. Upgrade to deploy more builds.`
-        ),
-        { status: 403, code: 'DEPLOYMENT_LIMIT_EXCEEDED' }
-      );
-    }
-    throw Object.assign(
-      new Error(`Deployment quota enforcement failed (${res.code || 'BILLING_ERROR'}).`),
-      { status: 500, code: res.code || 'DEPLOYMENT_QUOTA_FAILED' }
-    );
-  }
-
-  const latest = await repo.getUsageRecord(userId, periodKey);
-  return (
-    latest ?? {
-      id: res.id || '',
+    const res = await repo.assertAndRecordDeploymentAtomic(
       userId,
       periodKey,
-      aiTokens: 0,
-      aiGenerations: 0,
-      aiProviderUsage: {},
-      cloudExecutionMinutes: 0,
-      workspaceHours: 0,
-      storageMb: 0,
-      deploymentsCount: res.deploymentsCount ?? 0,
-      projectCount: 0,
-      updatedAt: res.updatedAt ?? new Date().toISOString(),
+      plan.maxDeploymentsPerMonth
+    );
+    if (!res.ok) {
+      if (res.code === 'DEPLOYMENT_LIMIT_EXCEEDED') {
+        throw Object.assign(
+          new Error(
+            `Monthly deployment limit (${plan.maxDeploymentsPerMonth} on ${plan.name} plan) reached. Upgrade to deploy more builds.`
+          ),
+          { status: 403, code: 'DEPLOYMENT_LIMIT_EXCEEDED' }
+        );
+      }
+      throw Object.assign(
+        new Error(`Deployment quota enforcement failed (${res.code || 'BILLING_ERROR'}).`),
+        { status: 500, code: res.code || 'DEPLOYMENT_QUOTA_FAILED' }
+      );
     }
-  );
+
+    const latest = await repo.getUsageRecord(userId, periodKey);
+    return (
+      latest ?? {
+        id: res.id || '',
+        userId,
+        periodKey,
+        aiTokens: 0,
+        aiGenerations: 0,
+        aiProviderUsage: {},
+        cloudExecutionMinutes: 0,
+        workspaceHours: 0,
+        storageMb: 0,
+        deploymentsCount: res.deploymentsCount ?? 0,
+        projectCount: 0,
+        updatedAt: res.updatedAt ?? new Date().toISOString(),
+      }
+    );
+  });
 }

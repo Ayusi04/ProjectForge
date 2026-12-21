@@ -430,12 +430,15 @@ export function createBillingWriteQuiesceMiddleware(options?: BillingWriteQuiesc
     let httpOpen = true;
     let httpReleased = false;
     let pendingOps = 0;
-    let requestHoldReleased = false;
+    let holdActive = true;
 
-    const maybeReleaseRequestHold = () => {
-      if (requestHoldReleased) return;
-      if (!httpOpen && pendingOps === 0) {
-        requestHoldReleased = true;
+    const syncRequestHold = () => {
+      const shouldHold = httpOpen || pendingOps > 0;
+      if (shouldHold && !holdActive) {
+        holdActive = true;
+        activeRequestHolds += 1;
+      } else if (!shouldHold && holdActive) {
+        holdActive = false;
         activeRequestHolds = Math.max(0, activeRequestHolds - 1);
       }
     };
@@ -445,20 +448,21 @@ export function createBillingWriteQuiesceMiddleware(options?: BillingWriteQuiesc
       httpReleased = true;
       httpOpen = false;
       httpInFlightCount = Math.max(0, httpInFlightCount - 1);
-      maybeReleaseRequestHold();
+      syncRequestHold();
     };
 
     const tracker: BillingOperationTracker = {
       beginOperation() {
         pendingOps += 1;
         requestOperationCount += 1;
+        syncRequestHold();
         let opReleased = false;
         return () => {
           if (opReleased) return;
           opReleased = true;
           pendingOps = Math.max(0, pendingOps - 1);
           requestOperationCount = Math.max(0, requestOperationCount - 1);
-          maybeReleaseRequestHold();
+          syncRequestHold();
         };
       },
       async track<T>(label: string, fn: () => Promise<T>): Promise<T> {

@@ -1,5 +1,8 @@
 import crypto from 'node:crypto';
-import { assertBillingWritesAllowed } from '../middleware/billingWriteQuiesce.ts';
+import {
+  assertBillingWritesAllowed,
+  trackBillingOperation,
+} from '../middleware/billingWriteQuiesce.ts';
 import {
   getBillingRepository,
   getCurrentPeriodKey,
@@ -15,45 +18,47 @@ export async function issueInvoiceForPayment(params: {
   plan: SubscriptionPlanRecord;
 }): Promise<InvoiceRecord> {
   assertBillingWritesAllowed('issueInvoiceForPayment');
-  const repo = getBillingRepository();
-  const existing = await repo.getInvoiceByPaymentId(params.payment.id);
-  if (existing) return existing;
+  return trackBillingOperation('issue_invoice', async () => {
+    const repo = getBillingRepository();
+    const existing = await repo.getInvoiceByPaymentId(params.payment.id);
+    if (existing) return existing;
 
-  const periodKey = getCurrentPeriodKey().replace('-', '');
-  const count = await repo.countInvoices();
-  const seq = String(count + 1).padStart(4, '0');
-  const invoiceNumber = `INV-${periodKey}-${seq}`;
-  const nowIso = new Date().toISOString();
+    const periodKey = getCurrentPeriodKey().replace('-', '');
+    const count = await repo.countInvoices();
+    const seq = String(count + 1).padStart(4, '0');
+    const invoiceNumber = `INV-${periodKey}-${seq}`;
+    const nowIso = new Date().toISOString();
 
-  const buildInvoice = (num: string): InvoiceRecord => ({
-    id: crypto.randomUUID(),
-    invoiceNumber: num,
-    userId: params.payment.userId,
-    userEmail: params.payment.userEmail,
-    paymentId: params.payment.id,
-    planId: params.plan.id,
-    planName: params.plan.name,
-    billingCycle: params.payment.billingCycle,
-    amountCents: params.payment.amountCents,
-    currency: params.payment.currency,
-    status: 'paid',
-    periodStart: params.subscription.currentPeriodStart,
-    periodEnd: params.subscription.currentPeriodEnd,
-    issuedAt: nowIso,
-  });
+    const buildInvoice = (num: string): InvoiceRecord => ({
+      id: crypto.randomUUID(),
+      invoiceNumber: num,
+      userId: params.payment.userId,
+      userEmail: params.payment.userEmail,
+      paymentId: params.payment.id,
+      planId: params.plan.id,
+      planName: params.plan.name,
+      billingCycle: params.payment.billingCycle,
+      amountCents: params.payment.amountCents,
+      currency: params.payment.currency,
+      status: 'paid',
+      periodStart: params.subscription.currentPeriodStart,
+      periodEnd: params.subscription.currentPeriodEnd,
+      issuedAt: nowIso,
+    });
 
-  try {
-    return await repo.insertInvoice(buildInvoice(invoiceNumber));
-  } catch (err) {
-    const existingAfterRace = await repo.getInvoiceByPaymentId(params.payment.id);
-    if (existingAfterRace) return existingAfterRace;
-    const code = (err as { code?: string })?.code;
-    if (code === '23505') {
-      const suffix = crypto.randomBytes(2).toString('hex').toUpperCase();
-      return repo.insertInvoice(buildInvoice(`${invoiceNumber}-${suffix}`));
+    try {
+      return await repo.insertInvoice(buildInvoice(invoiceNumber));
+    } catch (err) {
+      const existingAfterRace = await repo.getInvoiceByPaymentId(params.payment.id);
+      if (existingAfterRace) return existingAfterRace;
+      const code = (err as { code?: string })?.code;
+      if (code === '23505') {
+        const suffix = crypto.randomBytes(2).toString('hex').toUpperCase();
+        return repo.insertInvoice(buildInvoice(`${invoiceNumber}-${suffix}`));
+      }
+      throw err;
     }
-    throw err;
-  }
+  });
 }
 
 export async function getUserInvoices(userId: string): Promise<InvoiceRecord[]> {
@@ -86,5 +91,7 @@ export async function getInvoiceWithAccessCheck(
 
 export async function markInvoiceRefunded(paymentId: string): Promise<void> {
   assertBillingWritesAllowed('markInvoiceRefunded');
-  await getBillingRepository().markInvoicesRefundedByPaymentId(paymentId);
+  return trackBillingOperation('mark_invoice_refunded', async () => {
+    await getBillingRepository().markInvoicesRefundedByPaymentId(paymentId);
+  });
 }

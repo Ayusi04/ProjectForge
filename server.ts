@@ -636,6 +636,14 @@ export function createApp(options?: CreateAppOptions): express.Express {
       return;
     }
 
+    const abortController = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        abortController.abort();
+      }
+    });
+
+    await trackBillingOperation('ai_chat_request', async () => {
     if (typeof body.projectId === 'string' && body.projectId.trim()) {
       try {
         const owned = await platformOps.verifyAiChatProjectAccess(body.projectId.trim(), wsUser.userId);
@@ -785,6 +793,15 @@ export function createApp(options?: CreateAppOptions): express.Express {
       return;
     }
 
+    if (abortController.signal.aborted) {
+      await releaseAiCreditReservationForRequest({
+        userId: wsUser.userId,
+        requestId: idempotency.requestId,
+        reason: 'client_disconnected_before_stream',
+      }).catch(() => {});
+      return;
+    }
+
     const maxOutputTokens = computeAdaptiveMaxOutputTokens(
       reservation.balanceBeforeReserve ?? 20,
       estimatedInputChars
@@ -799,13 +816,6 @@ export function createApp(options?: CreateAppOptions): express.Express {
       truncated: item.truncated,
       omittedReason: item.omittedReason,
     }));
-
-    const abortController = new AbortController();
-    res.on('close', () => {
-      if (!res.writableEnded) {
-        abortController.abort();
-      }
-    });
 
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -858,7 +868,6 @@ export function createApp(options?: CreateAppOptions): express.Express {
         ? body.framework.trim().slice(0, 80)
         : 'React + Vite';
 
-    await trackBillingOperation('ai_chat_stream', async () => {
     try {
       const streamResult = await streamAICodingResponse({
         modelId: modelDef.id,
@@ -1658,6 +1667,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
       res.status(400).json({ error: 'Prompt is required to generate a database schema.' });
       return;
     }
+    const validatedPrompt = body.prompt;
 
     const idempotency = resolveRequestIdempotencyKey(
       adminUser.userId,
@@ -1682,6 +1692,14 @@ export function createApp(options?: CreateAppOptions): express.Express {
       return;
     }
 
+    let clientDisconnected = false;
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        clientDisconnected = true;
+      }
+    });
+
+    await trackBillingOperation('db_ai_generate_request', async () => {
     try {
       await assertAiPlanAccess(adminUser.userId, DB_SCHEMA_AI_MODEL_ID, DB_SCHEMA_AI_PROVIDER_ID);
     } catch (limitErr) {
@@ -1698,7 +1716,7 @@ export function createApp(options?: CreateAppOptions): express.Express {
     const scopeName = body.scopeName || 'Workspace Database';
     const existingTables = Array.isArray(body.existingTables) ? body.existingTables : [];
     const estimatedInputChars = buildDbSchemaPromptInputChars({
-      prompt: body.prompt,
+      prompt: validatedPrompt,
       targetSchema,
       scopeName,
       existingTables,
@@ -1771,6 +1789,15 @@ export function createApp(options?: CreateAppOptions): express.Express {
       return;
     }
 
+    if (clientDisconnected) {
+      await releaseAiCreditReservationForRequest({
+        userId: adminUser.userId,
+        requestId: idempotency.requestId,
+        reason: 'client_disconnected_before_generate',
+      }).catch(() => {});
+      return;
+    }
+
     const maxOutputTokens = computeAdaptiveMaxOutputTokens(
       reservation.balanceBeforeReserve ?? 20,
       estimatedInputChars
@@ -1805,10 +1832,9 @@ export function createApp(options?: CreateAppOptions): express.Express {
     let settlementAttempted = false;
     let reservationClosed = false;
 
-    await trackBillingOperation('db_ai_generate', async () => {
     try {
       const result = await generateAiDatabaseSchema({
-        prompt: body.prompt!,
+        prompt: validatedPrompt,
         targetSchema,
         scopeName,
         existingTables,

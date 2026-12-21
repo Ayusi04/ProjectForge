@@ -104,6 +104,8 @@ function createTestRepo(hooks?: {
   onExtendAiReservation?: () => Promise<void>;
   onIncrementCloudUsage?: () => Promise<void>;
   onGetUsageRecord?: () => Promise<void>;
+  onAdjustUserCredits?: () => Promise<void>;
+  onAssertAndRecordDeployment?: () => Promise<void>;
 }) {
   const writes: string[] = [];
   const plans = new Map<string, SubscriptionPlanRecord>(
@@ -406,6 +408,7 @@ function createTestRepo(hooks?: {
       return 0;
     },
     async adjustUserCreditsAtomic(input) {
+      await hooks?.onAdjustUserCredits?.();
       writes.push(`adjustUserCreditsAtomic:${input.kind}`);
       const existing = balances.get(input.userId);
       const nextBal =
@@ -463,6 +466,7 @@ function createTestRepo(hooks?: {
       return { ok: true, cloudExecutionMinutes: nextMinutes };
     },
     async assertAndRecordDeploymentAtomic(userId, periodKey, maxDeployments) {
+      await hooks?.onAssertAndRecordDeployment?.();
       writes.push(`assertAndRecordDeploymentAtomic:${userId}`);
       const key = `${userId}:${periodKey}`;
       const existing = usage.get(key);
@@ -1305,3 +1309,549 @@ test('H-1C & M-2: Nginx proxy config has active headers/JSON handler and runbook
     assert.ok(proxyConf.includes(`^/+${patternBody}/*$`));
   }
 });
+
+test('MED-1.1: Pre-stream disconnect during reserveAiCreditsForRequest holds inFlightBillingWrites > 0 until reservation & release finish (/api/ai/chat and /api/database/ai/generate)', async () => {
+  const prevQuiesce = process.env['BILLING_WRITE_QUIESCE'];
+  const prevGeminiKey = process.env['GEMINI_API_KEY'];
+  delete process.env['BILLING_WRITE_QUIESCE'];
+  process.env['GEMINI_API_KEY'] = 'test-key-med1-prestream';
+
+  const auth = makeAuthOptions('admin');
+  let streamCalled = false;
+
+  const geminiClientOverride = {
+    interactions: {
+      async create() {
+        streamCalled = true;
+        async function* generate() {
+          yield {
+            event_type: 'step.delta',
+            index: 0,
+            delta: { type: 'text', text: 'should not run' },
+          };
+        }
+        return generate();
+      },
+    },
+  } as unknown as GeminiInteractionsClient;
+
+  // Scenario A: POST /api/ai/chat disconnect during reserveAiCreditsForRequest
+  const reserveStarted = createDeferred();
+  const reserveRelease = createDeferred();
+  const releaseStarted = createDeferred();
+  const releaseProceed = createDeferred();
+
+  const chatSpy = createTestRepo({
+    onReserveAiCredits: async () => {
+      reserveStarted.resolve();
+      await reserveRelease.promise;
+    },
+    onReleaseAiReservation: async () => {
+      releaseStarted.resolve();
+      await releaseProceed.promise;
+    },
+  });
+  chatSpy.balances.set(auth.userId, {
+    userId: auth.userId,
+    balance: 100,
+    monthlyAllowance: 100,
+    periodKey: getCurrentPeriodKey(),
+    updatedAt: new Date().toISOString(),
+  });
+  chatSpy.subs.set(`sub-${auth.userId}`, {
+    id: `sub-${auth.userId}`,
+    userId: auth.userId,
+    userEmail: auth.email,
+    planId: 'pro',
+    billingCycle: 'monthly',
+    status: 'active',
+    provider: 'internal',
+    providerSubscriptionId: null,
+    currentPeriodStart: new Date().toISOString(),
+    currentPeriodEnd: new Date(Date.now() + 86400_000).toISOString(),
+    cancelAtPeriodEnd: false,
+    canceledAt: null,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  });
+
+  setBillingRepositoryForTests(chatSpy.repo);
+  try {
+    const app = createApp({
+      verifyToken: auth.verifyToken,
+      resolveUserRole: auth.resolveUserRole,
+      geminiClientOverride,
+    });
+
+    await withServer(app, async (baseUrl) => {
+      const idemKey = `idem-${crypto.randomUUID()}`;
+      const clientAbort = new AbortController();
+      const reqPromise = fetch(`${baseUrl}/api/ai/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer test-token',
+          Origin: 'http://localhost:3000',
+          'Idempotency-Key': idemKey,
+        },
+        body: JSON.stringify({
+          modelId: 'gemini-4-hydrogen',
+          prompt: 'Disconnect pre-stream during reserve',
+          mode: 'ask',
+        }),
+        signal: clientAbort.signal,
+      }).catch(() => undefined);
+
+      // Pause inside repo.reserveAiCredits, then abort HTTP client before headers are sent
+      await reserveStarted.promise;
+      clientAbort.abort();
+      await reqPromise;
+
+      // Wait for Express 'close' to drop inFlightHttpBillingRequests to 0
+      await waitFor(async () => {
+        const h = (await (await fetch(`${baseUrl}/api/health`)).json()) as {
+          inFlightHttpBillingRequests: number;
+          inFlightBillingWrites: number;
+          inFlightBillingOperations: number;
+        };
+        return h.inFlightHttpBillingRequests === 0;
+      });
+
+      const duringReserve = (await (await fetch(`${baseUrl}/api/health`)).json()) as {
+        inFlightBillingWrites: number;
+        inFlightHttpBillingRequests: number;
+        inFlightBillingOperations: number;
+      };
+      assert.strictEqual(duringReserve.inFlightHttpBillingRequests, 0);
+      assert.strictEqual(
+        duringReserve.inFlightBillingWrites,
+        1,
+        `Expected inFlightBillingWrites === 1 during pre-stream reserve after disconnect, got ${JSON.stringify(duringReserve)}`
+      );
+      assert.ok(duringReserve.inFlightBillingOperations >= 1);
+
+      // Allow reserveAiCredits to complete -> route notices abort and enters releaseAiCreditReservationForRequest
+      reserveRelease.resolve();
+      await releaseStarted.promise;
+
+      const duringCompensatingRelease = (await (await fetch(`${baseUrl}/api/health`)).json()) as {
+        inFlightBillingWrites: number;
+        inFlightHttpBillingRequests: number;
+        inFlightBillingOperations: number;
+      };
+      assert.strictEqual(duringCompensatingRelease.inFlightHttpBillingRequests, 0);
+      assert.strictEqual(
+        duringCompensatingRelease.inFlightBillingWrites,
+        1,
+        `Expected inFlightBillingWrites === 1 during compensating release after pre-stream disconnect, got ${JSON.stringify(duringCompensatingRelease)}`
+      );
+
+      // Finish compensating release -> drain counter returns cleanly to 0 and reservation is released
+      releaseProceed.resolve();
+      await waitFor(async () => {
+        const h = (await (await fetch(`${baseUrl}/api/health`)).json()) as {
+          inFlightBillingWrites: number;
+        };
+        return h.inFlightBillingWrites === 0;
+      });
+
+      const afterEnd = (await (await fetch(`${baseUrl}/api/health`)).json()) as {
+        inFlightBillingWrites: number;
+        inFlightHttpBillingRequests: number;
+        inFlightBillingOperations: number;
+      };
+      assert.strictEqual(afterEnd.inFlightBillingWrites, 0);
+      assert.strictEqual(afterEnd.inFlightHttpBillingRequests, 0);
+      assert.strictEqual(afterEnd.inFlightBillingOperations, 0);
+      assert.strictEqual(streamCalled, false, 'LLM stream must not start after pre-stream disconnect');
+      assert.strictEqual(chatSpy.balances.get(auth.userId)?.balance, 100);
+      assert.ok(chatSpy.writes.some((w) => w.startsWith('releaseAiCreditReservation:')));
+    });
+
+    // Scenario B: POST /api/database/ai/generate disconnect during reserveAiCreditsForRequest
+    const dbReserveStarted = createDeferred();
+    const dbReserveRelease = createDeferred();
+    const dbSpy = createTestRepo({
+      onReserveAiCredits: async () => {
+        dbReserveStarted.resolve();
+        await dbReserveRelease.promise;
+      },
+    });
+    dbSpy.balances.set(auth.userId, {
+      userId: auth.userId,
+      balance: 100,
+      monthlyAllowance: 100,
+      periodKey: getCurrentPeriodKey(),
+      updatedAt: new Date().toISOString(),
+    });
+    dbSpy.subs.set(`sub-${auth.userId}`, {
+      id: `sub-${auth.userId}`,
+      userId: auth.userId,
+      userEmail: auth.email,
+      planId: 'pro',
+      billingCycle: 'monthly',
+      status: 'active',
+      provider: 'internal',
+      providerSubscriptionId: null,
+      currentPeriodStart: new Date().toISOString(),
+      currentPeriodEnd: new Date(Date.now() + 86400_000).toISOString(),
+      cancelAtPeriodEnd: false,
+      canceledAt: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    setBillingRepositoryForTests(dbSpy.repo);
+
+    await withServer(app, async (baseUrl) => {
+      const clientAbort = new AbortController();
+      const reqPromise = fetch(`${baseUrl}/api/database/ai/generate`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer test-token',
+          Origin: 'http://localhost:3000',
+          'Idempotency-Key': `idem-db-${crypto.randomUUID()}`,
+        },
+        body: JSON.stringify({ prompt: 'create projects table' }),
+        signal: clientAbort.signal,
+      }).catch(() => undefined);
+
+      await dbReserveStarted.promise;
+      clientAbort.abort();
+      await reqPromise;
+
+      await waitFor(async () => {
+        const h = (await (await fetch(`${baseUrl}/api/health`)).json()) as {
+          inFlightHttpBillingRequests: number;
+        };
+        return h.inFlightHttpBillingRequests === 0;
+      });
+
+      const midHealth = (await (await fetch(`${baseUrl}/api/health`)).json()) as {
+        inFlightBillingWrites: number;
+        inFlightBillingOperations: number;
+      };
+      assert.strictEqual(midHealth.inFlightBillingWrites, 1);
+      assert.ok(midHealth.inFlightBillingOperations >= 1);
+
+      dbReserveRelease.resolve();
+      await waitFor(async () => {
+        const h = (await (await fetch(`${baseUrl}/api/health`)).json()) as {
+          inFlightBillingWrites: number;
+        };
+        return h.inFlightBillingWrites === 0;
+      });
+
+      assert.strictEqual(dbSpy.balances.get(auth.userId)?.balance, 100);
+      assert.ok(dbSpy.writes.some((w) => w.startsWith('releaseAiCreditReservation:')));
+    });
+  } finally {
+    setBillingRepositoryForTests(null);
+    if (prevQuiesce !== undefined) process.env['BILLING_WRITE_QUIESCE'] = prevQuiesce;
+    else delete process.env['BILLING_WRITE_QUIESCE'];
+    if (prevGeminiKey !== undefined) process.env['GEMINI_API_KEY'] = prevGeminiKey;
+    else delete process.env['GEMINI_API_KEY'];
+  }
+});
+
+test('MED-1.2: Disconnect during non-streaming deployment and admin credit mutations keeps inFlightBillingWrites > 0 until completion', async () => {
+  const prevQuiesce = process.env['BILLING_WRITE_QUIESCE'];
+  delete process.env['BILLING_WRITE_QUIESCE'];
+
+  const auth = makeAuthOptions('admin');
+
+  // 1) Non-streaming deployment mutation: POST /api/usage/record-deployment
+  const deployStarted = createDeferred();
+  const deployRelease = createDeferred();
+  const deploySpy = createTestRepo({
+    onAssertAndRecordDeployment: async () => {
+      deployStarted.resolve();
+      await deployRelease.promise;
+    },
+  });
+  deploySpy.subs.set(`sub-${auth.userId}`, {
+    id: `sub-${auth.userId}`,
+    userId: auth.userId,
+    userEmail: auth.email,
+    planId: 'pro',
+    billingCycle: 'monthly',
+    status: 'active',
+    provider: 'internal',
+    providerSubscriptionId: null,
+    currentPeriodStart: new Date().toISOString(),
+    currentPeriodEnd: new Date(Date.now() + 86400_000).toISOString(),
+    cancelAtPeriodEnd: false,
+    canceledAt: null,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  });
+
+  setBillingRepositoryForTests(deploySpy.repo);
+  try {
+    const app = createApp({
+      verifyToken: auth.verifyToken,
+      resolveUserRole: auth.resolveUserRole,
+    });
+
+    await withServer(app, async (baseUrl) => {
+      const abortCtrl = new AbortController();
+      const deployReq = fetch(`${baseUrl}/api/usage/record-deployment`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer test-token',
+          Origin: 'http://localhost:3000',
+        },
+        body: JSON.stringify({}),
+        signal: abortCtrl.signal,
+      }).catch(() => undefined);
+
+      await deployStarted.promise;
+      abortCtrl.abort();
+      await deployReq;
+
+      await waitFor(async () => {
+        const h = (await (await fetch(`${baseUrl}/api/health`)).json()) as {
+          inFlightHttpBillingRequests: number;
+        };
+        return h.inFlightHttpBillingRequests === 0;
+      });
+
+      const midDeploy = (await (await fetch(`${baseUrl}/api/health`)).json()) as {
+        inFlightBillingWrites: number;
+        inFlightHttpBillingRequests: number;
+        inFlightBillingOperations: number;
+      };
+      assert.strictEqual(midDeploy.inFlightHttpBillingRequests, 0);
+      assert.strictEqual(midDeploy.inFlightBillingWrites, 1);
+      assert.ok(midDeploy.inFlightBillingOperations >= 1);
+
+      deployRelease.resolve();
+      await waitFor(async () => {
+        const h = (await (await fetch(`${baseUrl}/api/health`)).json()) as {
+          inFlightBillingWrites: number;
+        };
+        return h.inFlightBillingWrites === 0;
+      });
+
+      const endDeploy = (await (await fetch(`${baseUrl}/api/health`)).json()) as {
+        inFlightBillingWrites: number;
+        inFlightHttpBillingRequests: number;
+        inFlightBillingOperations: number;
+      };
+      assert.strictEqual(endDeploy.inFlightBillingWrites, 0);
+      assert.strictEqual(endDeploy.inFlightHttpBillingRequests, 0);
+      assert.strictEqual(endDeploy.inFlightBillingOperations, 0);
+      assert.ok(deploySpy.writes.includes(`assertAndRecordDeploymentAtomic:${auth.userId}`));
+    });
+
+    // 2) Admin credit mutation: POST /api/admin/users/:userId/credits
+    const targetUserId = `target-${crypto.randomUUID()}`;
+    const creditStarted = createDeferred();
+    const creditRelease = createDeferred();
+    const creditSpy = createTestRepo({
+      onAdjustUserCredits: async () => {
+        creditStarted.resolve();
+        await creditRelease.promise;
+      },
+    });
+    creditSpy.balances.set(targetUserId, {
+      userId: targetUserId,
+      balance: 25,
+      monthlyAllowance: 50,
+      periodKey: getCurrentPeriodKey(),
+      updatedAt: new Date().toISOString(),
+    });
+    creditSpy.subs.set(`sub-${targetUserId}`, {
+      id: `sub-${targetUserId}`,
+      userId: targetUserId,
+      userEmail: 'target@example.com',
+      planId: 'pro',
+      billingCycle: 'monthly',
+      status: 'active',
+      provider: 'internal',
+      providerSubscriptionId: null,
+      currentPeriodStart: new Date().toISOString(),
+      currentPeriodEnd: new Date(Date.now() + 86400_000).toISOString(),
+      cancelAtPeriodEnd: false,
+      canceledAt: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    setBillingRepositoryForTests(creditSpy.repo);
+
+    await withServer(app, async (baseUrl) => {
+      const abortCtrl = new AbortController();
+      const creditReq = fetch(`${baseUrl}/api/admin/users/${targetUserId}/credits`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer test-token',
+          Origin: 'http://localhost:3000',
+        },
+        body: JSON.stringify({ delta: 15, reason: 'MED-1 disconnect test' }),
+        signal: abortCtrl.signal,
+      }).catch(() => undefined);
+
+      await creditStarted.promise;
+      abortCtrl.abort();
+      await creditReq;
+
+      await waitFor(async () => {
+        const h = (await (await fetch(`${baseUrl}/api/health`)).json()) as {
+          inFlightHttpBillingRequests: number;
+        };
+        return h.inFlightHttpBillingRequests === 0;
+      });
+
+      const midCredit = (await (await fetch(`${baseUrl}/api/health`)).json()) as {
+        inFlightBillingWrites: number;
+        inFlightHttpBillingRequests: number;
+        inFlightBillingOperations: number;
+      };
+      assert.strictEqual(midCredit.inFlightHttpBillingRequests, 0);
+      assert.strictEqual(midCredit.inFlightBillingWrites, 1);
+      assert.ok(midCredit.inFlightBillingOperations >= 1);
+
+      creditRelease.resolve();
+      await waitFor(async () => {
+        const h = (await (await fetch(`${baseUrl}/api/health`)).json()) as {
+          inFlightBillingWrites: number;
+        };
+        return h.inFlightBillingWrites === 0;
+      });
+
+      const endCredit = (await (await fetch(`${baseUrl}/api/health`)).json()) as {
+        inFlightBillingWrites: number;
+        inFlightHttpBillingRequests: number;
+        inFlightBillingOperations: number;
+      };
+      assert.strictEqual(endCredit.inFlightBillingWrites, 0);
+      assert.strictEqual(endCredit.inFlightHttpBillingRequests, 0);
+      assert.strictEqual(endCredit.inFlightBillingOperations, 0);
+      assert.strictEqual(creditSpy.balances.get(targetUserId)?.balance, 40);
+    });
+  } finally {
+    setBillingRepositoryForTests(null);
+    if (prevQuiesce !== undefined) process.env['BILLING_WRITE_QUIESCE'] = prevQuiesce;
+    else delete process.env['BILLING_WRITE_QUIESCE'];
+  }
+});
+
+test('MED-1.3: Multi-op & post-disconnect ops never double-count or prematurely release, errors/duplicates clean up cleanly, and concurrent requests stay isolated', async () => {
+  const gate = createBillingWriteQuiesceMiddleware({ isEnabled: () => false });
+  const app = express();
+  app.use(gate.middleware);
+  app.get('/api/health', (_req, res) => {
+    res.json(gate.getState());
+  });
+
+  // Route 1: starts 2 simultaneous operations + starts a 3rd op AFTER HTTP response finishes, plus tests duplicate cleanup and rejected promise
+  const op1Started = createDeferred();
+  const op1Release = createDeferred();
+  const op2Started = createDeferred();
+  const op2Release = createDeferred();
+  const postCloseOpStarted = createDeferred();
+  const postCloseOpRelease = createDeferred();
+
+  app.post('/api/usage/record-deployment', async (_req, res) => {
+    const done1 = beginBillingOperation('op1');
+    op1Started.resolve();
+    const done2 = beginBillingOperation('op2');
+    op2Started.resolve();
+
+    // Send HTTP response while both op1 & op2 are still running
+    res.json({ ok: true });
+
+    await op1Release.promise;
+    // Duplicate cleanup calls on done1 must never double-decrement
+    done1();
+    done1();
+    done1();
+
+    // Wait for HTTP close -> finish -> then finish op2 AND start another op after HTTP closed
+    await op2Release.promise;
+
+    // Schedule op3 inside the request's AsyncLocalStorage context BEFORE releasing op2,
+    // and then even start a 4th failing op after temporarily hitting pendingOps === 0
+    done2();
+    done2();
+
+    await new Promise((r) => setTimeout(r, 20));
+    await trackBillingOperation('post_close_op', async () => {
+      postCloseOpStarted.resolve();
+      await postCloseOpRelease.promise;
+      throw new Error('post-close failure should still clean up');
+    }).catch(() => undefined);
+  });
+
+  // Route 2: concurrent request B that executes independently and finishes cleanly
+  const reqBStarted = createDeferred();
+  const reqBRelease = createDeferred();
+  app.post('/api/usage/sync-metrics', async (_req, res) => {
+    await trackBillingOperation('reqB_op', async () => {
+      reqBStarted.resolve();
+      await reqBRelease.promise;
+    });
+    res.json({ ok: true });
+  });
+
+  await withServer(app, async (baseUrl) => {
+    const resA = await fetch(`${baseUrl}/api/usage/record-deployment`, { method: 'POST' });
+    assert.strictEqual(resA.status, 200);
+    await resA.text();
+
+    await Promise.all([op1Started.promise, op2Started.promise]);
+    await waitFor(() => gate.getState().httpInFlightCount === 0);
+
+    // Both ops active, HTTP closed -> single request hold (1), NO double counting, 2 active ops
+    let state = gate.getState();
+    assert.strictEqual(state.httpInFlightCount, 0);
+    assert.strictEqual(state.activeOperationCount, 2);
+    assert.strictEqual(state.inFlightCount, 1);
+
+    // Finish op1 (with 3x duplicate cleanup) -> op2 still running -> hold MUST remain 1
+    op1Release.resolve();
+    await waitFor(() => gate.getState().activeOperationCount === 1);
+    state = gate.getState();
+    assert.strictEqual(state.inFlightCount, 1);
+    assert.strictEqual(state.activeOperationCount, 1);
+
+    // Launch concurrent Request B while Request A's op2 is still held after disconnect
+    const reqBPromise = fetch(`${baseUrl}/api/usage/sync-metrics`, { method: 'POST' });
+    await reqBStarted.promise;
+
+    state = gate.getState();
+    assert.strictEqual(state.httpInFlightCount, 1);
+    assert.strictEqual(state.activeOperationCount, 2);
+    assert.strictEqual(state.inFlightCount, 2);
+
+    // Finish Request B -> Request A hold must stay isolated at 1
+    reqBRelease.resolve();
+    const resB = await reqBPromise;
+    assert.strictEqual(resB.status, 200);
+    await waitFor(() => gate.getState().httpInFlightCount === 0);
+    state = gate.getState();
+    assert.strictEqual(state.inFlightCount, 1);
+    assert.strictEqual(state.activeOperationCount, 1);
+
+    // Release op2 (even hits temporary pendingOps=0 before post_close_op begins in same AsyncLocalStorage ctx)
+    op2Release.resolve();
+    await postCloseOpStarted.promise;
+
+    // syncRequestHold re-acquires request hold cleanly without needing httpOpen
+    state = gate.getState();
+    assert.strictEqual(state.httpInFlightCount, 0);
+    assert.strictEqual(state.activeOperationCount, 1);
+    assert.strictEqual(state.inFlightCount, 1);
+
+    // post_close_op rejects -> cleanup decrements strictly to 0
+    postCloseOpRelease.resolve();
+    await waitFor(() => gate.getState().inFlightCount === 0);
+    state = gate.getState();
+    assert.strictEqual(state.inFlightCount, 0);
+    assert.strictEqual(state.httpInFlightCount, 0);
+    assert.strictEqual(state.activeOperationCount, 0);
+  });
+});
+
