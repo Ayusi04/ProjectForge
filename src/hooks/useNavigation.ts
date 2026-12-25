@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AppRoute } from '../types';
 
+function decodeSegment(raw: string): string {
+  try {
+    return decodeURIComponent(raw).trim();
+  } catch {
+    return raw.trim();
+  }
+}
+
 function parseHashToRoute(hash: string): AppRoute {
   const raw = hash.replace(/^#/, '').trim();
   const [cleaned, queryStr = ''] = raw.split('?');
@@ -11,6 +19,40 @@ function parseHashToRoute(hash: string): AppRoute {
   if (cleaned === '/register') return { name: 'register' };
   if (cleaned === '/dashboard') return { name: 'dashboard' };
   if (cleaned === '/projects') return { name: 'projects' };
+  if (cleaned === '/ai-builder') {
+    const pid = params.get('project');
+    return { name: 'ai-builder', projectId: pid ? decodeSegment(pid) : undefined };
+  }
+  if (cleaned.startsWith('/ai-builder/')) {
+    const pid = decodeSegment(cleaned.slice('/ai-builder/'.length));
+    return { name: 'ai-builder', projectId: pid || undefined };
+  }
+  if (cleaned === '/code-editor') {
+    const pid = params.get('project');
+    const showTerminal = params.get('terminal') === '1' || params.get('panel') === 'terminal';
+    return {
+      name: 'code-editor',
+      projectId: pid ? decodeSegment(pid) : undefined,
+      showTerminal: showTerminal || undefined,
+    };
+  }
+  if (cleaned.startsWith('/code-editor/')) {
+    const pid = decodeSegment(cleaned.slice('/code-editor/'.length));
+    const showTerminal = params.get('terminal') === '1' || params.get('panel') === 'terminal';
+    return {
+      name: 'code-editor',
+      projectId: pid || undefined,
+      showTerminal: showTerminal || undefined,
+    };
+  }
+  if (cleaned === '/live-preview') {
+    const pid = params.get('project');
+    return { name: 'live-preview', projectId: pid ? decodeSegment(pid) : undefined };
+  }
+  if (cleaned.startsWith('/live-preview/')) {
+    const pid = decodeSegment(cleaned.slice('/live-preview/'.length));
+    return { name: 'live-preview', projectId: pid || undefined };
+  }
   if (cleaned === '/templates') return { name: 'templates' };
   if (cleaned === '/database') return { name: 'database' };
   if (cleaned === '/github') return { name: 'github' };
@@ -26,13 +68,7 @@ function parseHashToRoute(hash: string): AppRoute {
   if (cleaned === '/admin') return { name: 'admin' };
   if (cleaned === '/settings') return { name: 'settings' };
   if (cleaned.startsWith('/builder/')) {
-    const rawId = cleaned.slice('/builder/'.length);
-    let projectId = '';
-    try {
-      projectId = decodeURIComponent(rawId).trim();
-    } catch {
-      projectId = rawId.trim();
-    }
+    const projectId = decodeSegment(cleaned.slice('/builder/'.length));
     const panel = params.get('panel');
     const focusPanel =
       panel === 'ai' || panel === 'code' || panel === 'preview' || panel === 'terminal'
@@ -55,6 +91,20 @@ function routeToHash(route: AppRoute): string {
       return '#/dashboard';
     case 'projects':
       return '#/projects';
+    case 'ai-builder':
+      return route.projectId
+        ? `#/ai-builder/${encodeURIComponent(route.projectId)}`
+        : '#/ai-builder';
+    case 'code-editor': {
+      const base = route.projectId
+        ? `#/code-editor/${encodeURIComponent(route.projectId)}`
+        : '#/code-editor';
+      return route.showTerminal ? `${base}?terminal=1` : base;
+    }
+    case 'live-preview':
+      return route.projectId
+        ? `#/live-preview/${encodeURIComponent(route.projectId)}`
+        : '#/live-preview';
     case 'builder': {
       const encodedId = route.projectId ? encodeURIComponent(route.projectId) : '';
       return route.focusPanel

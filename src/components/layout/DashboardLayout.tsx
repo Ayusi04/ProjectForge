@@ -41,6 +41,11 @@ import { Modal } from '../ui/Modal';
 import { useSpaceMotion } from '../space/SpaceBackdrop';
 import { AnimatedWaveBackground } from './AnimatedWaveBackground';
 
+export interface BreadcrumbItem {
+  label: string;
+  onClick?: () => void;
+}
+
 interface DashboardLayoutProps {
   route: AppRoute;
   user: UserProfile;
@@ -48,6 +53,8 @@ interface DashboardLayoutProps {
   projects: Project[];
   activeProjectId: string;
   breadcrumb: string;
+  breadcrumbs?: BreadcrumbItem[];
+  fullBleed?: boolean;
   onSelectProject: (projectId: string) => void;
   onNavigate: (route: AppRoute) => void;
   onOpenCreateProject: () => void;
@@ -76,6 +83,8 @@ export function DashboardLayout({
   projects,
   activeProjectId,
   breadcrumb,
+  breadcrumbs,
+  fullBleed = false,
   onSelectProject,
   onNavigate,
   onOpenCreateProject,
@@ -130,26 +139,17 @@ export function DashboardLayout({
       items: [
         {
           id: 'dashboard',
-          label: 'Dashboard',
+          label: 'Home',
           icon: LayoutDashboard,
           target: { name: 'dashboard' },
           active: route.name === 'dashboard',
         },
         {
           id: 'projects',
-          label: 'Projects',
+          label: 'My Projects',
           icon: FolderKanban,
           target: { name: 'projects' },
           active: route.name === 'projects',
-        },
-        {
-          id: 'builder',
-          label: 'AI Builder',
-          icon: Sparkles,
-          target: resolvedActiveProjectId
-            ? { name: 'builder', projectId: resolvedActiveProjectId, focusPanel: 'ai' }
-            : { name: 'projects' },
-          active: route.name === 'builder' && (!route.focusPanel || route.focusPanel === 'ai'),
         },
         {
           id: 'templates',
@@ -161,65 +161,61 @@ export function DashboardLayout({
       ],
     },
     {
-      groupName: 'Development',
+      groupName: 'Studio',
       items: [
+        {
+          id: 'ai-builder',
+          label: 'AI Builder',
+          icon: Sparkles,
+          target: {
+            name: 'ai-builder',
+            projectId: resolvedActiveProjectId || undefined,
+          },
+          active:
+            route.name === 'ai-builder' ||
+            (route.name === 'builder' && (!route.focusPanel || route.focusPanel === 'ai')),
+        },
         {
           id: 'code-editor',
           label: 'Code Editor',
           icon: Code2,
-          target: resolvedActiveProjectId
-            ? { name: 'builder', projectId: resolvedActiveProjectId, focusPanel: 'code' }
-            : { name: 'projects' },
-          active: route.name === 'builder' && route.focusPanel === 'code',
+          target: {
+            name: 'code-editor',
+            projectId: resolvedActiveProjectId || undefined,
+          },
+          active:
+            (route.name === 'code-editor' && !route.showTerminal) ||
+            (route.name === 'builder' && route.focusPanel === 'code'),
         },
         {
           id: 'live-preview',
           label: 'Live Preview',
           icon: MonitorPlay,
-          target: resolvedActiveProjectId
-            ? { name: 'builder', projectId: resolvedActiveProjectId, focusPanel: 'preview' }
-            : { name: 'projects' },
-          active: route.name === 'builder' && route.focusPanel === 'preview',
+          target: {
+            name: 'live-preview',
+            projectId: resolvedActiveProjectId || undefined,
+          },
+          active:
+            route.name === 'live-preview' ||
+            (route.name === 'builder' && route.focusPanel === 'preview'),
         },
         {
           id: 'terminal',
           label: 'Terminal',
           icon: Terminal,
-          target: resolvedActiveProjectId
-            ? { name: 'builder', projectId: resolvedActiveProjectId, focusPanel: 'terminal' }
-            : { name: 'projects' },
-          active: route.name === 'builder' && route.focusPanel === 'terminal',
+          target: {
+            name: 'code-editor',
+            projectId: resolvedActiveProjectId || undefined,
+            showTerminal: true,
+          },
+          active:
+            (route.name === 'code-editor' && Boolean(route.showTerminal)) ||
+            (route.name === 'builder' && route.focusPanel === 'terminal'),
         },
       ],
     },
     {
-      groupName: 'Infrastructure',
-      items: [
-        {
-          id: 'database',
-          label: 'Database',
-          icon: Database,
-          target: { name: 'database' },
-          active: route.name === 'database',
-        },
-        {
-          id: 'api-manager',
-          label: 'Integrations',
-          icon: Plug,
-          target: { name: 'integrations' },
-          active: route.name === 'integrations',
-        },
-        {
-          id: 'github',
-          label: 'GitHub Sync',
-          icon: FolderGit2,
-          target: { name: 'github' },
-          active: route.name === 'github',
-        },
-      ],
-    },
-    {
-      groupName: 'Deployment',
+      groupName: 'Deploy & Sync',
       items: [
         {
           id: 'deployments',
@@ -239,16 +235,37 @@ export function DashboardLayout({
         },
         {
           id: 'env-vars',
-          label: 'Environment Vars',
+          label: 'Env Variables',
           icon: Key,
           target: { name: 'deployments', initialTab: 'env' },
           active: route.name === 'deployments' && route.initialTab === 'env',
         },
+        {
+          id: 'github',
+          label: 'GitHub',
+          icon: FolderGit2,
+          target: { name: 'github' },
+          active: route.name === 'github',
+        },
+        {
+          id: 'database',
+          label: 'Database',
+          icon: Database,
+          target: { name: 'database' },
+          active: route.name === 'database',
+        },
       ],
     },
     {
-      groupName: 'Account',
+      groupName: 'Platform',
       items: [
+        {
+          id: 'integrations',
+          label: 'Integrations',
+          icon: Plug,
+          target: { name: 'integrations' },
+          active: route.name === 'integrations',
+        },
         {
           id: 'billing',
           label: 'Usage & Billing',
@@ -294,6 +311,7 @@ export function DashboardLayout({
       ],
     },
   ];
+
 
   const handleNavClick = (item: NavItemConfig) => {
     if (item.onClick) {
@@ -411,6 +429,12 @@ export function DashboardLayout({
                       setWorkspaceDropdownOpen(false);
                       if (route.name === 'builder') {
                         onNavigate({ name: 'builder', projectId: proj.id, focusPanel: route.focusPanel });
+                      } else if (route.name === 'ai-builder') {
+                        onNavigate({ name: 'ai-builder', projectId: proj.id });
+                      } else if (route.name === 'code-editor') {
+                        onNavigate({ name: 'code-editor', projectId: proj.id, showTerminal: route.showTerminal });
+                      } else if (route.name === 'live-preview') {
+                        onNavigate({ name: 'live-preview', projectId: proj.id });
                       }
                     }}
                     className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs transition-colors text-left ${
@@ -626,7 +650,11 @@ export function DashboardLayout({
   );
 
   return (
-    <div className="min-h-screen bg-[#040714] text-white flex relative overflow-x-hidden">
+    <div
+      className={`${
+        fullBleed ? 'h-screen overflow-hidden' : 'min-h-screen overflow-x-hidden'
+      } bg-[#040714] text-white flex relative`}
+    >
       <AnimatedWaveBackground />
 
       {/* Desktop Collapsible Sidebar */}
@@ -661,7 +689,7 @@ export function DashboardLayout({
       </AnimatePresence>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 relative z-10">
+      <div className={`flex-1 flex flex-col min-w-0 relative z-10 ${fullBleed ? 'min-h-0 h-full overflow-hidden' : ''}`}>
         <header className="h-16 px-5 md:px-8 border-b border-[#6EA8FF]/14 bg-[#050919]/82 sticky top-0 z-30 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -680,8 +708,34 @@ export function DashboardLayout({
               >
                 ProjectForge
               </button>
-              <ChevronRight className="w-3.5 h-3.5 text-[#42B9FF]/65 shrink-0" aria-hidden="true" />
-              <span className="font-semibold text-white truncate">{breadcrumb}</span>
+              {breadcrumbs && breadcrumbs.length > 0 ? (
+                breadcrumbs.map((crumb, idx) => {
+                  const isLast = idx === breadcrumbs.length - 1;
+                  return (
+                    <span key={`${crumb.label}-${idx}`} className="inline-flex items-center gap-2 min-w-0">
+                      <ChevronRight className="w-3.5 h-3.5 text-[#42B9FF]/65 shrink-0" aria-hidden="true" />
+                      {crumb.onClick && !isLast ? (
+                        <button
+                          type="button"
+                          onClick={crumb.onClick}
+                          className="text-[#A9B5DC] hover:text-white transition-colors truncate whitespace-nowrap"
+                        >
+                          {crumb.label}
+                        </button>
+                      ) : (
+                        <span className={`${isLast ? 'font-semibold text-white' : 'text-[#A9B5DC]'} truncate`}>
+                          {crumb.label}
+                        </span>
+                      )}
+                    </span>
+                  );
+                })
+              ) : (
+                <>
+                  <ChevronRight className="w-3.5 h-3.5 text-[#42B9FF]/65 shrink-0" aria-hidden="true" />
+                  <span className="font-semibold text-white truncate">{breadcrumb}</span>
+                </>
+              )}
             </nav>
           </div>
 
@@ -715,14 +769,21 @@ export function DashboardLayout({
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-5 md:p-8">
+        <main
+          className={
+            fullBleed
+              ? 'flex-1 min-h-0 flex flex-col overflow-hidden p-0'
+              : 'flex-1 overflow-y-auto p-5 md:p-8'
+          }
+        >
           <AnimatePresence mode="wait">
             <motion.div
               key={`${route.name}-${route.name === 'deployments' ? route.initialTab ?? 'history' : ''}`}
-              initial={{ opacity: 0, y: 8 }}
+              initial={{ opacity: 0, y: fullBleed ? 0 : 8 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              exit={{ opacity: 0, y: fullBleed ? 0 : -4 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              className={fullBleed ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : undefined}
             >
               {children}
             </motion.div>

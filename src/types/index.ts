@@ -4,6 +4,9 @@ export type AppRoute =
   | { name: 'register' }
   | { name: 'dashboard' }
   | { name: 'projects' }
+  | { name: 'ai-builder'; projectId?: string }
+  | { name: 'code-editor'; projectId?: string; showTerminal?: boolean }
+  | { name: 'live-preview'; projectId?: string }
   | { name: 'builder'; projectId: string; focusPanel?: 'ai' | 'code' | 'preview' | 'terminal' }
   | { name: 'templates' }
   | { name: 'database' }

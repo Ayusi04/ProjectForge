@@ -53,9 +53,25 @@ import { RightCodePanel } from '../components/workspace/RightCodePanel';
 import { TerminalPanel, type TerminalLogEntry } from '../components/workspace/TerminalPanel';
 import { VersionHistoryModal } from '../components/workspace/VersionHistoryModal';
 import { WorkspaceTopBar } from '../components/workspace/WorkspaceTopBar';
-import { AlertTriangle, Trash2, X } from 'lucide-react';
+import { AiPromptStudio } from '../components/workspace/AiPromptStudio';
+import {
+  AlertTriangle,
+  Clock,
+  Code2,
+  Columns3,
+  History,
+  MonitorPlay,
+  Plus,
+  Save,
+  Sparkles,
+  Terminal as TerminalIcon,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { DeleteProjectModal } from '../components/ui/ProjectActionsModals';
 import { Modal } from '../components/ui/Modal';
+
+export type StudioViewMode = 'workspace' | 'ai-builder' | 'code-editor' | 'live-preview';
 
 interface BuilderWorkspacePageProps {
   project: Project;
@@ -63,12 +79,16 @@ interface BuilderWorkspacePageProps {
   models: AIModelOption[];
   cloudProviders: CloudProviderInfo[];
   selectedModel: AIModelId;
+  viewMode?: StudioViewMode;
+  initialTerminalOpen?: boolean;
   focusPanel?: 'ai' | 'code' | 'preview' | 'terminal';
   isSaving?: boolean;
   saveError?: string | null;
   onDismissSaveError?: () => void;
   onSelectModel: (modelId: AIModelId) => void;
   onSelectProject: (projectId: string) => void;
+  onCreateProject?: () => void;
+  onCreateWithPrompt?: (promptText: string, framework: ProjectFramework) => Promise<void> | void;
   onNavigate: (route: AppRoute) => void;
   onCreateFile: (projectId: string, path: string) => void;
   onCreateFolder: (projectId: string, folderPath: string) => void;
@@ -161,12 +181,16 @@ export function BuilderWorkspacePage({
   models,
   cloudProviders,
   selectedModel,
+  viewMode = 'workspace',
+  initialTerminalOpen = false,
   focusPanel,
   isSaving = false,
   saveError = null,
   onDismissSaveError,
   onSelectModel,
   onSelectProject,
+  onCreateProject,
+  onCreateWithPrompt,
   onNavigate,
   onCreateFile,
   onCreateFolder,
@@ -209,6 +233,7 @@ export function BuilderWorkspacePage({
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
   const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
   const [deleteProjectOpen, setDeleteProjectOpen] = useState(false);
+  const [newPromptModalOpen, setNewPromptModalOpen] = useState(false);
   const [settingsName, setSettingsName] = useState(project.name);
   const [settingsDesc, setSettingsDesc] = useState(project.description);
   const [settingsFramework, setSettingsFramework] = useState<ProjectFramework>(project.framework);
@@ -255,7 +280,9 @@ export function BuilderWorkspacePage({
   const [cloudSession, setCloudSession] = useState<CloudWorkspaceSession | null>(null);
   const [cloudStatus, setCloudStatus] = useState<CloudWorkspaceStatus>('stopped');
   const [cloudError, setCloudError] = useState<string | null>(null);
-  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [terminalOpen, setTerminalOpen] = useState(
+    Boolean(initialTerminalOpen || focusPanel === 'terminal')
+  );
   const [isExecutingCmd, setIsExecutingCmd] = useState(false);
   const [terminalLogs, setTerminalLogs] = useState<TerminalLogEntry[]>([]);
 
@@ -288,6 +315,12 @@ export function BuilderWorkspacePage({
   const abortReasonRef = useRef<'user' | 'project-switch' | null>(null);
   const activeProjectIdRef = useRef(project.id);
   activeProjectIdRef.current = project.id;
+
+  useEffect(() => {
+    if (initialTerminalOpen) {
+      setTerminalOpen(true);
+    }
+  }, [initialTerminalOpen]);
 
   useEffect(() => {
     if (!focusPanel) return;
@@ -953,36 +986,187 @@ export function BuilderWorkspacePage({
     }
   };
 
+  const handleSwitchStudioProject = (nextId: string) => {
+    onSelectProject(nextId);
+    if (viewMode === 'ai-builder') {
+      onNavigate({ name: 'ai-builder', projectId: nextId });
+    } else if (viewMode === 'code-editor') {
+      onNavigate({ name: 'code-editor', projectId: nextId, showTerminal: terminalOpen || undefined });
+    } else if (viewMode === 'live-preview') {
+      onNavigate({ name: 'live-preview', projectId: nextId });
+    } else {
+      onNavigate({ name: 'builder', projectId: nextId });
+    }
+  };
+
+  const userPromptHistory = project.messages
+    .filter((m) => m.role === 'user')
+    .slice()
+    .reverse();
+
+  const studioModeHeader =
+    viewMode !== 'workspace' ? (
+      <div className="px-4 md:px-6 py-3 border-b border-[#6EA8FF]/16 bg-[#060B1F]/92 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#8257FF]/28 to-[#42B9FF]/22 border border-[#42B9FF]/35 flex items-center justify-center shrink-0">
+            {viewMode === 'ai-builder' ? (
+              <Sparkles className="w-4 h-4 text-[#42B9FF]" aria-hidden="true" />
+            ) : viewMode === 'code-editor' ? (
+              <Code2 className="w-4 h-4 text-[#42B9FF]" aria-hidden="true" />
+            ) : (
+              <MonitorPlay className="w-4 h-4 text-[#42B9FF]" aria-hidden="true" />
+            )}
+          </div>
+          <div className="min-w-0">
+            <h1 className="font-display text-sm sm:text-base font-bold text-white truncate">
+              {viewMode === 'ai-builder'
+                ? 'AI Builder'
+                : viewMode === 'code-editor'
+                  ? 'Code Editor'
+                  : 'Live Preview'}
+            </h1>
+            <p className="text-[11px] text-[#A9B5DC] truncate">
+              {viewMode === 'ai-builder'
+                ? 'Prompt-driven generation, AI assistant, and snapshot history.'
+                : viewMode === 'code-editor'
+                  ? 'File explorer, Monaco editor, tabs, and cloud terminal.'
+                  : 'Responsive sandbox and cloud preview with one-click new tab launch.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <select
+            aria-label="Active workspace project"
+            value={project.id}
+            onChange={(e) => handleSwitchStudioProject(e.target.value)}
+            className="px-2.5 py-1.5 rounded-lg bg-[#040714] border border-[#6EA8FF]/25 text-xs text-white focus:outline-none focus:border-[#42B9FF] max-w-[190px]"
+          >
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+
+          {viewMode === 'ai-builder' && (
+            <>
+              {onCreateWithPrompt && (
+                <button
+                  type="button"
+                  onClick={() => setNewPromptModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#8257FF]/20 border border-[#8257FF]/45 text-white hover:bg-[#8257FF]/32 transition-colors whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>New App Prompt</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setHistoryModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#0A122E] border border-[#6EA8FF]/22 text-[#A9B5DC] hover:text-white hover:border-[#42B9FF]/45 transition-colors whitespace-nowrap"
+              >
+                <History className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Versions ({project.versions.length})</span>
+              </button>
+            </>
+          )}
+
+          {viewMode === 'code-editor' && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  onSaveProject(project.id);
+                  setPreviewRevision((r) => r + 1);
+                  syncIfCloudRunning();
+                }}
+                disabled={isSaving}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#42B9FF]/16 border border-[#42B9FF]/45 text-white hover:bg-[#42B9FF]/26 transition-colors whitespace-nowrap disabled:opacity-60"
+              >
+                <Save className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{isSaving ? 'Saving...' : hasUnsavedChanges ? 'Save Changes' : 'Saved'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTerminalOpen((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                  terminalOpen
+                    ? 'bg-[#8257FF]/22 border-[#8257FF]/50 text-white'
+                    : 'bg-[#0A122E] border-[#6EA8FF]/22 text-[#A9B5DC] hover:text-white'
+                }`}
+              >
+                <TerminalIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Terminal</span>
+              </button>
+            </>
+          )}
+
+          {viewMode !== 'code-editor' && (
+            <button
+              type="button"
+              onClick={() => onNavigate({ name: 'code-editor', projectId: project.id })}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#0A122E] border border-[#6EA8FF]/22 text-[#A9B5DC] hover:text-white hover:border-[#42B9FF]/45 transition-colors whitespace-nowrap"
+            >
+              <Code2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Code</span>
+            </button>
+          )}
+
+          {viewMode !== 'live-preview' && (
+            <button
+              type="button"
+              onClick={() => onNavigate({ name: 'live-preview', projectId: project.id })}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#0A122E] border border-[#6EA8FF]/22 text-[#A9B5DC] hover:text-white hover:border-[#42B9FF]/45 transition-colors whitespace-nowrap"
+            >
+              <MonitorPlay className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Preview</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => onNavigate({ name: 'builder', projectId: project.id })}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#0A122E] border border-[#6EA8FF]/28 text-[#DDE7FF] hover:text-white hover:border-[#42B9FF]/55 transition-colors whitespace-nowrap"
+          >
+            <Columns3 className="w-3.5 h-3.5 text-[#42B9FF]" aria-hidden="true" />
+            <span>Full IDE</span>
+          </button>
+        </div>
+      </div>
+    ) : null;
+
   return (
-    <div className={`h-screen flex flex-col bg-[#040714] text-white overflow-hidden relative ${activeResizer ? 'select-none' : ''}`}>
-      <WorkspaceTopBar
-        project={project}
-        projects={projects}
-        models={models}
-        selectedModel={selectedModel}
-        hasUnsavedChanges={hasUnsavedChanges}
-        isSaving={isSaving}
-        saveError={saveError}
-        showPreview={showPreview}
-        versionCount={project.versions.length}
-        onBackToDashboard={() => onNavigate({ name: 'dashboard' })}
-        onSwitchProject={(id) => {
-          onSelectProject(id);
-          onNavigate({ name: 'builder', projectId: id });
-        }}
-        onSaveProject={() => {
-          onSaveProject(project.id);
-          setPreviewRevision((r) => r + 1);
-          syncIfCloudRunning();
-        }}
-        onSelectModel={onSelectModel}
-        onOpenHistory={() => setHistoryModalOpen(true)}
-        onOpenProjectSettings={() => setProjectSettingsOpen(true)}
-        onOpenGitHub={() => onNavigate({ name: 'github' })}
-        onOpenDatabase={() => onNavigate({ name: 'database' })}
-        onTogglePreview={() => setShowPreview((prev) => !prev)}
-        onDeployClick={() => setDeployModalOpen(true)}
-      />
+    <div className={`h-full flex flex-col bg-[#040714]/88 text-white overflow-hidden relative ${activeResizer ? 'select-none' : ''}`}>
+      {viewMode === 'workspace' ? (
+        <WorkspaceTopBar
+          project={project}
+          projects={projects}
+          models={models}
+          selectedModel={selectedModel}
+          hasUnsavedChanges={hasUnsavedChanges}
+          isSaving={isSaving}
+          saveError={saveError}
+          showPreview={showPreview}
+          versionCount={project.versions.length}
+          onBackToDashboard={() => onNavigate({ name: 'dashboard' })}
+          onSwitchProject={handleSwitchStudioProject}
+          onSaveProject={() => {
+            onSaveProject(project.id);
+            setPreviewRevision((r) => r + 1);
+            syncIfCloudRunning();
+          }}
+          onSelectModel={onSelectModel}
+          onOpenHistory={() => setHistoryModalOpen(true)}
+          onOpenProjectSettings={() => setProjectSettingsOpen(true)}
+          onOpenGitHub={() => onNavigate({ name: 'github' })}
+          onOpenDatabase={() => onNavigate({ name: 'database' })}
+          onTogglePreview={() => setShowPreview((prev) => !prev)}
+          onDeployClick={() => setDeployModalOpen(true)}
+        />
+      ) : (
+        studioModeHeader
+      )}
 
       {saveError && (
         <div
@@ -1006,27 +1190,30 @@ export function BuilderWorkspacePage({
         </div>
       )}
 
-      <CloudRuntimeBar
-        providers={cloudProviders}
-        selectedProvider={cloudProvider}
-        session={cloudSession}
-        status={cloudStatus}
-        errorMessage={cloudError}
-        terminalOpen={terminalOpen}
-        onSelectProvider={(id) => {
-          setCloudProvider(id);
-          setCloudError(null);
-        }}
-        onStartWorkspace={handleStartCloudWorkspace}
-        onStopWorkspace={handleStopCloudWorkspace}
-        onRestartWorkspace={handleRestartCloudWorkspace}
-        onInstallDeps={handleInstallDeps}
-        onStartDevServer={handleStartDevServer}
-        onToggleTerminal={() => setTerminalOpen((prev) => !prev)}
-      />
+      {(viewMode === 'workspace' || viewMode === 'code-editor') && (
+        <CloudRuntimeBar
+          providers={cloudProviders}
+          selectedProvider={cloudProvider}
+          session={cloudSession}
+          status={cloudStatus}
+          errorMessage={cloudError}
+          terminalOpen={terminalOpen}
+          onSelectProvider={(id) => {
+            setCloudProvider(id);
+            setCloudError(null);
+          }}
+          onStartWorkspace={handleStartCloudWorkspace}
+          onStopWorkspace={handleStopCloudWorkspace}
+          onRestartWorkspace={handleRestartCloudWorkspace}
+          onInstallDeps={handleInstallDeps}
+          onStartDevServer={handleStartDevServer}
+          onToggleTerminal={() => setTerminalOpen((prev) => !prev)}
+        />
+      )}
 
-      {/* Mobile Panel Switcher */}
-      <div className="lg:hidden flex items-center gap-1 p-1.5 bg-[#060B1F] border-b border-[#6EA8FF]/16 shrink-0">
+      {/* Mobile Panel Switcher (Full IDE mode only) */}
+      {viewMode === 'workspace' && (
+        <div className="lg:hidden flex items-center gap-1 p-1.5 bg-[#060B1F] border-b border-[#6EA8FF]/16 shrink-0">
         {(['ai', 'code', 'preview'] as const).map((tab) => (
           <button
             key={tab}
@@ -1049,10 +1236,11 @@ export function BuilderWorkspacePage({
             </span>
           </button>
         ))}
-      </div>
+        </div>
+      )}
 
-      {/* Main Resizable Three-Panel Workspace + Resizable Terminal */}
-      {isFullscreenPreview ? (
+      {/* Main Content Area by Dedicated View Mode */}
+      {isFullscreenPreview || viewMode === 'live-preview' ? (
         <div className="flex-1 min-h-0">
           <CenterPreviewPanel
             project={project}
@@ -1060,9 +1248,198 @@ export function BuilderWorkspacePage({
             cloudSession={cloudSession}
             cloudStatus={cloudStatus}
             cloudConfigured={cloudConfigured}
-            isFullscreen
-            onToggleFullscreen={() => setIsFullscreenPreview(false)}
+            isFullscreen={isFullscreenPreview}
+            onToggleFullscreen={() => setIsFullscreenPreview((prev) => !prev)}
           />
+        </div>
+      ) : viewMode === 'ai-builder' ? (
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
+          <div className="lg:col-span-8 flex flex-col min-h-0 min-w-0 border-r border-[#6EA8FF]/16">
+            <LeftAIPanel
+              projectName={project.name}
+              messages={project.messages}
+              models={models}
+              selectedModel={selectedModel}
+              aiMode={aiMode}
+              activeFilePath={resolvedFilePath || null}
+              isStreaming={isStreaming}
+              isClearingHistory={isClearingHistory}
+              chatError={chatError}
+              onDismissChatError={() => setChatError(null)}
+              onSelectModel={onSelectModel}
+              onChangeAiMode={setAiMode}
+              onSendPrompt={(prompt, atts) => void runPromptStream(prompt, atts)}
+              onStopGeneration={() => {
+                abortReasonRef.current = 'user';
+                abortControllerRef.current?.abort();
+              }}
+              onRegenerateMessage={(msgId) => void handleRegenerateMessage(msgId)}
+              onRetryMessage={(msgId) => void handleRegenerateMessage(msgId)}
+              onClearConversation={handleClearConversation}
+              onApplyChanges={(msgId) => void handleApplyChanges(msgId)}
+              onRejectChanges={(msgId) => void handleRejectChanges(msgId)}
+              linkedRepoLabel={
+                project.githubLink
+                  ? `${project.githubLink.fullName} · ${project.githubLink.branch}`
+                  : undefined
+              }
+              onPushAppliedChanges={handleAiCommitAndPush}
+              onOpenPricing={() => onNavigate({ name: 'pricing' })}
+            />
+          </div>
+          <aside className="hidden lg:flex lg:col-span-4 flex-col min-h-0 bg-[#050919]/90 overflow-y-auto p-5 space-y-5">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-sm font-semibold text-white flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-[#42B9FF]" aria-hidden="true" />
+                  <span>Generation History</span>
+                </h2>
+                <span className="text-[11px] font-mono text-[#A9B5DC] tabular-nums">
+                  {userPromptHistory.length} prompts
+                </span>
+              </div>
+              {userPromptHistory.length === 0 ? (
+                <div className="rounded-xl bg-[#0A122E]/65 border border-[#6EA8FF]/14 p-4 text-xs text-[#A9B5DC]">
+                  Prompts you send to the AI assistant will appear here for quick reference.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {userPromptHistory.slice(0, 10).map((msg) => (
+                    <div
+                      key={msg.id}
+                      className="rounded-xl bg-[#0A122E]/70 border border-[#6EA8FF]/14 p-3 space-y-1"
+                    >
+                      <p className="text-xs text-[#E8EEFF] line-clamp-2 leading-relaxed">
+                        {msg.content}
+                      </p>
+                      <div className="text-[10px] font-mono text-[#A9B5DC]">
+                        {msg.timestamp}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2.5 pt-3 border-t border-[#6EA8FF]/14">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-sm font-semibold text-white flex items-center gap-2">
+                  <History className="w-4 h-4 text-[#8257FF]" aria-hidden="true" />
+                  <span>Saved Snapshots</span>
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setHistoryModalOpen(true)}
+                  className="text-[11px] font-semibold text-[#42B9FF] hover:text-white transition-colors"
+                >
+                  Manage
+                </button>
+              </div>
+              {project.versions.length === 0 ? (
+                <div className="rounded-xl bg-[#0A122E]/65 border border-[#6EA8FF]/14 p-4 text-xs text-[#A9B5DC]">
+                  No version snapshots saved yet.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {project.versions.slice(0, 5).map((ver) => (
+                    <div
+                      key={ver.id}
+                      className="rounded-xl bg-[#0A122E]/70 border border-[#6EA8FF]/14 p-3 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-white truncate">{ver.label}</div>
+                        <div className="text-[10px] font-mono text-[#A9B5DC]">{ver.createdAt}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setHistoryModalOpen(true)}
+                        className="text-[11px] text-[#42B9FF] hover:text-white shrink-0"
+                      >
+                        Inspect
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {onCreateWithPrompt && (
+              <div className="pt-3 border-t border-[#6EA8FF]/14 space-y-2.5">
+                <h2 className="font-display text-sm font-semibold text-white flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#42B9FF]" aria-hidden="true" />
+                  <span>Start Another App</span>
+                </h2>
+                <p className="text-xs text-[#A9B5DC] leading-relaxed">
+                  Launch a brand-new full-stack project directly from a natural-language prompt.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setNewPromptModalOpen(true)}
+                  className="btn-purple-gradient w-full py-2 text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Open Prompt Studio</span>
+                </button>
+              </div>
+            )}
+          </aside>
+        </div>
+      ) : viewMode === 'code-editor' ? (
+        <div className="flex-1 min-h-0 flex flex-col relative overflow-hidden">
+          {activeResizer && <div className="fixed inset-0 z-50 cursor-row-resize" />}
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <RightCodePanel
+              files={project.files}
+              folders={project.folders}
+              selectedFilePath={resolvedFilePath}
+              editorPreferences={project.settings?.editorPreferences}
+              onSelectFile={setSelectedFilePath}
+              onChangeFileContent={(path, content) => onUpdateFile(project.id, path, content)}
+              onSaveFile={(path) => {
+                onSaveFile(project.id, path);
+                setPreviewRevision((r) => r + 1);
+                syncIfCloudRunning();
+              }}
+              onCreateFile={(path) => onCreateFile(project.id, path)}
+              onCreateFolder={(folderPath) => onCreateFolder(project.id, folderPath)}
+              onRenameFolder={
+                onRenameFolder
+                  ? (oldFolderPath, newFolderPath) =>
+                      void onRenameFolder(project.id, oldFolderPath, newFolderPath)
+                  : undefined
+              }
+              onDeleteFolder={
+                onDeleteFolder
+                  ? (folderPath) => void onDeleteFolder(project.id, folderPath, true)
+                  : undefined
+              }
+              onRenameFile={(oldPath, newPath) => onRenameFile(project.id, oldPath, newPath)}
+              onDeleteFile={(path) => onDeleteFile(project.id, path)}
+            />
+          </div>
+          {terminalOpen && (
+            <>
+              <div
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="Resize terminal panel"
+                onPointerDown={() => setActiveResizer('terminal')}
+                className="h-1.5 cursor-row-resize flex items-center justify-center bg-[#060B1F] border-t border-[#6EA8FF]/18 hover:bg-[#42B9FF]/40 transition-colors shrink-0 group"
+              >
+                <div className="h-0.5 w-12 rounded-full bg-[#6EA8FF]/28 group-hover:bg-[#7DD3FC]" />
+              </div>
+              <TerminalPanel
+                logs={terminalLogs}
+                workspaceStatus={cloudStatus}
+                isExecuting={isExecutingCmd}
+                heightPx={terminalHeightPx}
+                onRunCommand={handleRunTerminalCommand}
+                onClearLogs={() => setTerminalLogs([])}
+                onRestartWorkspace={handleRestartCloudWorkspace}
+                onClose={() => setTerminalOpen(false)}
+              />
+            </>
+          )}
         </div>
       ) : (
         <div className="flex-1 min-h-0 flex flex-col relative">
@@ -1217,6 +1594,32 @@ export function BuilderWorkspacePage({
             </>
           )}
         </div>
+      )}
+
+      {/* New App Prompt Studio Modal (AI Builder mode) */}
+      {onCreateWithPrompt && (
+        <Modal
+          open={newPromptModalOpen}
+          onClose={() => setNewPromptModalOpen(false)}
+          title="Generate New Project"
+          subtitle="Describe an application and ProjectForge will scaffold a new cloud workspace."
+          maxWidthClass="max-w-3xl"
+        >
+          <AiPromptStudio
+            models={models}
+            selectedModel={selectedModel}
+            onSelectModel={onSelectModel}
+            compact
+            onCreateProject={() => {
+              setNewPromptModalOpen(false);
+              onCreateProject?.();
+            }}
+            onCreateWithPrompt={async (promptText, framework) => {
+              setNewPromptModalOpen(false);
+              await onCreateWithPrompt(promptText, framework);
+            }}
+          />
+        </Modal>
       )}
 
       {/* Version History Modal */}

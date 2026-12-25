@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import {
   AlertTriangle,
   Cloud,
+  ExternalLink,
   Loader2,
   Maximize2,
   Minimize2,
@@ -45,7 +46,21 @@ export function CenterPreviewPanel({
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [entryPath, setEntryPath] = useState<string | null>(null);
   const [manualSeed, setManualSeed] = useState(0);
+  const [sandboxBlobUrl, setSandboxBlobUrl] = useState<string | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+
+  useEffect(() => {
+    if (previewMode !== 'sandbox' || !bundleHtml) {
+      setSandboxBlobUrl(null);
+      return;
+    }
+    const blob = new Blob([bundleHtml], { type: 'text/html;charset=utf-8' });
+    const objectUrl = URL.createObjectURL(blob);
+    setSandboxBlobUrl(objectUrl);
+    return () => {
+      URL.revokeObjectURL(objectUrl);
+    };
+  }, [bundleHtml, previewMode]);
 
   useEffect(() => {
     if (cloudStatus === 'running' && cloudSession?.previewUrl) {
@@ -108,6 +123,11 @@ export function CenterPreviewPanel({
     previewMode === 'cloud' && cloudSession?.previewUrl
       ? cloudSession.previewUrl
       : project.previewUrl;
+
+  const openInNewTabHref =
+    previewMode === 'cloud' && cloudSession?.previewUrl
+      ? cloudSession.previewUrl
+      : sandboxBlobUrl || undefined;
 
   return (
     <section
@@ -227,6 +247,18 @@ export function CenterPreviewPanel({
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isBundling ? 'animate-spin text-[#42B9FF]' : ''}`} />
           </button>
+          {openInNewTabHref && (
+            <a
+              href={openInNewTabHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open preview in new tab"
+              title="Open preview in new tab"
+              className="p-1.5 rounded-lg text-[#B6A8D9] hover:text-[#42B9FF] hover:bg-white/[0.05] transition-colors"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          )}
           <button
             type="button"
             onClick={onToggleFullscreen}

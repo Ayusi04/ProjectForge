@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, FolderKanban, Loader2, Plus, RefreshCw, ShieldAlert, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ShieldAlert, X } from 'lucide-react';
 import { CreateProjectModal, type CreateProjectModalResult } from './components/ui/CreateProjectModal';
-import { DashboardLayout } from './components/layout/DashboardLayout';
+import { DashboardLayout, type BreadcrumbItem } from './components/layout/DashboardLayout';
 import { useNavigation } from './hooks/useNavigation';
 import { useProjectStore } from './hooks/useProjectStore';
 import { getSupabaseBrowserClient } from './lib/supabaseClient';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AuthPage } from './pages/AuthPage';
 import { BillingDashboardPage } from './pages/BillingDashboardPage';
-import { BuilderWorkspacePage } from './pages/BuilderWorkspacePage';
+import { BuilderWorkspacePage, type StudioViewMode } from './pages/BuilderWorkspacePage';
 import { DashboardOverviewPage } from './pages/DashboardOverviewPage';
 import { DatabasePage } from './pages/DatabasePage';
 import { DeploymentsPage } from './pages/DeploymentsPage';
@@ -18,6 +18,7 @@ import { LandingPage } from './pages/LandingPage';
 import { PricingPage } from './pages/PricingPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { StudioLaunchPage } from './pages/StudioLaunchPage';
 import { TemplatesPage } from './pages/TemplatesPage';
 import { getAuthAccessToken, signOutClient } from './services/authClientService';
 import { fetchAuthSession, syncWorkspaceMetrics } from './services/billingService';
@@ -42,9 +43,16 @@ export default function App() {
   const sidebarActiveProject =
     store.projects.find((p) => p.id === store.activeProjectId) ?? store.projects[0] ?? null;
 
+  const isStudioRoute =
+    route.name === 'builder' ||
+    route.name === 'ai-builder' ||
+    route.name === 'code-editor' ||
+    route.name === 'live-preview';
+
+  const studioRequestedProjectId = isStudioRoute ? (route.projectId ?? '') : '';
   const builderProject =
-    route.name === 'builder' && route.projectId
-      ? (store.projects.find((p) => p.id === route.projectId) ?? null)
+    isStudioRoute && studioRequestedProjectId
+      ? (store.projects.find((p) => p.id === studioRequestedProjectId) ?? null)
       : null;
 
   const syncVerifiedSession = useCallback(async () => {
@@ -112,13 +120,37 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [workspaceNotice]);
 
-  // Hydrate fresh project data from Supabase whenever entering or refreshing a builder URL
-  const builderRouteProjectId = route.name === 'builder' ? route.projectId : '';
+  // Hydrate fresh project data from Supabase whenever entering or refreshing any studio route
   useEffect(() => {
-    if (!serverUser || route.name !== 'builder') return;
-    if (!builderRouteProjectId) return;
-    void store.openProject(builderRouteProjectId);
-  }, [serverUser, route.name, builderRouteProjectId, store.openProject]);
+    if (!serverUser || !isStudioRoute) return;
+    if (!studioRequestedProjectId) return;
+    void store.openProject(studioRequestedProjectId);
+  }, [serverUser, isStudioRoute, studioRequestedProjectId, store.openProject]);
+
+  // Keep document title synchronized with the active page
+  useEffect(() => {
+    const titleMap: Record<string, string> = {
+      landing: 'ProjectForge AI — 3D Space AI Development Platform',
+      login: 'Sign In — ProjectForge AI',
+      register: 'Create Account — ProjectForge AI',
+      dashboard: 'Home — ProjectForge AI',
+      projects: 'My Projects — ProjectForge AI',
+      'ai-builder': 'AI Builder — ProjectForge AI',
+      'code-editor': 'Code Editor — ProjectForge AI',
+      'live-preview': 'Live Preview — ProjectForge AI',
+      builder: builderProject ? `${builderProject.name} IDE — ProjectForge AI` : 'Workspace IDE — ProjectForge AI',
+      templates: 'Templates — ProjectForge AI',
+      database: 'Database — ProjectForge AI',
+      github: 'GitHub — ProjectForge AI',
+      integrations: 'Integrations — ProjectForge AI',
+      deployments: 'Deployments — ProjectForge AI',
+      pricing: 'Plans & Tiers — ProjectForge AI',
+      billing: 'Usage & Billing — ProjectForge AI',
+      admin: 'Admin Governance — ProjectForge AI',
+      settings: 'Settings — ProjectForge AI',
+    };
+    document.title = titleMap[route.name] ?? 'ProjectForge AI';
+  }, [route.name, builderProject]);
 
   // Keep server-side project count and workspace storage metrics synchronized for signed-in users
   useEffect(() => {
@@ -436,156 +468,76 @@ export default function App() {
     );
   }
 
-  if (route.name === 'builder') {
-    const isHydratingTarget =
-      Boolean(route.projectId) &&
-      store.activeProjectLoading &&
-      (!builderProject || !builderProject.hydrated);
+  const isHydratingTarget =
+    isStudioRoute &&
+    Boolean(studioRequestedProjectId) &&
+    store.activeProjectLoading &&
+    (!builderProject || !builderProject.hydrated);
 
-    if (!route.projectId || isHydratingTarget || !builderProject || !builderProject.hydrated) {
-      const isForbidden = store.activeProjectErrorCode === 'PROJECT_FORBIDDEN';
-      const isNotFound =
-        store.activeProjectErrorCode === 'PROJECT_NOT_FOUND' ||
-        store.activeProjectErrorCode === 'INVALID_UUID';
-      const showLoading =
-        isHydratingTarget ||
-        (Boolean(route.projectId) && store.projectsLoading && !store.activeProjectError);
+  const hasReadyStudioProject =
+    isStudioRoute &&
+    Boolean(studioRequestedProjectId) &&
+    !isHydratingTarget &&
+    Boolean(builderProject) &&
+    Boolean(builderProject?.hydrated);
 
-      return (
-        <div className="min-h-screen bg-[#080817] text-slate-100 flex items-center justify-center p-6">
-          <div className="max-w-md w-full rounded-2xl pf-panel border border-[#8257FF]/25 p-7 text-center space-y-4">
-            {showLoading ? (
-              <>
-                <Loader2 className="w-8 h-8 text-[#42B9FF] animate-spin mx-auto" />
-                <h2 className="font-display text-lg font-semibold text-white">
-                  Loading Project Workspace...
-                </h2>
-                <p className="text-xs text-[#A99FD1]">
-                  Hydrating files, version history, and settings from Supabase.
-                </p>
-              </>
-            ) : (
-              <>
-                <div className="w-12 h-12 rounded-2xl bg-[#8257FF]/15 border border-[#8257FF]/35 flex items-center justify-center mx-auto text-[#42B9FF]">
-                  {isForbidden ? (
-                    <ShieldAlert className="w-5 h-5 text-[#C4B5FD]" />
-                  ) : (
-                    <FolderKanban className="w-5 h-5" />
-                  )}
-                </div>
-                <h2 className="font-display text-lg font-semibold text-white">
-                  {!route.projectId
-                    ? 'No Active Project Selected'
-                    : isForbidden
-                      ? 'Project Access Denied'
-                      : isNotFound
-                        ? 'Project Not Found'
-                        : 'Unable to Open Project'}
-                </h2>
-                <p className="text-xs text-[#A99FD1] leading-relaxed">
-                  {!route.projectId
-                    ? store.projectsError ||
-                      'Create a new Supabase-backed project or choose one from your workspace.'
-                    : store.activeProjectError ||
-                      'This project could not be loaded. It may have been deleted or belongs to another account.'}
-                </p>
-                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-                  {route.projectId && !isForbidden && !isNotFound && (
-                    <button
-                      type="button"
-                      onClick={() => void store.openProject(route.projectId)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-[#42B9FF]/15 border border-[#42B9FF]/40 text-white hover:bg-[#42B9FF]/25 transition-colors"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Retry</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setCreateModalOpen(true)}
-                    className="btn-purple-gradient inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl text-white"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Create Project</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate({ name: 'projects' })}
-                    className="px-4 py-2 text-xs font-medium rounded-xl bg-[#0B0B1B] border border-white/[0.1] text-[#A99FD1] hover:text-white hover:border-[#8257FF]/45 transition-colors"
-                  >
-                    Back to Projects
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-          <CreateProjectModal
-            open={createModalOpen}
-            onClose={() => setCreateModalOpen(false)}
-            onCreate={handleCreateProject}
-            onUpgradePlan={() => navigate({ name: 'pricing' })}
-          />
-        </div>
-      );
-    }
-
-    return (
-      <BuilderWorkspacePage
-        project={builderProject}
-        projects={store.projects}
-        models={store.aiModels}
-        cloudProviders={store.cloudProviders}
-        selectedModel={store.selectedModel}
-        focusPanel={route.focusPanel}
-        isSaving={store.workspaceSaving}
-        saveError={store.workspaceError}
-        onDismissSaveError={store.clearWorkspaceError}
-        onSelectModel={store.setSelectedModel}
-        onSelectProject={handleOpenProject}
-        onNavigate={navigate}
-        onCreateFile={store.createFile}
-        onCreateFolder={store.createFolder}
-        onRenameFolder={store.renameFolder}
-        onDeleteFolder={store.deleteFolder}
-        onRenameFile={store.renameFile}
-        onDeleteFile={store.deleteFile}
-        onUpdateFile={(projectId, path, content) => store.updateProjectFile(projectId, path, content)}
-        onSaveFile={store.saveSingleFile}
-        onSaveProject={store.markProjectSaved}
-        onUpdateProject={handleUpdateProject}
-        onDeleteProject={handleDeleteProject}
-        onSaveProjectSettings={store.updateProjectSettings}
-        onAppendMessage={store.appendProjectMessage}
-        onUpdateMessage={store.updateProjectMessage}
-        onReconcileAiTurn={store.reconcileProjectAiTurn}
-        onReconcileAbortedTurn={store.reconcileAbortedAiTurn}
-        onCancelAbortedReconciliation={store.cancelAbortedTurnReconciliation}
-        onRemoveMessagesFrom={store.removeMessagesFrom}
-        onClearMessages={store.clearProjectMessages}
-        onApplyChanges={store.applyPendingChanges}
-        onRejectChanges={store.rejectPendingChanges}
-        onSaveSnapshot={store.saveVersionSnapshot}
-        onRestoreVersion={store.restoreProjectVersion}
-        onAddDeployment={store.addDeployment}
-        onLinkProjectToRepo={store.linkProjectToRepo}
-        onMarkProjectGitSynced={store.markProjectGitSynced}
-      />
-    );
-  }
+  const studioViewMode: StudioViewMode =
+    route.name === 'ai-builder'
+      ? 'ai-builder'
+      : route.name === 'code-editor'
+        ? 'code-editor'
+        : route.name === 'live-preview'
+          ? 'live-preview'
+          : 'workspace';
 
   const breadcrumbMap: Record<string, string> = {
-    dashboard: 'Overview',
+    dashboard: 'Home',
     projects: 'My Projects',
+    'ai-builder': 'AI Builder',
+    'code-editor': 'Code Editor',
+    'live-preview': 'Live Preview',
+    builder: 'Full IDE',
     templates: 'Templates',
     database: 'Database',
     github: 'GitHub',
     integrations: 'Integrations',
     deployments: 'Deployments',
-    pricing: 'Pricing & Plans',
-    billing: 'Billing & Usage',
+    pricing: 'Plans & Tiers',
+    billing: 'Usage & Billing',
     admin: 'Admin Governance',
     settings: 'Settings',
   };
+
+  const breadcrumbs: BreadcrumbItem[] | undefined = (() => {
+    if (isStudioRoute && builderProject) {
+      const sectionLabel = breadcrumbMap[route.name] ?? 'Workspace';
+      return [
+        {
+          label: sectionLabel,
+          onClick:
+            route.name === 'ai-builder'
+              ? () => navigate({ name: 'ai-builder' })
+              : () => navigate({ name: 'projects' }),
+        },
+        { label: builderProject.name },
+      ];
+    }
+    if (route.name === 'deployments' && route.initialTab && route.initialTab !== 'history') {
+      const tabLabels: Record<string, string> = {
+        domains: 'Domains',
+        env: 'Environment Variables',
+        logs: 'Build Logs',
+      };
+      return [
+        {
+          label: 'Deployments',
+          onClick: () => navigate({ name: 'deployments', initialTab: 'history' }),
+        },
+        { label: tabLabels[route.initialTab] ?? route.initialTab },
+      ];
+    }
+    return undefined;
+  })();
 
   return (
     <>
@@ -594,8 +546,10 @@ export default function App() {
         user={store.user}
         isAdmin={Boolean(serverUser.isAdmin)}
         projects={store.projects}
-        activeProjectId={sidebarActiveProject?.id ?? ''}
-        breadcrumb={breadcrumbMap[route.name] ?? 'Overview'}
+        activeProjectId={builderProject?.id ?? sidebarActiveProject?.id ?? ''}
+        breadcrumb={breadcrumbMap[route.name] ?? 'Home'}
+        breadcrumbs={breadcrumbs}
+        fullBleed={hasReadyStudioProject}
         onSelectProject={store.setActiveProject}
         onNavigate={navigate}
         onOpenCreateProject={() => setCreateModalOpen(true)}
@@ -610,10 +564,14 @@ export default function App() {
         {workspaceNotice && (
           <div
             role={workspaceNotice.type === 'error' ? 'alert' : 'status'}
-            className={`max-w-7xl mx-auto mb-5 p-3.5 rounded-xl text-xs flex items-center justify-between gap-3 ${
+            className={`${
+              hasReadyStudioProject
+                ? 'px-4 py-2.5 border-b text-xs flex items-center justify-between gap-3 shrink-0'
+                : 'max-w-7xl mx-auto mb-5 p-3.5 rounded-xl text-xs flex items-center justify-between gap-3 border'
+            } ${
               workspaceNotice.type === 'success'
-                ? 'bg-[#121D34]/90 border border-[#42B9FF]/35 text-[#DFF4FF]'
-                : 'bg-[#211638]/90 border border-[#8257FF]/45 text-[#DDD6FE]'
+                ? 'bg-[#121D34]/95 border-[#42B9FF]/35 text-[#DFF4FF]'
+                : 'bg-[#211638]/95 border-[#8257FF]/45 text-[#DDD6FE]'
             }`}
           >
             <div className="flex items-center gap-2 min-w-0">
@@ -632,7 +590,7 @@ export default function App() {
                     setWorkspaceNotice(null);
                     navigate({ name: 'pricing' });
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-[#080817] border border-[#8257FF]/45 text-white hover:bg-[#8257FF]/20 transition-colors"
+                  className="px-2.5 py-1 rounded-lg bg-[#040714] border border-[#8257FF]/45 text-white hover:bg-[#8257FF]/20 transition-colors"
                 >
                   Upgrade Plan
                 </button>
@@ -641,13 +599,90 @@ export default function App() {
                 type="button"
                 onClick={() => setWorkspaceNotice(null)}
                 aria-label="Dismiss notification"
-                className="p-1 rounded-lg text-[#A99FD1] hover:text-white hover:bg-white/[0.06] transition-colors"
+                className="p-1 rounded-lg text-[#A9B5DC] hover:text-white hover:bg-white/[0.06] transition-colors"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
         )}
+
+        {isStudioRoute &&
+          (hasReadyStudioProject && builderProject ? (
+            <BuilderWorkspacePage
+              project={builderProject}
+              projects={store.projects}
+              models={store.aiModels}
+              cloudProviders={store.cloudProviders}
+              selectedModel={store.selectedModel}
+              viewMode={studioViewMode}
+              initialTerminalOpen={route.name === 'code-editor' ? Boolean(route.showTerminal) : false}
+              focusPanel={route.name === 'builder' ? route.focusPanel : undefined}
+              isSaving={store.workspaceSaving}
+              saveError={store.workspaceError}
+              onDismissSaveError={store.clearWorkspaceError}
+              onSelectModel={store.setSelectedModel}
+              onSelectProject={(projectId) => {
+                store.setActiveProject(projectId);
+              }}
+              onCreateProject={() => setCreateModalOpen(true)}
+              onCreateWithPrompt={handleCreateWithPrompt}
+              onNavigate={navigate}
+              onCreateFile={store.createFile}
+              onCreateFolder={store.createFolder}
+              onRenameFolder={store.renameFolder}
+              onDeleteFolder={store.deleteFolder}
+              onRenameFile={store.renameFile}
+              onDeleteFile={store.deleteFile}
+              onUpdateFile={(projectId, path, content) =>
+                store.updateProjectFile(projectId, path, content)
+              }
+              onSaveFile={store.saveSingleFile}
+              onSaveProject={store.markProjectSaved}
+              onUpdateProject={handleUpdateProject}
+              onDeleteProject={handleDeleteProject}
+              onSaveProjectSettings={store.updateProjectSettings}
+              onAppendMessage={store.appendProjectMessage}
+              onUpdateMessage={store.updateProjectMessage}
+              onReconcileAiTurn={store.reconcileProjectAiTurn}
+              onReconcileAbortedTurn={store.reconcileAbortedAiTurn}
+              onCancelAbortedReconciliation={store.cancelAbortedTurnReconciliation}
+              onRemoveMessagesFrom={store.removeMessagesFrom}
+              onClearMessages={store.clearProjectMessages}
+              onApplyChanges={store.applyPendingChanges}
+              onRejectChanges={store.rejectPendingChanges}
+              onSaveSnapshot={store.saveVersionSnapshot}
+              onRestoreVersion={store.restoreProjectVersion}
+              onAddDeployment={store.addDeployment}
+              onLinkProjectToRepo={store.linkProjectToRepo}
+              onMarkProjectGitSynced={store.markProjectGitSynced}
+            />
+          ) : (
+            <StudioLaunchPage
+              mode={studioViewMode === 'workspace' ? 'builder' : studioViewMode}
+              projects={store.projects}
+              models={store.aiModels}
+              selectedModel={store.selectedModel}
+              loading={
+                isHydratingTarget ||
+                (Boolean(studioRequestedProjectId) &&
+                  store.projectsLoading &&
+                  !store.activeProjectError)
+              }
+              error={studioRequestedProjectId ? store.activeProjectError : null}
+              errorCode={studioRequestedProjectId ? store.activeProjectErrorCode : null}
+              requestedProjectId={studioRequestedProjectId || undefined}
+              onRetry={
+                studioRequestedProjectId
+                  ? () => void store.openProject(studioRequestedProjectId)
+                  : undefined
+              }
+              onSelectModel={store.setSelectedModel}
+              onCreateProject={() => setCreateModalOpen(true)}
+              onCreateWithPrompt={handleCreateWithPrompt}
+              onNavigate={navigate}
+            />
+          ))}
 
         {route.name === 'dashboard' && (
           <DashboardOverviewPage
