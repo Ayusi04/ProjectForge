@@ -187,7 +187,7 @@ export function AuthPage({
           : 'Access your AI builder workspaces, schemas, and deployment previews.';
 
   return (
-    <div className="relative min-h-screen bg-[#080817] text-slate-100 flex flex-col justify-between px-6 py-8 overflow-x-hidden">
+    <div className="relative min-h-screen bg-[#040714] text-slate-100 flex flex-col justify-between px-6 py-8 overflow-x-hidden">
       <AnimatedRedBackground />
 
       <div className="relative z-10 max-w-7xl w-full mx-auto flex items-center justify-between">
@@ -195,7 +195,7 @@ export function AuthPage({
         <button
           type="button"
           onClick={onBackToLanding}
-          className="inline-flex items-center gap-1.5 text-sm text-[#B6A8D9] hover:text-[#42B9FF] transition-colors"
+          className="inline-flex items-center gap-1.5 text-sm text-[#A9B5DC] hover:text-[#42B9FF] transition-colors"
         >
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
           <span>Back to Home</span>
@@ -208,12 +208,12 @@ export function AuthPage({
         transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
         className="relative z-10 w-full max-w-md mx-auto my-10"
       >
-        <div className="pf-animated-border p-[1px] rounded-2xl shadow-[0_0_50px_rgba(130,87,255,0.2)]">
-          <div className="p-8 rounded-[15px] bg-[#17102B]/95 backdrop-blur-xl">
+        <div className="pf-animated-border p-[1px] rounded-2xl shadow-[0_24px_60px_-16px_rgba(2,5,18,0.92),0_0_44px_rgba(66,185,255,0.16)]">
+          <div className="p-8 rounded-[15px] bg-[linear-gradient(160deg,rgba(10,16,40,0.92)_0%,rgba(5,9,24,0.95)_100%)]">
             <h1 className="font-display text-2xl font-semibold tracking-tight text-white">
               {titleText}
             </h1>
-            <p className="text-sm text-[#B6A8D9] mt-2">{subtitleText}</p>
+            <p className="text-sm text-[#A9B5DC] mt-2">{subtitleText}</p>
 
             {supabaseConfigured === false && (
               <div className="mt-4 p-3 rounded-xl bg-[#211638] border border-amber-400/35 text-xs text-amber-200 flex items-start gap-2">

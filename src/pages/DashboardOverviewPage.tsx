@@ -39,6 +39,7 @@ import {
   RenameProjectModal,
 } from '../components/ui/ProjectActionsModals';
 import { StatusBadge } from '../components/ui/StatusBadge';
+import { OrbitalCommandViewport } from '../components/space/OrbitalCommandViewport';
 
 interface DashboardOverviewPageProps {
   user: UserProfile;
@@ -578,6 +579,15 @@ export function DashboardOverviewPage({
         </div>
       )}
 
+      {/* 1.5. Interactive 3D Orbital Command Center (Real user projects & deployments) */}
+      <OrbitalCommandViewport
+        projects={projects}
+        liveDeploymentsCount={liveDeploymentsCount}
+        totalDeploymentsCount={deployments.length}
+        onOpenProject={onOpenProject}
+        onCreateProject={onCreateProject}
+      />
+
       {/* 2. Overview Stat Strip */}
       <section aria-label="Workspace metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {overviewStats.map((stat, idx) => {
@@ -633,10 +643,10 @@ export function DashboardOverviewPage({
           </div>
         </div>
 
-        <div className="pf-animated-border p-[1.5px] rounded-2xl shadow-[0_12px_40px_rgba(8,8,23,0.75)]">
+        <div className="pf-animated-border p-[1.5px] rounded-2xl shadow-[0_18px_48px_rgba(2,5,18,0.86)]">
           <form
             onSubmit={(e) => void handlePromptSubmit(e)}
-            className="relative rounded-[14.5px] bg-[#100C20]/96 backdrop-blur-2xl p-5 sm:p-6 space-y-5 overflow-hidden"
+            className="relative rounded-[14.5px] bg-[linear-gradient(160deg,rgba(10,16,40,0.94)_0%,rgba(5,9,24,0.96)_100%)] p-5 sm:p-6 space-y-5 overflow-hidden"
           >
             {/* Segmented Project Type + Model Picker */}
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#8257FF]/15">

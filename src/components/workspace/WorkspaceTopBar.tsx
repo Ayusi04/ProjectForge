@@ -71,19 +71,19 @@ export function WorkspaceTopBar({
   };
 
   return (
-    <header className="h-14 px-4 bg-[#0B0B1B]/95 backdrop-blur-xl border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0 overflow-x-auto select-none relative z-30">
+    <header className="h-14 px-4 bg-[#050919]/95 border-b border-[#6EA8FF]/18 flex items-center justify-between gap-3 shrink-0 overflow-x-auto select-none relative z-30 shadow-[0_6px_24px_-12px_rgba(2,5,16,0.9)]">
       {/* Left Zone: Back Button, Project Switcher & Save Status */}
       <div className="flex items-center gap-2.5 min-w-0 shrink-0">
         <button
           type="button"
           onClick={onBackToDashboard}
           aria-label="Back to Dashboard"
-          className="p-1.5 rounded-lg text-[#B6A8D9] hover:text-white hover:bg-white/[0.06] transition-colors shrink-0"
+          className="p-1.5 rounded-lg text-[#A9B5DC] hover:text-white hover:bg-white/[0.06] transition-colors shrink-0"
         >
           <ArrowLeft className="w-4 h-4" />
         </button>
 
-        <div className="flex items-center gap-2 bg-[#080817] border border-[#8257FF]/35 rounded-lg px-2.5 py-1">
+        <div className="flex items-center gap-2 bg-[#080E24] border border-[#42B9FF]/32 rounded-lg px-2.5 py-1">
           <Sparkles className="w-3.5 h-3.5 text-[#42B9FF] shrink-0" />
           <select
             aria-label="Switch active project"

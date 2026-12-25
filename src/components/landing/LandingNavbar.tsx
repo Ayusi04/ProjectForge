@@ -12,7 +12,7 @@ export function LandingNavbar({
   onGetStarted,
 }: LandingNavbarProps) {
   return (
-    <header className="sticky top-0 z-40 bg-[#17102B]/85 backdrop-blur-xl border-b border-white/[0.08]">
+    <header className="sticky top-0 z-40 bg-[#050919]/84 border-b border-[#6EA8FF]/16 shadow-[0_10px_30px_-14px_rgba(2,5,16,0.9)]">
       <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
         <BrandMark onClick={onNavigateLanding} />
 

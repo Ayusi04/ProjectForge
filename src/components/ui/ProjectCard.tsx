@@ -38,9 +38,28 @@ export function ProjectCard({
   const [menuOpen, setMenuOpen] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [tilt, setTilt] = useState<{ rx: number; ry: number }>({ rx: 0, ry: 0 });
   const menuRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
   const trackedFileCount =
     typeof project.fileCount === 'number' ? project.fileCount : project.files.length;
+
+  const handleCardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse') return;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+    const rect = cardRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0 || rect.height === 0) return;
+    const px = (e.clientX - rect.left) / rect.width - 0.5;
+    const py = (e.clientY - rect.top) / rect.height - 0.5;
+    setTilt({ rx: -py * 4.5, ry: px * 5.0 });
+  };
+
+  const resetCardTilt = () => setTilt({ rx: 0, ry: 0 });
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -74,40 +93,49 @@ export function ProjectCard({
 
   const getThumbnailGradient = () => {
     if (project.previewVariant === 'commerce') {
-      return 'from-[#2A1952] via-[#17102B] to-[#080817]';
+      return 'from-[#182154] via-[#0B1230] to-[#040714]';
     }
     if (project.previewVariant === 'telemetry') {
-      return 'from-[#11244D] via-[#17102B] to-[#080817]';
+      return 'from-[#0D2B59] via-[#0A1330] to-[#040714]';
     }
-    return 'from-[#251749] via-[#17102B] to-[#080817]';
+    return 'from-[#1C1B54] via-[#0B1230] to-[#040714]';
   };
 
   return (
     <motion.div
+      ref={cardRef}
+      onPointerMove={handleCardPointerMove}
+      onPointerLeave={resetCardTilt}
+      animate={{
+        rotateX: tilt.rx,
+        rotateY: tilt.ry,
+      }}
       whileHover={{ y: -4 }}
-      transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-      className="group relative rounded-2xl bg-[#100C20]/88 backdrop-blur-xl border border-[#8257FF]/22 hover:border-[#42B9FF]/45 transition-colors duration-300 flex flex-col justify-between overflow-hidden shadow-[0_14px_36px_-14px_rgba(4,4,15,0.75)] hover:shadow-[0_18px_44px_-12px_rgba(130,87,255,0.28)]"
+      transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+      style={{ transformPerspective: 960 }}
+      className="pf-depth-card group relative rounded-2xl bg-[linear-gradient(160deg,rgba(12,19,46,0.86)_0%,rgba(6,10,26,0.9)_100%)] border border-[#6EA8FF]/18 hover:border-[#42B9FF]/50 transition-colors duration-300 flex flex-col justify-between overflow-hidden shadow-[0_18px_42px_-16px_rgba(2,5,16,0.88)] hover:shadow-[0_22px_50px_-14px_rgba(4,10,32,0.95),0_0_28px_-10px_rgba(66,185,255,0.34)]"
     >
       <div>
         {/* Project Preview Thumbnail */}
         <div
           onClick={() => onOpenProject(project.id)}
-          className={`aspect-[16/9] w-full bg-gradient-to-br ${getThumbnailGradient()} p-4 relative cursor-pointer border-b border-[#8257FF]/15 overflow-hidden flex flex-col justify-between`}
+          className={`aspect-[16/9] w-full bg-gradient-to-br ${getThumbnailGradient()} p-4 relative cursor-pointer border-b border-[#6EA8FF]/16 overflow-hidden flex flex-col justify-between`}
         >
-          <div className="pf-grid-pattern absolute inset-0 opacity-35 pointer-events-none" />
-          <div className="absolute -top-10 -right-10 w-36 h-36 rounded-full bg-[#8257FF]/20 blur-2xl pointer-events-none group-hover:bg-[#42B9FF]/24 transition-colors duration-300" />
+          <div className="pf-grid-pattern absolute inset-0 opacity-40 pointer-events-none" />
+          <div className="absolute -top-10 -right-10 w-36 h-36 rounded-full bg-[#42B9FF]/16 blur-2xl pointer-events-none group-hover:bg-[#8257FF]/28 transition-colors duration-300" />
+          <div className="absolute -bottom-12 -left-10 w-28 h-28 rounded-full bg-[#8257FF]/18 blur-2xl pointer-events-none group-hover:bg-[#42B9FF]/22 transition-colors duration-300" />
 
           <div className="relative z-10 flex items-center justify-between gap-2">
-            <span className="font-mono text-[11px] tracking-wide text-[#DCD4F5]">
+            <span className="font-mono text-[11px] tracking-wide text-[#DCE4FF]">
               {project.framework}
             </span>
             <StatusBadge status={project.status} />
           </div>
 
-          <div className="relative z-10 rounded-xl bg-[#080817]/90 border border-[#8257FF]/22 group-hover:border-[#42B9FF]/40 p-3 backdrop-blur-md shadow-md space-y-2 transition-all duration-300 group-hover:scale-[1.015]">
-            <div className="flex items-center justify-between text-[11px] text-[#DCD4F5]">
+          <div className="relative z-10 rounded-xl bg-[#04081A]/90 border border-[#6EA8FF]/22 group-hover:border-[#42B9FF]/45 p-3 shadow-md space-y-2 transition-all duration-300 group-hover:scale-[1.015]">
+            <div className="flex items-center justify-between text-[11px] text-[#DCE4FF]">
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#8257FF] shrink-0" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[#42B9FF] shrink-0" />
                 <span className="font-mono font-medium truncate max-w-[140px] text-white">
                   {project.files[0]?.name || 'App.tsx'}
                 </span>

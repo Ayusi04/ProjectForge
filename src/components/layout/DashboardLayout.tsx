@@ -22,6 +22,8 @@ import {
   MonitorPlay,
   PanelLeftClose,
   PanelLeftOpen,
+  Pause,
+  Play,
   Plug,
   Plus,
   Rocket,
@@ -36,6 +38,7 @@ import type { AppRoute, Project, UserProfile } from '../../types';
 import { BrandMark } from '../ui/BrandMark';
 import { FallbackImage } from '../ui/FallbackImage';
 import { Modal } from '../ui/Modal';
+import { useSpaceMotion } from '../space/SpaceBackdrop';
 import { AnimatedWaveBackground } from './AnimatedWaveBackground';
 
 interface DashboardLayoutProps {
@@ -92,6 +95,7 @@ export function DashboardLayout({
   const [helpModalOpen, setHelpModalOpen] = useState(false);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
+  const { paused: motionPaused, togglePaused: toggleSpaceMotion } = useSpaceMotion();
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0];
 
@@ -306,10 +310,10 @@ export function DashboardLayout({
     <motion.div
       animate={{ width: collapsed && !isMobileDrawer ? 76 : 260 }}
       transition={{ type: 'spring', stiffness: 340, damping: 34 }}
-      className="flex flex-col h-full bg-[#100C20]/94 backdrop-blur-2xl border-r border-white/[0.07] select-none relative z-20 overflow-hidden"
+      className="flex flex-col h-full bg-[linear-gradient(180deg,rgba(7,12,30,0.92)_0%,rgba(4,7,20,0.95)_100%)] border-r border-[#6EA8FF]/16 select-none relative z-20 overflow-hidden"
     >
       {/* Top Brand Header */}
-      <div className="h-16 px-4 flex items-center justify-between border-b border-white/[0.06] shrink-0">
+      <div className="h-16 px-4 flex items-center justify-between border-b border-[#6EA8FF]/14 shrink-0">
         <BrandMark
           compact={collapsed && !isMobileDrawer}
           onClick={() => {
@@ -466,12 +470,18 @@ export function DashboardLayout({
                   } ${item.active ? 'text-white font-semibold' : 'text-[#A99FD1] hover:text-white'}`}
                 >
                   {item.active && (
-                    <motion.span
-                      layoutId={isMobileDrawer ? 'pf-sidebar-active-mobile' : 'pf-sidebar-active'}
-                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      className="absolute inset-0 rounded-xl bg-gradient-to-r from-[#8257FF]/22 via-[#6366F1]/14 to-[#42B9FF]/10 border border-[#8257FF]/38 shadow-[0_0_20px_rgba(130,87,255,0.18)]"
-                      aria-hidden="true"
-                    />
+                    <>
+                      <motion.span
+                        layoutId={isMobileDrawer ? 'pf-sidebar-active-mobile' : 'pf-sidebar-active'}
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        className="absolute inset-0 rounded-xl bg-gradient-to-r from-[#42B9FF]/20 via-[#6366F1]/14 to-[#8257FF]/12 border border-[#42B9FF]/36 shadow-[0_0_22px_rgba(66,185,255,0.16)]"
+                        aria-hidden="true"
+                      />
+                      <span
+                        className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-gradient-to-b from-[#42B9FF] to-[#8257FF] shadow-[0_0_10px_rgba(66,185,255,0.8)]"
+                        aria-hidden="true"
+                      />
+                    </>
                   )}
 
                   {!item.active && (
@@ -616,7 +626,7 @@ export function DashboardLayout({
   );
 
   return (
-    <div className="min-h-screen bg-[#080817] text-white flex relative overflow-x-hidden">
+    <div className="min-h-screen bg-[#040714] text-white flex relative overflow-x-hidden">
       <AnimatedWaveBackground />
 
       {/* Desktop Collapsible Sidebar */}
@@ -634,7 +644,7 @@ export function DashboardLayout({
             className="fixed inset-0 z-50 lg:hidden flex"
           >
             <div
-              className="fixed inset-0 bg-[#080817]/85 backdrop-blur-sm"
+              className="fixed inset-0 bg-[#040714]/88"
               onClick={() => setMobileOpen(false)}
             />
             <motion.div
@@ -652,13 +662,13 @@ export function DashboardLayout({
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 relative z-10">
-        <header className="h-16 px-5 md:px-8 border-b border-white/[0.06] bg-[#080817]/75 backdrop-blur-xl sticky top-0 z-30 flex items-center justify-between gap-4 shrink-0">
+        <header className="h-16 px-5 md:px-8 border-b border-[#6EA8FF]/14 bg-[#050919]/82 sticky top-0 z-30 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="Open navigation menu"
-              className="lg:hidden p-2 -ml-2 rounded-lg text-[#A99FD1] hover:text-white hover:bg-white/[0.06]"
+              className="lg:hidden p-2 -ml-2 rounded-lg text-[#A9B5DC] hover:text-white hover:bg-white/[0.06]"
             >
               <Menu className="w-5 h-5" />
             </button>
@@ -666,11 +676,11 @@ export function DashboardLayout({
               <button
                 type="button"
                 onClick={() => onNavigate({ name: 'dashboard' })}
-                className="text-[#A99FD1] hover:text-white transition-colors whitespace-nowrap shrink-0"
+                className="text-[#A9B5DC] hover:text-white transition-colors whitespace-nowrap shrink-0"
               >
                 ProjectForge
               </button>
-              <ChevronRight className="w-3.5 h-3.5 text-[#8257FF]/60 shrink-0" aria-hidden="true" />
+              <ChevronRight className="w-3.5 h-3.5 text-[#42B9FF]/65 shrink-0" aria-hidden="true" />
               <span className="font-semibold text-white truncate">{breadcrumb}</span>
             </nav>
           </div>
@@ -678,17 +688,26 @@ export function DashboardLayout({
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
+              onClick={toggleSpaceMotion}
+              title={motionPaused ? 'Resume 3D space motion' : 'Pause 3D space motion'}
+              aria-label={motionPaused ? 'Resume 3D space motion' : 'Pause 3D space motion'}
+              className="p-2 rounded-xl border border-[#6EA8FF]/18 bg-[#0A122E]/82 text-[#A9B5DC] hover:text-[#42B9FF] hover:border-[#42B9FF]/45 transition-colors hidden sm:inline-flex"
+            >
+              {motionPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
               onClick={() => setHelpModalOpen(true)}
               title="Help & Shortcuts"
               aria-label="Help & Keyboard Shortcuts"
-              className="p-2 rounded-xl border border-white/[0.08] bg-[#16102B]/80 text-[#A99FD1] hover:text-white hover:border-[#8257FF]/45 transition-colors hidden sm:inline-flex"
+              className="p-2 rounded-xl border border-[#6EA8FF]/18 bg-[#0A122E]/82 text-[#A9B5DC] hover:text-white hover:border-[#42B9FF]/45 transition-colors hidden sm:inline-flex"
             >
               <HelpCircle className="w-4 h-4" />
             </button>
             <button
               type="button"
               onClick={onOpenCreateProject}
-              className="btn-purple-gradient inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8257FF]"
+              className="btn-purple-gradient inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#42B9FF]"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>New Project</span>

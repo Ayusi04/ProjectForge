@@ -430,14 +430,14 @@ export function LeftAIPanel({
   return (
     <section
       aria-label="AI conversation panel"
-      className="flex flex-col h-full bg-[#0B0B1B]/95 backdrop-blur-xl min-h-0"
+      className="flex flex-col h-full bg-[#060B1F]/96 min-h-0"
     >
       <span className="sr-only" role="status" aria-live="polite">
         {srAnnouncement}
       </span>
 
       {/* Header with 3-Mode Selector & Clear Confirmation */}
-      <div className="px-4 py-2.5 border-b border-white/[0.08] bg-[#100C20]/90 flex items-center justify-between gap-2 shrink-0">
+      <div className="px-4 py-2.5 border-b border-[#6EA8FF]/16 bg-[#080E24]/92 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="flex items-center gap-1.5 shrink-0">
             <Sparkles className="w-3.5 h-3.5 text-[#9B77FF]" aria-hidden="true" />
@@ -521,7 +521,7 @@ export function LeftAIPanel({
       </div>
 
       {/* Active Editor Context Bar */}
-      <div className="px-4 py-1.5 border-b border-white/[0.06] bg-[#080817]/85 flex items-center justify-between gap-2 text-[11px] shrink-0">
+      <div className="px-4 py-1.5 border-b border-[#6EA8FF]/12 bg-[#040714]/88 flex items-center justify-between gap-2 text-[11px] shrink-0">
         <div className="flex items-center gap-1.5 min-w-0 text-[#C8BEE8]">
           <FileCode className="w-3.5 h-3.5 text-[#42B9FF] shrink-0" aria-hidden="true" />
           <span className="shrink-0 text-[#A99FD1]">Active file:</span>

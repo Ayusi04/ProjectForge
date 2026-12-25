@@ -54,7 +54,7 @@ export function CloudRuntimeBar({
   const isRunning = status === 'running';
 
   return (
-    <div className="bg-[#080817]/95 border-b border-white/[0.08] shrink-0">
+    <div className="bg-[#060B1F]/95 border-b border-[#6EA8FF]/14 shrink-0">
       <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-3">
         {/* Left: Cloud Provider & Status */}
         <div className="flex flex-wrap items-center gap-3">

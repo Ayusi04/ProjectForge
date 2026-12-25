@@ -17,29 +17,29 @@ interface StatusBadgeProps {
 }
 
 export function StatusBadge({ status }: StatusBadgeProps) {
-  let colorClass = 'text-[#DCD4F5] border-white/[0.1] bg-[#0B0B1B]/80';
+  let colorClass = 'text-[#DCE4FF] border-[#6EA8FF]/20 bg-[#080E24]/85';
   let Icon = Clock;
 
   if (status === 'Ready' || status === 'Deployed' || status === 'Live' || status === 'Verified') {
-    colorClass = 'text-[#42B9FF] border-[#42B9FF]/30 bg-[#42B9FF]/10';
+    colorClass = 'text-[#7DD3FC] border-[#42B9FF]/38 bg-[#42B9FF]/12';
     Icon = CheckCircle2;
   } else if (status === 'Building' || status === 'Queued') {
-    colorClass = 'text-[#C4B5FD] border-[#8257FF]/40 bg-[#8257FF]/15';
+    colorClass = 'text-[#C4B5FD] border-[#8257FF]/45 bg-[#8257FF]/16';
     Icon = Loader2;
   } else if (status === 'Pending' || status === 'Pending DNS') {
-    colorClass = 'text-[#B6A8D9] border-[#8257FF]/25 bg-[#1D1536]/85';
+    colorClass = 'text-[#A9B5DC] border-[#6EA8FF]/24 bg-[#10183A]/85';
     Icon = Clock;
   } else if (status === 'Draft') {
-    colorClass = 'text-[#C4B5FD] border-white/[0.12] bg-[#1A1432]/75';
+    colorClass = 'text-[#C4B5FD] border-[#C4B5FD]/24 bg-[#0D1430]/80';
     Icon = Clock;
   } else if (status === 'Failed') {
-    colorClass = 'text-[#DDD6FE] border-[#8257FF]/35 bg-[#231B42]/90';
+    colorClass = 'text-[#FDE68A] border-[#FBBF24]/35 bg-[#1B182E]/90';
     Icon = AlertTriangle;
   }
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 text-[11px] font-medium whitespace-nowrap shrink-0 px-2.5 py-0.5 rounded-md border backdrop-blur-md ${colorClass}`}
+      className={`inline-flex items-center gap-1.5 text-[11px] font-medium whitespace-nowrap shrink-0 px-2.5 py-0.5 rounded-md border ${colorClass}`}
     >
       <Icon
         className={`w-3 h-3 shrink-0 ${status === 'Building' || status === 'Queued' ? 'animate-spin' : ''}`}

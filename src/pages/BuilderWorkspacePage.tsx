@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   isServerUuid,
   streamWorkspacePrompt,
@@ -953,7 +954,7 @@ export function BuilderWorkspacePage({
   };
 
   return (
-    <div className={`h-screen flex flex-col bg-[#080817] text-white overflow-hidden ${activeResizer ? 'select-none' : ''}`}>
+    <div className={`h-screen flex flex-col bg-[#040714] text-white overflow-hidden relative ${activeResizer ? 'select-none' : ''}`}>
       <WorkspaceTopBar
         project={project}
         projects={projects}
@@ -1025,19 +1026,27 @@ export function BuilderWorkspacePage({
       />
 
       {/* Mobile Panel Switcher */}
-      <div className="lg:hidden flex items-center gap-1 p-1.5 bg-[#0B0B1B] border-b border-white/[0.08] shrink-0">
+      <div className="lg:hidden flex items-center gap-1 p-1.5 bg-[#060B1F] border-b border-[#6EA8FF]/16 shrink-0">
         {(['ai', 'code', 'preview'] as const).map((tab) => (
           <button
             key={tab}
             type="button"
             onClick={() => setMobileTab(tab)}
-            className={`flex-1 py-1.5 text-xs font-medium rounded-lg capitalize transition-colors whitespace-nowrap ${
-              mobileTab === tab
-                ? 'bg-[#8257FF]/24 border border-[#8257FF]/45 text-white'
-                : 'text-[#B6A8D9] hover:text-white'
+            className={`relative flex-1 py-1.5 text-xs font-medium rounded-lg capitalize transition-colors whitespace-nowrap ${
+              mobileTab === tab ? 'text-white' : 'text-[#A9B5DC] hover:text-white'
             }`}
           >
-            {tab === 'ai' ? 'AI Chat' : tab === 'preview' ? 'Preview' : 'Code'}
+            {mobileTab === tab && (
+              <motion.span
+                layoutId="pf-mobile-cockpit-tab"
+                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                className="absolute inset-0 rounded-lg bg-[#42B9FF]/18 border border-[#42B9FF]/45"
+                aria-hidden="true"
+              />
+            )}
+            <span className="relative z-10">
+              {tab === 'ai' ? 'AI Chat' : tab === 'preview' ? 'Preview' : 'Code'}
+            </span>
           </button>
         ))}
       </div>
@@ -1109,9 +1118,9 @@ export function BuilderWorkspacePage({
               aria-orientation="vertical"
               aria-label="Resize AI panel"
               onPointerDown={() => setActiveResizer('ai')}
-              className="hidden lg:flex w-1.5 cursor-col-resize items-center justify-center bg-white/[0.04] hover:bg-[#8257FF]/55 transition-colors shrink-0 group"
+              className="hidden lg:flex w-1.5 cursor-col-resize items-center justify-center pf-cockpit-divider hover:bg-[#42B9FF]/45 transition-colors shrink-0 group"
             >
-              <div className="w-0.5 h-8 rounded-full bg-white/15 group-hover:bg-[#42B9FF]" />
+              <div className="w-0.5 h-10 rounded-full bg-[#6EA8FF]/28 group-hover:bg-[#7DD3FC]" />
             </div>
 
             {/* Center Code Editor Panel (Explorer Left + Monaco Center) */}
@@ -1157,9 +1166,9 @@ export function BuilderWorkspacePage({
                 aria-orientation="vertical"
                 aria-label="Resize Preview panel"
                 onPointerDown={() => setActiveResizer('preview')}
-                className="hidden lg:flex w-1.5 cursor-col-resize items-center justify-center bg-white/[0.04] hover:bg-[#42B9FF]/55 transition-colors shrink-0 group"
+                className="hidden lg:flex w-1.5 cursor-col-resize items-center justify-center pf-cockpit-divider hover:bg-[#42B9FF]/45 transition-colors shrink-0 group"
               >
-                <div className="w-0.5 h-8 rounded-full bg-white/15 group-hover:bg-[#42B9FF]" />
+                <div className="w-0.5 h-10 rounded-full bg-[#6EA8FF]/28 group-hover:bg-[#7DD3FC]" />
               </div>
             )}
 
@@ -1191,9 +1200,9 @@ export function BuilderWorkspacePage({
                 aria-orientation="horizontal"
                 aria-label="Resize terminal panel"
                 onPointerDown={() => setActiveResizer('terminal')}
-                className="h-1.5 cursor-row-resize flex items-center justify-center bg-white/[0.04] hover:bg-[#8257FF]/55 transition-colors shrink-0 group"
+                className="h-1.5 cursor-row-resize flex items-center justify-center bg-[#060B1F] border-t border-[#6EA8FF]/18 hover:bg-[#42B9FF]/40 transition-colors shrink-0 group"
               >
-                <div className="h-0.5 w-12 rounded-full bg-white/15 group-hover:bg-[#42B9FF]" />
+                <div className="h-0.5 w-12 rounded-full bg-[#6EA8FF]/28 group-hover:bg-[#7DD3FC]" />
               </div>
               <TerminalPanel
                 logs={terminalLogs}

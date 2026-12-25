@@ -181,12 +181,12 @@ export function RightCodePanel({
       inherit: true,
       rules: [],
       colors: {
-        'editor.background': '#080817',
-        'editor.lineHighlightBackground': '#211638',
-        'editorCursor.foreground': '#8257FF',
-        'editor.selectionBackground': '#8257FF38',
-        'editorLineNumber.foreground': '#6E5F95',
-        'editorLineNumber.activeForeground': '#42B9FF',
+        'editor.background': '#040714',
+        'editor.lineHighlightBackground': '#0E1738',
+        'editorCursor.foreground': '#42B9FF',
+        'editor.selectionBackground': '#42B9FF32',
+        'editorLineNumber.foreground': '#566996',
+        'editorLineNumber.activeForeground': '#7DD3FC',
       },
     });
     monaco.editor.setTheme('projectforge-midnight');
@@ -404,12 +404,12 @@ export function RightCodePanel({
   return (
     <section
       aria-label="Code explorer and Monaco editor"
-      className="flex flex-col md:flex-row h-full bg-[#080817] min-h-0"
+      className="flex flex-col md:flex-row h-full bg-[#040714] min-h-0"
     >
       {/* Left File Explorer Sidebar */}
       {explorerOpen && (
-        <aside className="w-full md:w-52 lg:w-56 border-b md:border-b-0 md:border-r border-white/[0.08] bg-[#0B0B1B] flex flex-col max-h-48 md:max-h-none shrink-0 min-h-0">
-          <div className="px-3 py-2 border-b border-white/[0.08] bg-[#100C20]/80 flex items-center justify-between text-xs font-semibold text-[#DDD6FE] shrink-0">
+        <aside className="w-full md:w-52 lg:w-56 border-b md:border-b-0 md:border-r border-[#6EA8FF]/16 bg-[#060B1F] flex flex-col max-h-48 md:max-h-none shrink-0 min-h-0">
+          <div className="px-3 py-2 border-b border-[#6EA8FF]/14 bg-[#080E24]/92 flex items-center justify-between text-xs font-semibold text-[#DCE4FF] shrink-0">
             <span className="truncate">Explorer ({files.length})</span>
             <div className="flex items-center gap-0.5 shrink-0">
               <button
@@ -483,9 +483,9 @@ export function RightCodePanel({
       )}
 
       {/* Center Tabbed Monaco Editor */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-[#080817]">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-[#040714]">
         {/* Tabs Bar */}
-        <div className="flex items-center bg-[#100C20]/90 border-b border-white/[0.08] overflow-x-auto shrink-0">
+        <div className="flex items-center bg-[#080E24]/94 border-b border-[#6EA8FF]/16 overflow-x-auto shrink-0">
           {!explorerOpen && (
             <button
               type="button"
@@ -570,7 +570,7 @@ export function RightCodePanel({
             </div>
 
             {/* Monaco Editor */}
-            <div className="flex-1 min-h-0 bg-[#080817]">
+            <div className="flex-1 min-h-0 bg-[#040714]">
               <Editor
                 height="100%"
                 path={activeFile.path}

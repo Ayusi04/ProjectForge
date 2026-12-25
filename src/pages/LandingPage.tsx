@@ -15,7 +15,7 @@ import { FAQ_ITEMS, PRICING_TIERS } from '../data/mockData';
 import { BrandMark } from '../components/ui/BrandMark';
 import { HeroDemo } from '../components/landing/HeroDemo';
 import { LandingNavbar } from '../components/landing/LandingNavbar';
-import { AnimatedRedBackground } from '../components/layout/AnimatedRedBackground';
+import { SpaceBackdrop } from '../components/space/SpaceBackdrop';
 
 interface LandingPageProps {
   isAuthenticated: boolean;
@@ -42,8 +42,8 @@ export function LandingPage({
   };
 
   return (
-    <div className="relative min-h-screen bg-[#080817] text-slate-100 overflow-x-hidden">
-      <AnimatedRedBackground />
+    <div className="relative min-h-screen bg-[#040714] text-slate-100 overflow-x-hidden">
+      <SpaceBackdrop variant="hero" />
       <LandingNavbar
         isAuthenticated={isAuthenticated}
         onNavigateLanding={() => window.scrollTo({ top: 0, behavior: 'smooth' })}

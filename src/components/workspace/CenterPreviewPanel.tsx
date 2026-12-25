@@ -112,10 +112,10 @@ export function CenterPreviewPanel({
   return (
     <section
       aria-label="Live application preview"
-      className="flex flex-col h-full bg-[#080817] min-h-0"
+      className="flex flex-col h-full bg-[#040714] min-h-0"
     >
       {/* Browser-Style Preview Chrome Toolbar */}
-      <div className="px-3.5 py-2 border-b border-white/[0.08] bg-[#100C20]/95 backdrop-blur-md flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+      <div className="px-3.5 py-2 border-b border-[#6EA8FF]/16 bg-[#070C20]/95 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
         {/* Window Chrome + Viewport Controls */}
         <div className="flex items-center gap-2.5">
           <div className="hidden sm:flex items-center gap-1.5 mr-1" aria-hidden="true">
@@ -240,7 +240,7 @@ export function CenterPreviewPanel({
       </div>
 
       {/* Preview Status Bar */}
-      <div className="px-3.5 py-1.5 border-b border-white/[0.06] bg-[#0B0B1B]/90 flex items-center justify-between gap-2 text-[11px] text-[#B6A8D9] shrink-0">
+      <div className="px-3.5 py-1.5 border-b border-[#6EA8FF]/12 bg-[#050919]/92 flex items-center justify-between gap-2 text-[11px] text-[#A9B5DC] shrink-0">
         {previewMode === 'cloud' ? (
           <span className="inline-flex items-center gap-1.5">
             <Cloud className="w-3.5 h-3.5 text-[#42B9FF]" aria-hidden="true" />
@@ -282,9 +282,9 @@ export function CenterPreviewPanel({
       )}
 
       {/* Viewport Canvas */}
-      <div className="flex-1 overflow-auto p-3 md:p-4 flex justify-center items-stretch bg-[#080817] min-h-0">
+      <div className="flex-1 overflow-auto p-3 md:p-4 flex justify-center items-stretch bg-[#040714] min-h-0">
         <div
-          className={`${frameWidthClass} h-full min-h-[380px] rounded-2xl bg-[#080817] border border-[#8257FF]/25 overflow-hidden shadow-[0_0_40px_rgba(130,87,255,0.1)] transition-all duration-200 flex flex-col`}
+          className={`${frameWidthClass} h-full min-h-[380px] rounded-2xl bg-[#040714] border border-[#6EA8FF]/28 overflow-hidden shadow-[0_18px_48px_-14px_rgba(2,5,18,0.92),0_0_28px_-14px_rgba(66,185,255,0.28)] transition-all duration-200 flex flex-col`}
         >
           {previewMode === 'cloud' ? (
             cloudStatus === 'running' && cloudSession?.previewUrl ? (

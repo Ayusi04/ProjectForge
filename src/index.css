@@ -8,23 +8,25 @@
 }
 
 :root {
-  --pf-bg: #080817;
-  --pf-bg-charcoal: #0B0B1B;
-  --pf-sidebar: #120E24;
-  --pf-surface: #1A1432;
-  --pf-surface-elevated: #231B42;
+  --pf-bg: #040714;
+  --pf-bg-charcoal: #070B1E;
+  --pf-sidebar: #080C22;
+  --pf-surface: #0D1430;
+  --pf-surface-elevated: #141D42;
   --pf-accent-purple: #8257FF;
   --pf-accent-blue: #42B9FF;
+  --pf-accent-cyan: #7DD3FC;
+  --pf-accent-lavender: #C4B5FD;
   --pf-text-primary: #F8FAFC;
-  --pf-text-muted: #A99FD1;
-  --pf-border-subtle: rgba(255, 255, 255, 0.08);
-  --pf-border-glow: rgba(130, 87, 255, 0.28);
+  --pf-text-muted: #A9B5DC;
+  --pf-border-subtle: rgba(110, 168, 255, 0.14);
+  --pf-border-glow: rgba(66, 185, 255, 0.34);
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #080817;
+    background-color: #040714;
     color: #F8FAFC;
     scroll-behavior: smooth;
     color-scheme: dark;
@@ -260,9 +262,9 @@
 /* Subtle engineering grid background texture */
 .pf-grid-pattern {
   background-image:
-    linear-gradient(to right, rgba(130, 87, 255, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(130, 87, 255, 0.06) 1px, transparent 1px);
-  background-size: 48px 48px;
+    linear-gradient(to right, rgba(66, 185, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(130, 87, 255, 0.055) 1px, transparent 1px);
+  background-size: 52px 52px;
 }
 
 /* Animated gradient border wrapper for AI Builder & flagship surfaces */
@@ -270,22 +272,22 @@
   position: relative;
   background: linear-gradient(
     120deg,
-    rgba(130, 87, 255, 0.62),
     rgba(66, 185, 255, 0.58),
-    rgba(196, 181, 253, 0.48),
-    rgba(130, 87, 255, 0.62)
+    rgba(130, 87, 255, 0.62),
+    rgba(196, 181, 253, 0.45),
+    rgba(66, 185, 255, 0.58)
   );
   background-size: 260% 260%;
   animation: pf-gradient-flow 9s ease infinite;
 }
 
-/* Primary Royal Purple -> Electric Blue CTA */
+/* Primary Cosmic Violet -> Electric Blue CTA */
 .btn-purple-gradient {
-  background: linear-gradient(135deg, #8257FF 0%, #6366F1 52%, #42B9FF 100%);
+  background: linear-gradient(135deg, #7C52FF 0%, #5B6CF9 50%, #2FA8FF 100%);
   color: #FFFFFF;
   box-shadow:
-    0 4px 22px rgba(130, 87, 255, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    0 6px 24px rgba(91, 108, 249, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
   transition:
     transform 0.18s cubic-bezier(0.16, 1, 0.3, 1),
     box-shadow 0.18s ease,
@@ -294,10 +296,10 @@
 
 .btn-purple-gradient:hover:not(:disabled) {
   box-shadow:
-    0 8px 30px rgba(130, 87, 255, 0.46),
-    0 0 22px rgba(66, 185, 255, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.32);
-  filter: brightness(1.07);
+    0 10px 32px rgba(66, 185, 255, 0.36),
+    0 0 22px rgba(130, 87, 255, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.36);
+  filter: brightness(1.08);
   transform: translateY(-1px);
 }
 
@@ -305,35 +307,79 @@
   transform: translateY(0) scale(0.985);
 }
 
-/* Refined Charcoal-Violet Surface Cards (Linear/Vercel Precision) */
+/* Translucent Holographic Glass Surface (compositor-safe over live WebGL canvas) */
 .card-glass-purple,
 .pf-glass {
-  background-color: rgba(20, 15, 39, 0.78);
-  backdrop-filter: blur(18px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(
+    155deg,
+    rgba(13, 20, 48, 0.80) 0%,
+    rgba(8, 12, 31, 0.84) 100%
+  );
+  border: 1px solid rgba(110, 168, 255, 0.16);
   box-shadow:
-    0 14px 36px -16px rgba(4, 4, 15, 0.78),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    0 16px 40px -18px rgba(2, 5, 16, 0.88),
+    inset 0 1px 0 rgba(190, 220, 255, 0.09);
   transition:
-    border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
-    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    border-color 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .card-glass-purple:hover {
-  border-color: rgba(130, 87, 255, 0.36);
+  border-color: rgba(66, 185, 255, 0.42);
   box-shadow:
-    0 18px 44px -14px rgba(130, 87, 255, 0.2),
-    0 0 0 1px rgba(66, 185, 255, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    0 22px 48px -16px rgba(4, 10, 32, 0.92),
+    0 0 0 1px rgba(130, 87, 255, 0.18),
+    0 0 28px -10px rgba(66, 185, 255, 0.28),
+    inset 0 1px 0 rgba(210, 232, 255, 0.14);
 }
 
-/* Secondary crisp charcoal surface without hover lift (for forms, tables, panels) */
+/* Secondary crisp midnight-glass surface without hover lift (for forms, tables, panels) */
 .pf-panel {
-  background-color: rgba(16, 13, 32, 0.86);
-  backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(
+    165deg,
+    rgba(11, 17, 42, 0.84) 0%,
+    rgba(6, 10, 26, 0.88) 100%
+  );
+  border: 1px solid rgba(110, 168, 255, 0.15);
   box-shadow:
-    0 14px 36px -16px rgba(4, 4, 15, 0.75),
-    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    0 18px 44px -18px rgba(2, 5, 16, 0.88),
+    inset 0 1px 0 rgba(185, 214, 255, 0.08);
+}
+
+/* Flagship holographic viewport panel (Command Center, Hero showcases) */
+.pf-holo-surface {
+  background: linear-gradient(
+    160deg,
+    rgba(11, 18, 44, 0.82) 0%,
+    rgba(6, 10, 26, 0.88) 58%,
+    rgba(14, 16, 44, 0.86) 100%
+  );
+  border: 1px solid rgba(90, 172, 255, 0.24);
+  box-shadow:
+    0 24px 60px -22px rgba(2, 5, 18, 0.94),
+    0 0 36px -16px rgba(66, 185, 255, 0.26),
+    inset 0 1px 0 rgba(205, 230, 255, 0.14);
+}
+
+/* Subtle metallic-cyan cockpit separator rail */
+.pf-cockpit-divider {
+  background: linear-gradient(
+    180deg,
+    rgba(66, 185, 255, 0.04) 0%,
+    rgba(130, 87, 255, 0.16) 50%,
+    rgba(66, 185, 255, 0.04) 100%
+  );
+}
+
+/* 3D depth card tilt helper (GPU transform only) */
+.pf-depth-card {
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-depth-card {
+    will-change: auto;
+  }
 }
