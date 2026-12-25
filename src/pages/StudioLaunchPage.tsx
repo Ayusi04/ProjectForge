@@ -56,7 +56,7 @@ export function StudioLaunchPage({
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              AI Builder
+              AI Studio
             </h1>
             <p className="text-sm text-[#A9B5DC] mt-1 max-w-2xl">
               Describe your application to generate a complete cloud workspace, or jump back into
@@ -125,19 +125,19 @@ export function StudioLaunchPage({
     mode === 'code-editor'
       ? {
           icon: Code2,
-          title: 'Code Editor',
+          title: 'Code Lab',
           subtitle: 'Select a project to open the file explorer, Monaco editor, and cloud terminal.',
         }
       : mode === 'live-preview'
         ? {
             icon: MonitorPlay,
-            title: 'Live Preview',
+            title: 'Preview Station',
             subtitle: 'Select a project to preview it responsively or launch it in a new tab.',
           }
         : mode === 'ai-builder'
           ? {
               icon: Sparkles,
-              title: 'AI Builder',
+              title: 'AI Studio',
               subtitle: 'Select or create a project to launch the AI assistant.',
             }
           : {

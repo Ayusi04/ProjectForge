@@ -325,11 +325,16 @@ export default function SpaceSceneCanvas({
     geometries.push(moonGeo);
     materials.push(moonMat);
 
-    // 7. Composite orbital space station silhouette in Hero mode
-    const station = isHero ? buildOrbitalStation(0.95) : null;
+    // 7. Composite orbital space station silhouette (prominent in hero, subtle distant in ambient studio)
+    const station = buildOrbitalStation(isHero ? 0.95 : 0.72);
     if (station) {
-      station.group.position.set(2.35, -2.15, 2.2);
-      station.group.rotation.set(0.28, -0.5, 0.16);
+      if (isHero) {
+        station.group.position.set(2.35, -2.15, 2.2);
+        station.group.rotation.set(0.28, -0.5, 0.16);
+      } else {
+        station.group.position.set(-10.8, 5.2, -16.5);
+        station.group.rotation.set(0.32, 0.48, -0.14);
+      }
       scene.add(station.group);
     }
 

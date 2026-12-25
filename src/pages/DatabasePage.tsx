@@ -255,9 +255,9 @@ export function DatabasePage({
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-semibold tracking-tight text-white">
-            Database Studio
+            Database Core
           </h1>
-          <p className="text-sm text-[#B6A8D9] mt-1">
+          <p className="text-sm text-[#A9B5DC] mt-1">
             Manage schemas, visual tables, SQL queries, AI migrations, authentication, storage, and
             REST APIs.
           </p>

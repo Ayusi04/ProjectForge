@@ -22,11 +22,13 @@ import {
   MonitorPlay,
   PanelLeftClose,
   PanelLeftOpen,
+  PanelRightOpen,
   Pause,
   Play,
   Plug,
   Plus,
   Rocket,
+  Save,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -55,6 +57,11 @@ interface DashboardLayoutProps {
   breadcrumb: string;
   breadcrumbs?: BreadcrumbItem[];
   fullBleed?: boolean;
+  saveStatus?: 'saved' | 'unsaved' | 'saving' | 'idle';
+  rightPanelOpen?: boolean;
+  rightPanelAvailable?: boolean;
+  onToggleRightPanel?: () => void;
+  rightPanel?: ReactNode;
   onSelectProject: (projectId: string) => void;
   onNavigate: (route: AppRoute) => void;
   onOpenCreateProject: () => void;
@@ -85,6 +92,11 @@ export function DashboardLayout({
   breadcrumb,
   breadcrumbs,
   fullBleed = false,
+  saveStatus = 'idle',
+  rightPanelOpen = false,
+  rightPanelAvailable = false,
+  onToggleRightPanel,
+  rightPanel,
   onSelectProject,
   onNavigate,
   onOpenCreateProject,
@@ -99,12 +111,43 @@ export function DashboardLayout({
       return false;
     }
   });
+  const [rightWidthPx, setRightWidthPx] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('pf_right_ai_width') || '360');
+      return Number.isFinite(saved) ? Math.min(520, Math.max(300, saved)) : 360;
+    } catch {
+      return 360;
+    }
+  });
+  const [resizingRight, setResizingRight] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [workspaceDropdownOpen, setWorkspaceDropdownOpen] = useState(false);
   const [helpModalOpen, setHelpModalOpen] = useState(false);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
   const { paused: motionPaused, togglePaused: toggleSpaceMotion } = useSpaceMotion();
+
+  useEffect(() => {
+    if (!resizingRight) return;
+    const onMove = (e: PointerEvent) => {
+      const next = Math.min(520, Math.max(300, window.innerWidth - e.clientX));
+      setRightWidthPx(next);
+    };
+    const onUp = () => {
+      setResizingRight(false);
+      try {
+        localStorage.setItem('pf_right_ai_width', String(Math.round(rightWidthPx)));
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [resizingRight, rightWidthPx]);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0];
 
@@ -135,37 +178,25 @@ export function DashboardLayout({
 
   const navGroups: NavGroupConfig[] = [
     {
-      groupName: 'Workspace',
+      groupName: 'Studio',
       items: [
         {
           id: 'dashboard',
-          label: 'Home',
+          label: 'Command Center',
           icon: LayoutDashboard,
           target: { name: 'dashboard' },
           active: route.name === 'dashboard',
         },
         {
           id: 'projects',
-          label: 'My Projects',
+          label: 'Projects',
           icon: FolderKanban,
           target: { name: 'projects' },
           active: route.name === 'projects',
         },
         {
-          id: 'templates',
-          label: 'Templates',
-          icon: LayoutTemplate,
-          target: { name: 'templates' },
-          active: route.name === 'templates',
-        },
-      ],
-    },
-    {
-      groupName: 'Studio',
-      items: [
-        {
           id: 'ai-builder',
-          label: 'AI Builder',
+          label: 'AI Studio',
           icon: Sparkles,
           target: {
             name: 'ai-builder',
@@ -177,7 +208,7 @@ export function DashboardLayout({
         },
         {
           id: 'code-editor',
-          label: 'Code Editor',
+          label: 'Code Lab',
           icon: Code2,
           target: {
             name: 'code-editor',
@@ -189,7 +220,7 @@ export function DashboardLayout({
         },
         {
           id: 'live-preview',
-          label: 'Live Preview',
+          label: 'Preview Station',
           icon: MonitorPlay,
           target: {
             name: 'live-preview',
@@ -215,11 +246,11 @@ export function DashboardLayout({
       ],
     },
     {
-      groupName: 'Deploy & Sync',
+      groupName: 'Infrastructure',
       items: [
         {
           id: 'deployments',
-          label: 'Deployments',
+          label: 'Deployment Hub',
           icon: Rocket,
           target: { name: 'deployments', initialTab: 'history' },
           active:
@@ -241,6 +272,13 @@ export function DashboardLayout({
           active: route.name === 'deployments' && route.initialTab === 'env',
         },
         {
+          id: 'integrations',
+          label: 'Connections',
+          icon: Plug,
+          target: { name: 'integrations' },
+          active: route.name === 'integrations',
+        },
+        {
           id: 'github',
           label: 'GitHub',
           icon: FolderGit2,
@@ -249,7 +287,7 @@ export function DashboardLayout({
         },
         {
           id: 'database',
-          label: 'Database',
+          label: 'Database Core',
           icon: Database,
           target: { name: 'database' },
           active: route.name === 'database',
@@ -257,21 +295,21 @@ export function DashboardLayout({
       ],
     },
     {
-      groupName: 'Platform',
+      groupName: 'Control Center',
       items: [
         {
-          id: 'integrations',
-          label: 'Integrations',
-          icon: Plug,
-          target: { name: 'integrations' },
-          active: route.name === 'integrations',
-        },
-        {
           id: 'billing',
-          label: 'Usage & Billing',
+          label: 'Analytics',
           icon: CreditCard,
           target: { name: 'billing' },
           active: route.name === 'billing',
+        },
+        {
+          id: 'templates',
+          label: 'Templates',
+          icon: LayoutTemplate,
+          target: { name: 'templates' },
+          active: route.name === 'templates',
         },
         {
           id: 'pricing',
@@ -688,9 +726,9 @@ export function DashboardLayout({
         )}
       </AnimatePresence>
 
-      {/* Main Content Area */}
+      {/* Main Center + Persistent Right AI Panel */}
       <div className={`flex-1 flex flex-col min-w-0 relative z-10 ${fullBleed ? 'min-h-0 h-full overflow-hidden' : ''}`}>
-        <header className="h-16 px-5 md:px-8 border-b border-[#6EA8FF]/14 bg-[#050919]/82 sticky top-0 z-30 flex items-center justify-between gap-4 shrink-0">
+        <header className="h-16 px-4 md:px-6 pf-station-bar sticky top-0 z-30 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -704,16 +742,19 @@ export function DashboardLayout({
               <button
                 type="button"
                 onClick={() => onNavigate({ name: 'dashboard' })}
-                className="text-[#A9B5DC] hover:text-white transition-colors whitespace-nowrap shrink-0"
+                className="text-[#A9B5DC] hover:text-white transition-colors whitespace-nowrap shrink-0 hidden sm:inline"
               >
                 ProjectForge
               </button>
+              <ChevronRight className="w-3.5 h-3.5 text-[#42B9FF]/65 shrink-0 hidden sm:inline" aria-hidden="true" />
               {breadcrumbs && breadcrumbs.length > 0 ? (
                 breadcrumbs.map((crumb, idx) => {
                   const isLast = idx === breadcrumbs.length - 1;
                   return (
                     <span key={`${crumb.label}-${idx}`} className="inline-flex items-center gap-2 min-w-0">
-                      <ChevronRight className="w-3.5 h-3.5 text-[#42B9FF]/65 shrink-0" aria-hidden="true" />
+                      {idx > 0 && (
+                        <ChevronRight className="w-3.5 h-3.5 text-[#42B9FF]/65 shrink-0" aria-hidden="true" />
+                      )}
                       {crumb.onClick && !isLast ? (
                         <button
                           type="button"
@@ -731,15 +772,109 @@ export function DashboardLayout({
                   );
                 })
               ) : (
-                <>
-                  <ChevronRight className="w-3.5 h-3.5 text-[#42B9FF]/65 shrink-0" aria-hidden="true" />
-                  <span className="font-semibold text-white truncate">{breadcrumb}</span>
-                </>
+                <span className="font-semibold text-white truncate">{breadcrumb}</span>
               )}
             </nav>
+
+            {saveStatus !== 'idle' && (
+              <span
+                className={`hidden xl:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-mono shrink-0 ${
+                  saveStatus === 'saving'
+                    ? 'border-[#42B9FF]/35 bg-[#42B9FF]/12 text-[#7DD3FC]'
+                    : saveStatus === 'unsaved'
+                      ? 'border-[#8257FF]/45 bg-[#8257FF]/15 text-[#DDD6FE]'
+                      : 'border-[#6EA8FF]/20 bg-[#0A122E]/70 text-[#A9B5DC]'
+                }`}
+              >
+                <Save className="w-2.5 h-2.5" aria-hidden="true" />
+                <span>
+                  {saveStatus === 'saving'
+                    ? 'Saving...'
+                    : saveStatus === 'unsaved'
+                      ? 'Unsaved'
+                      : 'Saved'}
+                </span>
+              </span>
+            )}
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            {projects.length > 0 && (
+              <select
+                aria-label="Active project selector"
+                value={resolvedActiveProjectId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  onSelectProject(nextId);
+                  if (route.name === 'builder') {
+                    onNavigate({ name: 'builder', projectId: nextId, focusPanel: route.focusPanel });
+                  } else if (route.name === 'ai-builder') {
+                    onNavigate({ name: 'ai-builder', projectId: nextId });
+                  } else if (route.name === 'code-editor') {
+                    onNavigate({ name: 'code-editor', projectId: nextId, showTerminal: route.showTerminal });
+                  } else if (route.name === 'live-preview') {
+                    onNavigate({ name: 'live-preview', projectId: nextId });
+                  }
+                }}
+                className="hidden md:block px-2.5 py-1.5 rounded-xl bg-[#0A122E]/90 border border-[#6EA8FF]/22 text-xs text-white focus:outline-none focus:border-[#42B9FF] max-w-[165px] truncate"
+              >
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <button
+              type="button"
+              onClick={() =>
+                onNavigate({
+                  name: 'live-preview',
+                  projectId: resolvedActiveProjectId || undefined,
+                })
+              }
+              title="Preview Station"
+              aria-label="Open Preview Station"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[#6EA8FF]/20 bg-[#0A122E]/82 text-xs font-medium text-[#DDE7FF] hover:text-white hover:border-[#42B9FF]/50 transition-colors whitespace-nowrap"
+            >
+              <MonitorPlay className="w-3.5 h-3.5 text-[#42B9FF]" aria-hidden="true" />
+              <span className="hidden xl:inline">Preview</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate({ name: 'deployments', initialTab: 'history' })}
+              title="Deployment Hub"
+              aria-label="Open Deployment Hub"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[#6EA8FF]/20 bg-[#0A122E]/82 text-xs font-medium text-[#DDE7FF] hover:text-white hover:border-[#42B9FF]/50 transition-colors whitespace-nowrap"
+            >
+              <Rocket className="w-3.5 h-3.5 text-[#C4B5FD]" aria-hidden="true" />
+              <span className="hidden xl:inline">Deploy</span>
+            </button>
+
+            {rightPanelAvailable && onToggleRightPanel && (
+              <button
+                type="button"
+                onClick={onToggleRightPanel}
+                title={rightPanelOpen ? 'Hide AI Copilot' : 'Open AI Copilot'}
+                aria-label={rightPanelOpen ? 'Hide AI Copilot' : 'Open AI Copilot'}
+                aria-pressed={rightPanelOpen}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
+                  rightPanelOpen
+                    ? 'bg-[#8257FF]/24 border-[#42B9FF]/55 text-white shadow-[0_0_16px_rgba(66,185,255,0.2)]'
+                    : 'bg-[#0A122E]/82 border-[#6EA8FF]/20 text-[#A9B5DC] hover:text-white hover:border-[#42B9FF]/50'
+                }`}
+              >
+                {rightPanelOpen ? (
+                  <Sparkles className="w-3.5 h-3.5 text-[#42B9FF]" aria-hidden="true" />
+                ) : (
+                  <PanelRightOpen className="w-3.5 h-3.5 text-[#42B9FF]" aria-hidden="true" />
+                )}
+                <span className="hidden lg:inline">AI Copilot</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={toggleSpaceMotion}
@@ -747,48 +882,107 @@ export function DashboardLayout({
               aria-label={motionPaused ? 'Resume 3D space motion' : 'Pause 3D space motion'}
               className="p-2 rounded-xl border border-[#6EA8FF]/18 bg-[#0A122E]/82 text-[#A9B5DC] hover:text-[#42B9FF] hover:border-[#42B9FF]/45 transition-colors hidden sm:inline-flex"
             >
-              {motionPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+              {motionPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
             </button>
+
             <button
               type="button"
-              onClick={() => setHelpModalOpen(true)}
-              title="Help & Shortcuts"
-              aria-label="Help & Keyboard Shortcuts"
-              className="p-2 rounded-xl border border-[#6EA8FF]/18 bg-[#0A122E]/82 text-[#A9B5DC] hover:text-white hover:border-[#42B9FF]/45 transition-colors hidden sm:inline-flex"
+              onClick={() => onNavigate({ name: 'settings' })}
+              title="Settings & Profile"
+              aria-label="Open Settings and Profile"
+              className="p-1 rounded-xl border border-[#6EA8FF]/20 bg-[#0A122E]/82 hover:border-[#42B9FF]/45 transition-colors hidden sm:inline-flex shrink-0"
             >
-              <HelpCircle className="w-4 h-4" />
+              <FallbackImage
+                src={user.avatarUrl}
+                alt={user.name}
+                className="w-6 h-6 rounded-lg object-cover"
+              />
             </button>
+
             <button
               type="button"
               onClick={onOpenCreateProject}
-              className="btn-purple-gradient inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#42B9FF]"
+              className="btn-purple-gradient inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#42B9FF]"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>New Project</span>
+              <span className="hidden sm:inline">New</span>
             </button>
           </div>
         </header>
 
-        <main
-          className={
-            fullBleed
-              ? 'flex-1 min-h-0 flex flex-col overflow-hidden p-0'
-              : 'flex-1 overflow-y-auto p-5 md:p-8'
-          }
-        >
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={`${route.name}-${route.name === 'deployments' ? route.initialTab ?? 'history' : ''}`}
-              initial={{ opacity: 0, y: fullBleed ? 0 : 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: fullBleed ? 0 : -4 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              className={fullBleed ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : undefined}
-            >
-              {children}
-            </motion.div>
+        <div className="flex-1 min-h-0 flex relative overflow-hidden">
+          <main
+            className={
+              fullBleed
+                ? 'flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden p-0'
+                : 'flex-1 min-w-0 overflow-y-auto p-5 md:p-8'
+            }
+          >
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={`${route.name}-${route.name === 'deployments' ? route.initialTab ?? 'history' : ''}`}
+                initial={{ opacity: 0, y: fullBleed ? 0 : 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: fullBleed ? 0 : -4 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className={fullBleed ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : undefined}
+              >
+                {children}
+              </motion.div>
+            </AnimatePresence>
+          </main>
+
+          {/* Persistent Desktop Right AI Panel (with resize handle) */}
+          {rightPanelAvailable && rightPanelOpen && rightPanel && (
+            <>
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize AI Copilot panel"
+                onPointerDown={() => setResizingRight(true)}
+                className="hidden xl:flex w-1.5 cursor-col-resize items-center justify-center pf-cockpit-divider hover:bg-[#42B9FF]/45 transition-colors shrink-0 group"
+              >
+                <div className="w-0.5 h-10 rounded-full bg-[#6EA8FF]/28 group-hover:bg-[#7DD3FC]" />
+              </div>
+              <div
+                style={{ width: rightWidthPx }}
+                className={`hidden xl:flex flex-col shrink-0 min-h-0 overflow-hidden ${
+                  fullBleed ? 'h-full' : 'h-[calc(100vh-4rem)] sticky top-16'
+                }`}
+              >
+                {rightPanel}
+              </div>
+            </>
+          )}
+
+          {/* Mobile / Tablet Slide-Over Right AI Panel Drawer */}
+          <AnimatePresence>
+            {rightPanelAvailable && rightPanelOpen && rightPanel && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-50 xl:hidden flex justify-end"
+              >
+                <div
+                  className="fixed inset-0 bg-[#040714]/75"
+                  onClick={onToggleRightPanel}
+                />
+                <motion.div
+                  initial={{ x: '100%' }}
+                  animate={{ x: 0 }}
+                  exit={{ x: '100%' }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 36 }}
+                  className="relative z-10 w-full max-w-[380px] h-full"
+                >
+                  {rightPanel}
+                </motion.div>
+              </motion.div>
+            )}
           </AnimatePresence>
-        </main>
+
+          {resizingRight && <div className="fixed inset-0 z-50 cursor-col-resize" />}
+        </div>
       </div>
 
       {/* Help & Support Modal */}

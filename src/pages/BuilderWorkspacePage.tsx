@@ -1020,14 +1020,14 @@ export function BuilderWorkspacePage({
           <div className="min-w-0">
             <h1 className="font-display text-sm sm:text-base font-bold text-white truncate">
               {viewMode === 'ai-builder'
-                ? 'AI Builder'
+                ? 'AI Studio'
                 : viewMode === 'code-editor'
-                  ? 'Code Editor'
-                  : 'Live Preview'}
+                  ? 'Code Lab'
+                  : 'Preview Station'}
             </h1>
             <p className="text-[11px] text-[#A9B5DC] truncate">
               {viewMode === 'ai-builder'
-                ? 'Prompt-driven generation, AI assistant, and snapshot history.'
+                ? 'Prompt-driven generation, streaming AI assistant, and snapshot history.'
                 : viewMode === 'code-editor'
                   ? 'File explorer, Monaco editor, tabs, and cloud terminal.'
                   : 'Responsive sandbox and cloud preview with one-click new tab launch.'}

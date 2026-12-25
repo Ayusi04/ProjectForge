@@ -283,15 +283,15 @@ export function DashboardOverviewPage({
             </div>
 
             <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-white">
-              Welcome back,{' '}
+              Command Center{' '}
               <span className="bg-gradient-to-r from-[#EDE9FE] via-[#C4B5FD] to-[#42B9FF] bg-clip-text text-transparent">
-                {firstName}
+                · {firstName}
               </span>
             </h1>
 
             <p className="text-sm text-[#A9B5DC] max-w-2xl leading-relaxed">
-              Your command center for full-stack AI projects, cloud sandboxes, edge deployments,
-              and live infrastructure.
+              Orbital control deck for your AI applications, active cloud sandboxes, edge
+              deployments, and connected infrastructure.
             </p>
           </div>
 
@@ -304,7 +304,7 @@ export function DashboardOverviewPage({
               className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#DDE7FF] rounded-xl bg-[#040714]/82 border border-[#6EA8FF]/28 hover:border-[#42B9FF]/55 hover:text-white transition-all whitespace-nowrap shrink-0"
             >
               <Sparkles className="w-3.5 h-3.5 text-[#42B9FF]" aria-hidden="true" />
-              <span>Open AI Builder</span>
+              <span>Open AI Studio</span>
             </button>
             <button
               type="button"

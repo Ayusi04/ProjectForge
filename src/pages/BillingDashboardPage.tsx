@@ -201,11 +201,11 @@ export function BillingDashboardPage({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-semibold tracking-tight text-white">
-            Billing &amp; Usage Metering
+            Analytics &amp; Usage
           </h1>
-          <p className="text-sm text-[#B6A8D9] mt-1">
-            Manage your subscription for <span className="text-white">{overview.user.email}</span>,
-            monitor AI credit consumption, and download verified invoices.
+          <p className="text-sm text-[#A9B5DC] mt-1">
+            Track AI credit consumption, usage history, subscription tier for{' '}
+            <span className="text-white">{overview.user.email}</span>, and verified invoices.
           </p>
         </div>
 

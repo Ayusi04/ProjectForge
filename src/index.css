@@ -378,6 +378,28 @@
   will-change: transform;
 }
 
+/* Futuristic space-station header & dock glass surfaces */
+.pf-station-bar {
+  background: linear-gradient(
+    90deg,
+    rgba(6, 11, 28, 0.92) 0%,
+    rgba(8, 13, 34, 0.90) 50%,
+    rgba(6, 11, 28, 0.92) 100%
+  );
+  border-bottom: 1px solid rgba(110, 168, 255, 0.18);
+  box-shadow: 0 8px 28px -18px rgba(66, 185, 255, 0.35);
+}
+
+.pf-station-dock {
+  background: linear-gradient(
+    180deg,
+    rgba(7, 12, 30, 0.94) 0%,
+    rgba(4, 7, 20, 0.96) 100%
+  );
+  border-left: 1px solid rgba(110, 168, 255, 0.18);
+  box-shadow: -12px 0 36px -22px rgba(2, 5, 18, 0.92);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pf-depth-card {
     will-change: auto;

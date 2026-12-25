@@ -20,6 +20,7 @@ import { ProjectsPage } from './pages/ProjectsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { StudioLaunchPage } from './pages/StudioLaunchPage';
 import { TemplatesPage } from './pages/TemplatesPage';
+import { StudioRightAIPanel } from './components/workspace/StudioRightAIPanel';
 import { getAuthAccessToken, signOutClient } from './services/authClientService';
 import { fetchAuthSession, syncWorkspaceMetrics } from './services/billingService';
 import { fetchProjectByIdApi } from './services/workspaceApiService';
@@ -39,6 +40,27 @@ export default function App() {
   const store = useProjectStore(Boolean(serverUser), serverUser?.userId);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [workspaceNotice, setWorkspaceNotice] = useState<WorkspaceNotice | null>(null);
+  const [rightPanelOpen, setRightPanelOpen] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('pf_right_ai_open');
+      if (saved === 'true' || saved === 'false') return saved === 'true';
+    } catch {
+      // ignore
+    }
+    return typeof window !== 'undefined' ? window.innerWidth >= 1280 : false;
+  });
+
+  const handleToggleRightPanel = useCallback(() => {
+    setRightPanelOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('pf_right_ai_open', String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
 
   const sidebarActiveProject =
     store.projects.find((p) => p.id === store.activeProjectId) ?? store.projects[0] ?? null;
@@ -130,22 +152,22 @@ export default function App() {
   // Keep document title synchronized with the active page
   useEffect(() => {
     const titleMap: Record<string, string> = {
-      landing: 'ProjectForge AI — 3D Space AI Development Platform',
+      landing: 'ProjectForge AI — 3D Space AI Development Studio',
       login: 'Sign In — ProjectForge AI',
       register: 'Create Account — ProjectForge AI',
-      dashboard: 'Home — ProjectForge AI',
-      projects: 'My Projects — ProjectForge AI',
-      'ai-builder': 'AI Builder — ProjectForge AI',
-      'code-editor': 'Code Editor — ProjectForge AI',
-      'live-preview': 'Live Preview — ProjectForge AI',
+      dashboard: 'Command Center — ProjectForge AI',
+      projects: 'Projects — ProjectForge AI',
+      'ai-builder': 'AI Studio — ProjectForge AI',
+      'code-editor': 'Code Lab — ProjectForge AI',
+      'live-preview': 'Preview Station — ProjectForge AI',
       builder: builderProject ? `${builderProject.name} IDE — ProjectForge AI` : 'Workspace IDE — ProjectForge AI',
       templates: 'Templates — ProjectForge AI',
-      database: 'Database — ProjectForge AI',
+      database: 'Database Core — ProjectForge AI',
       github: 'GitHub — ProjectForge AI',
-      integrations: 'Integrations — ProjectForge AI',
-      deployments: 'Deployments — ProjectForge AI',
+      integrations: 'Connections — ProjectForge AI',
+      deployments: 'Deployment Hub — ProjectForge AI',
       pricing: 'Plans & Tiers — ProjectForge AI',
-      billing: 'Usage & Billing — ProjectForge AI',
+      billing: 'Analytics — ProjectForge AI',
       admin: 'Admin Governance — ProjectForge AI',
       settings: 'Settings — ProjectForge AI',
     };
@@ -491,19 +513,19 @@ export default function App() {
           : 'workspace';
 
   const breadcrumbMap: Record<string, string> = {
-    dashboard: 'Home',
-    projects: 'My Projects',
-    'ai-builder': 'AI Builder',
-    'code-editor': 'Code Editor',
-    'live-preview': 'Live Preview',
+    dashboard: 'Command Center',
+    projects: 'Projects',
+    'ai-builder': 'AI Studio',
+    'code-editor': 'Code Lab',
+    'live-preview': 'Preview Station',
     builder: 'Full IDE',
     templates: 'Templates',
-    database: 'Database',
+    database: 'Database Core',
     github: 'GitHub',
-    integrations: 'Integrations',
-    deployments: 'Deployments',
+    integrations: 'Connections',
+    deployments: 'Deployment Hub',
     pricing: 'Plans & Tiers',
-    billing: 'Usage & Billing',
+    billing: 'Analytics',
     admin: 'Admin Governance',
     settings: 'Settings',
   };
@@ -530,7 +552,7 @@ export default function App() {
       };
       return [
         {
-          label: 'Deployments',
+          label: 'Deployment Hub',
           onClick: () => navigate({ name: 'deployments', initialTab: 'history' }),
         },
         { label: tabLabels[route.initialTab] ?? route.initialTab },
@@ -539,6 +561,50 @@ export default function App() {
     return undefined;
   })();
 
+  const activeDockProject = builderProject ?? sidebarActiveProject;
+  // Avoid duplicating the AI chat column when AI Studio or Full 3-Panel IDE is already showing it
+  const rightPanelAvailable = !(
+    hasReadyStudioProject &&
+    (route.name === 'ai-builder' || route.name === 'builder')
+  );
+
+  const topBarSaveStatus: 'saved' | 'unsaved' | 'saving' | 'idle' = (() => {
+    if (!hasReadyStudioProject || !builderProject) return 'idle';
+    if (store.workspaceSaving) return 'saving';
+    if (builderProject.files.some((f) => f.modified)) return 'unsaved';
+    return 'saved';
+  })();
+
+  const rightPanelNode = (
+    <StudioRightAIPanel
+      project={activeDockProject}
+      projectLoading={store.activeProjectLoading}
+      projects={store.projects}
+      models={store.aiModels}
+      selectedModel={store.selectedModel}
+      onSelectModel={store.setSelectedModel}
+      onSelectProject={(projectId) => {
+        store.setActiveProject(projectId);
+        void store.openProject(projectId);
+      }}
+      onHydrateProject={(projectId) => {
+        void store.openProject(projectId);
+      }}
+      onCreateProject={() => setCreateModalOpen(true)}
+      onNavigate={navigate}
+      onCollapse={handleToggleRightPanel}
+      onAppendMessage={store.appendProjectMessage}
+      onUpdateMessage={store.updateProjectMessage}
+      onReconcileAiTurn={store.reconcileProjectAiTurn}
+      onReconcileAbortedTurn={store.reconcileAbortedAiTurn}
+      onCancelAbortedReconciliation={store.cancelAbortedTurnReconciliation}
+      onRemoveMessagesFrom={store.removeMessagesFrom}
+      onClearMessages={store.clearProjectMessages}
+      onApplyChanges={store.applyPendingChanges}
+      onRejectChanges={store.rejectPendingChanges}
+    />
+  );
+
   return (
     <>
       <DashboardLayout
@@ -546,10 +612,15 @@ export default function App() {
         user={store.user}
         isAdmin={Boolean(serverUser.isAdmin)}
         projects={store.projects}
-        activeProjectId={builderProject?.id ?? sidebarActiveProject?.id ?? ''}
-        breadcrumb={breadcrumbMap[route.name] ?? 'Home'}
+        activeProjectId={activeDockProject?.id ?? ''}
+        breadcrumb={breadcrumbMap[route.name] ?? 'Command Center'}
         breadcrumbs={breadcrumbs}
         fullBleed={hasReadyStudioProject}
+        saveStatus={topBarSaveStatus}
+        rightPanelOpen={rightPanelOpen}
+        rightPanelAvailable={rightPanelAvailable}
+        onToggleRightPanel={handleToggleRightPanel}
+        rightPanel={rightPanelNode}
         onSelectProject={store.setActiveProject}
         onNavigate={navigate}
         onOpenCreateProject={() => setCreateModalOpen(true)}

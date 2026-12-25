@@ -253,10 +253,10 @@ export function SettingsPage({
     <div className="max-w-5xl mx-auto space-y-8 relative z-10">
       <div>
         <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
-          Workspace Settings &amp; Preferences
+          Settings &amp; Control Center
         </h1>
-        <p className="text-sm text-slate-400 mt-1">
-          Customize your developer workspace, interface styling, AI models, and cloud infrastructure connections.
+        <p className="text-sm text-[#A9B5DC] mt-1">
+          Manage your profile, workspace preferences, AI models, security, and cloud infrastructure connections.
         </p>
       </div>
 

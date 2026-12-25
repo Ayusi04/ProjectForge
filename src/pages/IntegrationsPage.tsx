@@ -189,11 +189,10 @@ export function IntegrationsPage({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-semibold tracking-tight text-white">
-            Integrations Configuration
+            Connections
           </h1>
-          <p className="text-sm text-[#B6A8D9] mt-1">
-            Connect optional Supabase and GitHub infrastructure anytime. Application generation,
-            editing, and preview always run independently without them.
+          <p className="text-sm text-[#A9B5DC] mt-1">
+            Connect optional Supabase, GitHub, AI providers, and payment services with live server-verified status.
           </p>
         </div>
 
